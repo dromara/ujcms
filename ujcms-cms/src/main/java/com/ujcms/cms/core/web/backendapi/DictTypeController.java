@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -69,6 +70,8 @@ public class DictTypeController {
         if (bean == null) {
             throw new Http404Exception(DictType.NOT_FOUND + id);
         }
+        // 与列表同一范围：本站的和全局共享的（全局共享的 siteId 为空）
+        dataInSite(bean.getSiteId(), getCurrentSiteId());
         return bean;
     }
 
@@ -176,7 +179,7 @@ public class DictTypeController {
 
     @GetMapping("alias-exist")
     @PreAuthorize("hasAnyAuthority('dictType:validation','*')")
-    public boolean aliasExist(@NotBlank String alias, int scope) {
+    public boolean aliasExist(@NotBlank String alias, @RequestParam int scope) {
         Long siteId = SCOPE_GLOBAL != scope ? getCurrentSiteId() : null;
         return service.existsByAlias(alias, siteId);
     }

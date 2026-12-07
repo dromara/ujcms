@@ -7,6 +7,7 @@ import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.ext.domain.generated.GeneratedNotification;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.lang.Nullable;
 
 /**
@@ -27,12 +28,14 @@ public class Notification extends GeneratedNotification {
      * 所属文章。{@code url} 供与前台同源的主题使用，{@code fullUrl} 供控制台（与前台不一定同源）
      */
     @Nullable
+    @Schema(description = "通知涉及的文章，只有 `id`、`title`、`url`、`fullUrl` 四项；不涉及文章时没有这一项。主题里的链接用 `url`，其他域名的前端用 `fullUrl`")
     @JsonIncludeProperties({"id", "title", "url", "fullUrl"})
     private Article article;
     /**
      * 所属栏目。{@code url} / {@code fullUrl} 的分工同上
      */
     @Nullable
+    @Schema(description = "通知涉及的栏目（关注栏目新文章），只有 `id`、`name`、`url`、`fullUrl` 四项；不涉及栏目时没有这一项")
     @JsonIncludeProperties({"id", "name", "url", "fullUrl"})
     private Channel channel;
 
@@ -100,7 +103,7 @@ public class Notification extends GeneratedNotification {
      */
     public static final short TYPE_FOLLOW_USER_ARTICLE = 9;
     /**
-     * 类型：投稿审核结果（发布或退回，docs/spec/member-contribute/plan.md）。text 为退回原因
+     * 类型：投稿审核结果（发布或退回）。text 为退回原因
      */
     public static final short TYPE_CONTRIBUTE_RESULT = 10;
 

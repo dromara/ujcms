@@ -56,10 +56,13 @@ public interface BlockItemMapper extends OrderEntityMapper {
     /**
      * 根据查询条件获取列表
      *
-     * @param queryInfo 查询条件
+     * @param queryInfo     查询条件
+     * @param browseGroupId 只取该用户组可以浏览的区块项（关联文章的须文章所在栏目可以浏览）；{@code null} 不限
      * @return 数据列表
      */
-    List<BlockItem> selectAll(@Nullable @Param("queryInfo") QueryInfo queryInfo);
+    List<BlockItem> selectAll(@Nullable @Param("queryInfo") QueryInfo queryInfo,
+                              @Nullable @Param("browseGroupId") Long browseGroupId,
+                              @Param("publishedArticlesOnly") boolean publishedArticlesOnly);
 
     /**
      * 根据 区块ID 和 文章ID 查询条数

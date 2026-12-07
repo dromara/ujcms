@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.domain.Block;
 import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.support.EntityConstants;
@@ -31,7 +32,7 @@ class BlockModelValidationTest {
     void setUp() {
         modelService = mock(ModelService.class);
         service = new BlockService(mock(BlockItemMapper.class), mock(BlockMapper.class), modelService,
-                mock(SnowflakeSequence.class));
+                mock(SnowflakeSequence.class), mock(AttachmentService.class), mock(CompositionCacheSync.class));
     }
 
     private static Model model(long id, @Nullable Long siteId, short scope, String type) {

@@ -14,11 +14,11 @@
       async poll() {
         try {
           const r = await fetch('${api}/conversation/unread-count', { credentials: 'include' });
-          if (r.ok) this.msgUnread = Number(await r.text()) || 0;
+          if (r.ok) this.msgUnread = Number(await r.json()) || 0;
         } catch (e) { /* 静默 */ }
         try {
           const r = await fetch('${api}/notification/unread-count', { credentials: 'include' });
-          if (r.ok) this.notifUnread = Number(await r.text()) || 0;
+          if (r.ok) this.notifUnread = Number(await r.json()) || 0;
         } catch (e) { /* 静默 */ }
       }
     }"
@@ -60,6 +60,13 @@
         <span class="size-4 inline-block">[@icon 'star-outline'/]</span>
         <span>我的收藏</span>
       </a>
+      [#-- 投稿按站点收稿：链接留在当前站点 --]
+      [#if site.contribute.enabled]
+      <a href="${dy}/settings/contribute" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50">
+        <span class="size-4 inline-block">[@icon 'edit-outline'/]</span>
+        <span>我的投稿</span>
+      </a>
+      [/#if]
       <a href="${def}/settings/message" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50">
         <span class="size-4 inline-block">[@icon 'forum-outline'/]</span>
         <span>我的私信</span>
@@ -76,7 +83,7 @@
         <span class="size-4 inline-block">[@icon 'settings-outline'/]</span>
         <span>设置</span>
       </a>
-      <form action="${ctx}/logout" method="post" class="border-t mt-1 pt-1">
+      <form action="${ctx}/logout" method="post" data-fresh-csrf class="border-t mt-1 pt-1">
         <button type="submit" class="flex items-center gap-2 px-3 py-2 w-full text-left hover:bg-slate-50">
           <span class="size-4 inline-block">[@icon 'logout'/]</span>
           <span>退出</span>
@@ -87,6 +94,8 @@
   </div>
 [#else]
   <a href="${def}/login" class="px-3 py-1.5 rounded whitespace-nowrap hover:bg-slate-100">登录</a>
+  [#if config.register.enabled]
   <a href="${def}/register" class="px-3 py-1.5 rounded whitespace-nowrap bg-primary text-primary-foreground hover:opacity-90">注册</a>
+  [/#if]
 [/#if]
 [/#escape]

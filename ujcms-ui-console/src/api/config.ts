@@ -11,7 +11,9 @@ export const managementUploadUrl = `${import.meta.env.VITE_BASE_API}/backend/man
 
 export const cropImage = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/image-crop', data)).data;
 export const cropAvatar = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/avatar-crop', data)).data;
-export const fetchImage = async (url: string): Promise<any> => (await axios.post('/backend/image-fetch', url, { headers: { 'Content-Type': 'text/plain' } })).data;
+// 服务器抓取一张图片最长约 80 秒（连接 5 秒、等响应 15 秒、下载 60 秒）：等得比它久，不然页面放弃了服务器还在下载，
+// 存下的附件没有文章引用，图片在编辑器里也还是外部地址
+export const fetchImage = async (url: string): Promise<any> => (await axios.post('/backend/image-fetch', url, { headers: { 'Content-Type': 'text/plain' }, timeout: 90_000 })).data;
 
 export const queryConfigModel = async (): Promise<any> => (await axios.get('/backend/core/config/model')).data;
 export const queryConfig = async (): Promise<any> => (await axios.get('/backend/core/config')).data;
@@ -119,7 +121,8 @@ export const createBlock = async (data: Record<string, any>): Promise<any> => (a
 export const updateBlock = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/block?_method=put', data)).data;
 export const updateBlockOrder = async (data: string[]): Promise<any> => (await axios.post('/backend/core/block/order?_method=put', data)).data;
 export const deleteBlock = async (data: string[]): Promise<any> => (await axios.post('/backend/core/block?_method=delete', data)).data;
-export const blockAliasExist = async (alias: string, scope: number): Promise<any> => (await axios.get('/backend/core/block/alias-exist', { params: { alias, scope } })).data;
+export const blockAliasExist = async (alias: string, scope: number, excludeId?: string): Promise<any> =>
+  (await axios.get('/backend/core/block/alias-exist', { params: { alias, scope, excludeId } })).data;
 export const blockScopeNotAllowed = async (scope: number, blockId: string): Promise<any> =>
   (await axios.get('/backend/core/block/scope-not-allowed', { params: { scope, blockId } })).data;
 

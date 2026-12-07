@@ -64,11 +64,36 @@ const dataKey = computed<any>({
 -->
 <template>
   <el-input v-if="field.type === 'text'" v-model="data" :minlength="field.minlength" :maxlength="field.maxlength" :placeholder="field.placeholder"></el-input>
-  <el-input v-else-if="field.type === 'textarea'" v-model="data" type="textarea" :placeholder="field.placeholder" :rows="field.rows"></el-input>
-  <el-input-number v-else-if="field.type === 'number'" v-model="data" :placeholder="field.placeholder"></el-input-number>
+  <el-input
+    v-else-if="field.type === 'textarea'"
+    v-model="data"
+    type="textarea"
+    :minlength="field.minlength"
+    :maxlength="field.maxlength"
+    :show-word-limit="field.maxlength != null"
+    :placeholder="field.placeholder"
+    :rows="field.rows"
+  ></el-input>
+  <!-- 精度为空时按整数：服务端没有精度的数字字段存为整数 -->
+  <el-input-number
+    v-else-if="field.type === 'number'"
+    v-model="data"
+    :min="field.min ?? undefined"
+    :max="field.max ?? undefined"
+    :step="field.step ?? undefined"
+    :precision="field.precision ?? 0"
+    :placeholder="field.placeholder"
+  ></el-input-number>
   <el-date-picker v-else-if="field.type === 'date'" v-model="data" :type="field.dateType ?? 'date'" :placeholder="field.placeholder" />
   <el-color-picker v-else-if="field.type === 'color'" v-model="data"></el-color-picker>
-  <el-slider v-else-if="field.type === 'slider'" v-model="data" :show-input="field.showInput ?? false" :min="field.min" :max="field.max"></el-slider>
+  <el-slider
+    v-else-if="field.type === 'slider'"
+    v-model="data"
+    :show-input="field.showInput ?? false"
+    :min="field.min"
+    :max="field.max"
+    :step="field.step ?? undefined"
+  ></el-slider>
   <el-switch v-else-if="field.type === 'switch'" v-model="data"></el-switch>
   <el-radio-group v-else-if="field.type === 'radio'" v-model="dataKey" @change="(val) => (data = dictList.find((item) => item.value === val)?.name)">
     <template v-if="field.checkStyle === 'button'">
@@ -118,7 +143,7 @@ const dataKey = computed<any>({
     :width="field.imageWidth"
     :mode="field.imageMode"
     :file-accept="field.fileAccept"
-    :file-max-size="field.fileMaxSize"
+    :file-max-size="field.fileMaxSize != null ? field.fileMaxSize * 1024 * 1024 : undefined"
   ></image-upload>
   <template v-else-if="field.type === 'videoUpload'">
     <el-input v-model="data" :placeholder="field.placeholder" maxlength="255"></el-input>

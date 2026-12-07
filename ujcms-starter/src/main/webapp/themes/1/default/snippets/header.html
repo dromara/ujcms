@@ -86,10 +86,12 @@
         </div>
         [/#if]
         [/@LangSiteList]
+        [#-- data-easebar-search：无障碍工具条的“跳到搜索”（Alt+6）以它为目标，本页没有搜索框时把焦点移到这里 --]
         <a
           href="${dy}/search"
           class="p-2 rounded hover:bg-slate-100"
           aria-label="搜索"
+          data-easebar-search
         >
           <span class="size-5 inline-block">[@icon 'search'/]</span>
         </a>

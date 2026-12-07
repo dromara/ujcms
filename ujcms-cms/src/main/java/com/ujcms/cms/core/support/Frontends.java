@@ -10,12 +10,14 @@ import freemarker.template.AdapterTemplateModel;
 import freemarker.template.TemplateModel;
 import freemarker.template.TemplateModelException;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.jspecify.annotations.Nullable;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * 前台工具类
@@ -89,6 +91,22 @@ public class Frontends {
     public static final String ROUTES = "routes";
 
     private static String version = "";
+    /**
+     * 主题资源版本戳（{@code ThemeAssetStamps}）：{@code ${v}} = 程序版本号 + 主题 assets 目录最新的修改时间
+     */
+    private static Function<Site, String> assetStampResolver = site -> "";
+
+    public static void setAssetStampResolver(Function<Site, String> resolver) {
+        Frontends.assetStampResolver = resolver;
+    }
+
+    /**
+     * 模板里 {@code ?v=${v}} 的值：程序升级、主题更新、主题资源改动都会让它变（CDN、浏览器不再发旧的 CSS / JS）
+     */
+    static String assetsVersion(Site site) {
+        String stamp = assetStampResolver.apply(site);
+        return stamp == null || stamp.isEmpty() ? version : version + "." + stamp;
+    }
 
     /**
      * 设置系统版本号。由 {@link Props#setVersion(String)} 在属性绑定时推送。
@@ -118,7 +136,7 @@ public class Frontends {
         request.setAttribute(SITE, site);
         request.setAttribute(DEFAULT_SITE, defaultSite);
         request.setAttribute(ASSETS, site.getAssetsPath());
-        request.setAttribute(V, version);
+        request.setAttribute(V, assetsVersion(site));
         // 根据
         // freemarker.ext.jakarta.servlet.AllHttpScopesHashModel#get
         // org.springframework.web.servlet.view.AbstractView#createMergedOutputModel
@@ -126,7 +144,8 @@ public class Frontends {
         String pageParam = request.getParameter(PAGE);
         int page = 1;
         if (StringUtils.isNotBlank(pageParam)) {
-            page = Constants.validPage(Integer.valueOf(pageParam));
+            // 不是整数的（?page=abc）按第 1 页：页面本身未必分页，不能因此整页 500
+            page = Constants.validPage(NumberUtils.toInt(pageParam.trim(), 1));
         }
         request.setAttribute(PAGE, page);
         request.setAttribute(URL, request.getRequestURL());
@@ -152,7 +171,7 @@ public class Frontends {
         dataModel.put(SITE, site);
         dataModel.put(DEFAULT_SITE, defaultSite);
         dataModel.put(ASSETS, site.getAssetsPath());
-        dataModel.put(V, version);
+        dataModel.put(V, assetsVersion(site));
         dataModel.put(PAGE, page);
         dataModel.put(URL, url);
         dataModel.put(API, site.getApi());

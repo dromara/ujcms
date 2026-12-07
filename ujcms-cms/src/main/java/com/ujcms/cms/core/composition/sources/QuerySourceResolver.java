@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.composition.sources;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.composition.CtxParams;
 import com.ujcms.cms.core.composition.ManifestService;
 import com.ujcms.cms.core.composition.Shape;
@@ -82,15 +83,17 @@ public class QuerySourceResolver {
     private final BlockItemService blockItemService;
     private final TagService tagService;
     private final ManifestService manifestService;
+    private final BrowsePermission browsePermission;
 
     public QuerySourceResolver(ArticleService articleService, ChannelService channelService,
                                BlockItemService blockItemService, TagService tagService,
-                               ManifestService manifestService) {
+                               ManifestService manifestService, BrowsePermission browsePermission) {
         this.articleService = articleService;
         this.channelService = channelService;
         this.blockItemService = blockItemService;
         this.tagService = tagService;
         this.manifestService = manifestService;
+        this.browsePermission = browsePermission;
     }
 
     /**
@@ -169,6 +172,8 @@ public class QuerySourceResolver {
             args.excludeIds(excludeSourceIds);
         }
         args.status(List.of(Article.STATUS_PUBLISHED));
+        // 只取访问者能浏览的栏目里的文章。面板缓存按用户组分开（PanelResolver）
+        browsePermission.restrict(args);
         args.getQueryMap().put(QueryParser.ORDER_BY, orderToken);
         return articleService.selectList(args, 0, limit).stream()
                 .map(article -> SourceProjector.projectArticle(article, projection, fields, shapeName))
@@ -230,6 +235,8 @@ public class QuerySourceResolver {
         }
         // 区块项遵循其自身的发布窗口（V11.1 isActive 语义，§14.4）——这是区块的门槛，而非卡片生命周期
         args.enabled(true).activeAt(OffsetDateTime.now());
+        // 关联了文章的区块项，访问者须能浏览文章所在的栏目。面板缓存按用户组分开（PanelResolver）
+        args.browsableBy(browsePermission.browseGroupId()).publishedArticlesOnly();
         args.getQueryMap().put(QueryParser.ORDER_BY, orderToken);
         return blockItemService.selectList(args, 0, limit + excludeSourceIds.size()).stream()
                 .filter(item -> !excludeSourceIds.contains(item.getId()))

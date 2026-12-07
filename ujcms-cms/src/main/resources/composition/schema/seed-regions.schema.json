@@ -64,7 +64,10 @@
             "halves",
             "thirds",
             "twoThirdsLeft",
-            "twoThirdsRight"
+            "twoThirdsRight",
+            "quarters",
+            "sidebarLeft",
+            "sidebarRight"
           ]
         },
         "columns": {

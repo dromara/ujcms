@@ -25,6 +25,8 @@ ujcms.database-type: mysql
 # 数据库命令所在目录（用于数据库备份）。如果已加入环境变量则留空即可。
 ujcms.database-bin-path:
 
+# 以下 PostgreSQL 及国产数据库需要商业版基础版及以上，社区版不带这些数据库的驱动
+
 # PostgreSQL数据库
 #spring.datasource.url: jdbc:postgresql://127.0.0.1:5432/ujcms
 #spring.datasource.username: postgres
@@ -45,6 +47,8 @@ ujcms.database-bin-path:
 # openGauss高斯数据库（使用仿 PostgreSQL 版驱动 org.opengauss:opengauss-jdbc:5.0.0，并删除 PostgreSQL 驱动）
 # 直接使用 PostgreSQL 驱动，会报 Invalid or unsupported by client SCRAM mechanisms 错误
 # 数据库的 owner 必须与连接的用户一致。一般情况下应该避免使用数据库自带的用户和库，可新建一个用户、一个库，并将该库的 owner 设置为这个用户
+# openGauss 只有系统管理员能在 public 模式下建表，该用户还要有系统管理员权限（CREATE USER … WITH SYSADMIN PASSWORD '…'），
+# 否则首次启动建表时报 permission denied for schema public。详见手册《国产数据库》
 #spring.datasource.url: jdbc:postgresql://127.0.0.1:5432/ujcms
 #spring.datasource.username: gaussdb
 #spring.datasource.password: openGauss@123
@@ -81,10 +85,13 @@ ujcms.database-bin-path:
 #flowable.database-schema: UJCMS
 ## 达梦必须指定 liquibase 的 schema 名称，需与 spring.datasource.url 中的数据库名一致
 #spring.liquibase.liquibase-schema: UJCMS
+## 达梦不支持控制台的数据库备份：数据库类型填 dm，备份功能不再提供，请用达梦自带的备份工具
+#ujcms.database-type: dm
 
 # 集群环境下，应显式设置雪花算法主键的数据中心ID和工作机器ID（两者需同时设置，各节点取值不同）。
 # 不设置时，会根据网卡 MAC 地址、主机名和进程ID 自动推算。容器/K8s 环境中 MAC（如 Calico 固定为 ee:ee:ee:ee:ee:ee）
-# 和进程ID（恒为 1）可能完全相同，仅靠主机名区分，存在重复风险；启动日志会打印实际使用的数值。
+# 和进程ID（恒为 1）可能完全相同，仅靠主机名区分，存在重复风险。要在启动日志里看到实际使用的数值（以及时钟回拨警告），
+# 加上 logging.level.com.ujcms.common.db.identifier.SnowflakeSequence: INFO
 # 雪花算法主键：数据中心ID。范围 0-31
 #ujcms.datacenterId:
 # 雪花算法主键：工作机器ID。范围 0-31
@@ -130,16 +137,17 @@ spring.liquibase.enabled: true
 
 # 使用JNDI方式获取数据库连接，需先配置好JNDI
 #spring.datasource.jndi-name: java:comp/env/jdbc/ujcms
-# 防止在 WebSphere 下出现 UnsupportedOperationException 错误。包括宝兰德等应用服务器也必须加上这项配置
+# 关闭 JTA 自动配置。Web 容器以 JNDI 提供 JTA 事务管理器（java:comp/UserTransaction 等，Java EE 应用服务器通常都提供）时，
+# Spring Boot 会自动改用它，而程序只使用本地的数据库事务，改用后会出现 UnsupportedOperationException 等错误
 spring.jta.enabled: false
 
 # 服务端口。默认8080端口。
 #server.port: 80
 # 上下文路径。默认根目录。
 #server.servlet.context-path: /
-# Session timeout. If a duration suffix is not specified, seconds will be used. Default Value: 30m
-# Session 过期时间。如果没有指定后缀，单位为秒。默认：30m (30分钟)
-#server.servlet.session.timeout: 30m
+# Session timeout. If a duration suffix is not specified, seconds will be used.
+# Session 过期时间。如果没有指定后缀，单位为秒。取 25 分钟，与 war 包的 web.xml 一致（安全扫描常把 30 分钟及以上判为过长）
+server.servlet.session.timeout: 25m
 # Session跟踪模式。为了避免url带;jsessionid，不使用url模式。
 # Session tracking modes (one or more of the following: "cookie", "url", "ssl").
 server.servlet.session.tracking-modes: cookie
@@ -150,7 +158,11 @@ spring.servlet.multipart.max-file-size: -1
 # 上传请求最大限制。-1 为不限制上传大小。默认 10M
 spring.servlet.multipart.max-request-size: -1
 # 是否注册 JSP Servlet。Whether the JSP servlet is registered. Default: true
+# 程序不运行 JSP：以 .jsp、.jspx 结尾的地址一律答复 403（JspDispatcherFilter）
 server.servlet.jsp.registered: false
+# 程序发出的跳转（如 /cp → /cp/、未登录时转到 /login）使用相对地址，由浏览器按当前协议补全：
+# 放在 HTTPS 反向代理之后时不会跳到 http://，也不依赖信任 X-Forwarded-Proto 等请求头
+server.tomcat.use-relative-redirects: true
 # HTTP 响应压缩（gzip）。文本类响应体积约降至十分之一：sitemap 单页约 300KB → 30KB。
 # 注意 Tomcat 10 不压缩带强 ETag 的响应，前台基础设施文件（sitemap / robots.txt / llms.txt）因此输出弱 ETag（W/"..."）。
 # 反向代理已开启 gzip 时不会二次压缩（Content-Encoding 已存在）。
@@ -162,6 +174,9 @@ spring.mvc.hiddenmethod.filter.enabled: true
 # 国际化消息（messages*.properties）只按请求语言解析：找不到对应语言包时直接用基础包 messages.properties（中文），
 # 不回退到 JVM 系统语言——否则 en_US 主机上的中文请求会命中 messages_en.properties。控制台随请求携带 Accept-Language
 spring.messages.fallback-to-system-locale: false
+# 请求不带 Accept-Language 时按中文（AcceptHeaderLocaleResolver 的默认语言），与服务器操作系统的语言无关。
+# 不配置时取 Servlet 容器给出的服务器默认语言：en_US 主机上不带这个请求头的接口请求会得到英文的提示
+spring.web.locale: zh_CN
 # 错误处理类 org.springframework.boot.autoconfigure.web.servlet.error
 # 错误处理是否包含 "exception" 属性。Include the "exception" attribute
 # 后台前端依赖该属性分派错误处理（ujcms-ui-console/src/utils/request.ts 根据异常类名识别
@@ -176,6 +191,8 @@ server.error.include-message: always
 server.error.include-stacktrace: never
 # 日志级别为 ERROR
 logging.level.root: ERROR
+# 本程序的警告照常记录：短信、邮件发送失败，管理终端 IP 白名单拦截，Redis 不可用等。启动时只多几行，平时没有出错就没有输出
+logging.level.com.ujcms: WARN
 # 显示 MyBatis SQL 日志
 #logging.level.com.ujcms.cms.core.mapper: DEBUG
 #logging.level.com.ujcms.cms.ext.mapper: DEBUG
@@ -187,11 +204,21 @@ logging.level.com.ujcms.cms.starter.Application: INFO
 logging.level.com.ujcms.cms.core.support.SystemCoreBootstrap: INFO
 logging.level.com.ujcms.cms.core.service.InstallService: INFO
 logging.level.com.ujcms.cms.core.support.InstallAutoRunner: INFO
+# 演示站（ujcms.demo: true）只读账号每个被拒绝的修改请求记一行“Demo account write refused”，用来数保存被拦的次数；
+# 不是演示站时这个类没有 INFO 输出
+logging.level.com.ujcms.cms.core.web.support.BackendInterceptor: INFO
 # 关闭 springboot 日志图标
 spring.main.banner-mode: off
+# Actuator 只对外开放健康检查 /actuator/health（不需要登录、只返回总状态），供 Docker、负载均衡和监控系统使用。
+# 不要加开其它端点（env、heapdump 等会泄露配置和内存中的数据）
+management.endpoints.web.exposure.include: health
 # 默认关闭 SpringDoc
 # 文档 JSON 地址：/v3/api-docs
 springdoc.api-docs.enabled: false
+# 接口文档的范围：/api/** 下除后台接口外的全部接口（含商业版模块的前台接口）。这是不带分组名的 /v3/api-docs 的范围，
+# 写在这里，任何环境打开接口文档都不会列出后台接口；“前台API”分组（/v3/api-docs/frontend）在 SwaggerConfig 里另行限定
+springdoc.paths-to-match: /api/**
+springdoc.paths-to-exclude: /api/backend/**
 # 文档 HTML 地址：/swagger-ui/index.html (changed in SpringDoc 2.x)
 springdoc.swagger-ui.enabled: false
 
@@ -226,7 +253,16 @@ spring.autoconfigure.exclude:
   - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
   - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchRestClientAutoConfiguration
 # 如果多个应用共享一个redis，需要设置该值，以免冲突。默认：0
-#spring.redis.database: 0
+#spring.data.redis.database: 0
+# Redis 命令超时与连接超时（使用 Redis 缓存时生效）。框架默认的命令超时为 1 分钟，Redis 无响应时每个请求都要等满；
+# 2 秒在内网足够，超时后程序暂时绕过 Redis（数据缓存直接查数据库，登录、提交等的计数改在本机内存），Redis 恢复后自动切回
+spring.data.redis.timeout: 2s
+spring.data.redis.connect-timeout: 2s
+# Redis 不计入健康检查 /actuator/health：Redis 故障时程序照常提供访问，不应让负载均衡摘除全部节点。Redis 自身另行监控
+management.health.redis.enabled: false
+# Elasticsearch 同样不计入健康检查：它故障时只有全文搜索不可用，页面和后台照常访问；计入的话，每个节点的健康检查都变成 DOWN，
+# 负载均衡会把全部节点摘除，整个网站因为搜索服务故障而无法访问。Elasticsearch 自身另行监控
+management.health.elasticsearch.enabled: false
 
 # Core number of threads. Default: 8
 # 核心线程数量。参考值为 CPU核心数 * 1。对于IO密集型运算，可适当加大。
@@ -260,8 +296,11 @@ spring.freemarker.suffix: .html
 spring.freemarker.settings.tag_syntax: square_bracket
 # 数值默认不加千分号
 spring.freemarker.settings.number_format: "0.######"
+# 没有访问者时（静态化生成）模板使用的语言，影响 format() 的 SHORT/MEDIUM/LONG/FULL 和月份、星期的名称。
+# 动态页面按访问者的语言，不受此项影响。不设置时为服务器操作系统的语言
+spring.freemarker.settings.locale: zh_CN
 # Freemarker 模板错误的处理由代码固定（com.ujcms.cms.core.support.TemplateErrorHandler），不随 profile 变化：
-# 每个模板错误记一条带 8 位错误编号的 ERROR 日志，并进入控制台「设计 › 模板管理 › 最近错误」；已登录的后台操作员
+# 每个模板错误记一条带 8 位错误编号的 ERROR 日志，并进入控制台「设计 → 模板 › 最近错误」；已登录的后台操作员
 # （含控制台「预览」携带的预览身份）在页面内看到带编号的错误细节，匿名访客只看到带同一编号的通用错误页。
 # 不要在这里配置 template_exception_handler / log_template_exceptions，配置了也会被代码覆盖。
 # Freemarker 默认允许在模板里创建类的实例，这会导致远程执行漏洞
@@ -277,6 +316,11 @@ spring.freemarker.expose-spring-macro-helpers: false
 # 是否启用工作流异步执行器。在不需要工作流功能的情况下，可以设置成 false。默认：true
 #flowable.process.async-executor-activate: false
 
+# 静态页、主题文件可在运行中移除。每次重新查找资源，避免 Spring 复用已删除文件的
+# Resource，或内嵌 Tomcat 在资源缓存过期前仍将该文件报告为可读。
+spring.web.resources.chain.cache: false
+server.tomcat.resource.allow-caching: false
+
 # 如果需要将静态资源放到程序目录之外，且不想另外配置tomcat虚拟路径或nginx服务，则可通过static-locations配置，由程序提供静态资源服务。
 # 需注意，Tomcat必须要有相应目录的访问权限。
 # 默认值：[classpath:/META-INF/resources/, classpath:/resources/, classpath:/static/, classpath:/public/]
@@ -287,22 +331,47 @@ spring.freemarker.expose-spring-macro-helpers: false
 #  - classpath:/public/
 #  - file:/to/my/path/
 
-# JWT后台Session过期时间。单位：分钟。默认：30
-jwt.sessionTimeout: 30
+# 控制台会话的闲置超时。单位：分钟。默认：30。超过这个时间没有操作，会话结束，须重新登录（由服务器判断，页面上的定时刷新不算操作）
+ujcms.security.console-idle-minutes: 30
+# 控制台会话的最长期限。单位：小时。默认：12。自登录起超过这个时间，不论是否一直在操作，都须重新登录
+#ujcms.security.console-max-hours: 12
+# 敏感操作的再次验证。单位：分钟。默认：30。重置他人密码、分配角色和权限、修改安全设置、改写模板和文件、恢复备份、生成密钥这些操作，
+# 距上次输入密码超过这个时间须再输入一次。设为 0 关闭
+#ujcms.security.confirm-window-minutes: 30
+# 应用登录（小程序、App、前后端分离的网站）的令牌期限：访问令牌有效期（分钟，也是浏览器类应用登录的闲置期限）、
+# 闲置期限（天，小程序和 App：这么久没有使用即须重新登录）、最长期限（天）
+#jwt.expires: 30
+#jwt.refresh-auth-expires: 30
+#jwt.refresh-expires: 365
 # 系统版本号。获取 maven 里的 version 配置。
 ujcms.version: "@project.version@"
 # 主键序列缓存大小。正式环境建议50或100以上。
 ujcms.sequence-cache-size: 50
-# 是否允许访问JSP。默认不允许。允许JSP访问会带来一定的安全风险，攻击者可以通过上传JSP文件，获得webshell。
-# 若允许，所有JSP文件必须放在 {@code /jsp} 目录下，但访问地址不用加 {@code /jsp} 前缀。
-# 比如： {@code /jsp/example.jsp} 文件的访问地址依然为 {@code /example.jsp}
-# 这样可以防止所有 {@code /jsp} 目录之外的 JSP 文件被访问，降低安全风险。
-ujcms.jsp-allowed: false
+# 是否允许站点注册 Service Worker。默认不允许：带 Service-Worker: script 请求头的请求一律答复 404。
+# Service Worker 注册后长期驻留在访客的浏览器里，能改写这个域名下的页面，退出登录、修改密码都清除不了它；系统自身和默认主题都不使用。
+# 站点确实要做离线访问（PWA）时才开启
+#ujcms.security.service-worker-allowed: false
+# 控制台自己的访问地址。默认不设置：控制台与前台网站在同一个地址下（http://域名/cp/）。
+# 设置之后，控制台、后台接口和控制台登录接口只在这个地址下提供，别的地址下答复 404；前台页面里的脚本与控制台不再同源，
+# 借不了管理员已经登录的控制台。写协议和主机名，端口不是默认端口时带上，不带路径；多个地址用逗号分隔。
+# 前台网站要用别的主机名（或同一主机名的另一个端口）访问，各站点的域名要填对；反向代理要把访问的域名原样传给程序
+# （Nginx：proxy_set_header Host $http_host;）。说明见 https://docs.ujcms.com/ops/console-origin.html
+#ujcms.security.console-origin: https://admin.example.com
 # IP 反向代理深度。如果使用反向代理，需设置为 1；使用 CDN 再加上反向代理，则需设置为 2；否则无法获取真实 IP。默认：0
 # 反向代理需要将客户端真实 IP 保存在 HTTP 请求头中，如 X-Forwarded-For
 # 请求头中的 IP 按 RFC 5952 规范化后记录：方括号、端口、%网卡标识 会被去除（[2001:db8::1]:443 → 2001:db8::1），
 # IPv4 映射地址按 IPv4 记录（::ffff:203.0.113.9 → 203.0.113.9）；无法识别为 IP 的条目一律跳过
 ujcms.ip-proxy-depth: 0
+# 允许跨域调用公开接口（/api/**，不含后台接口 /api/backend/**）的来源，多项使用逗号分割。默认为空：不允许跨域。
+# 前端独立部署在另一个域名、由浏览器直接调用接口时才需要；前端与程序同域名，或者由前端的服务器转发 /api 的，不用设置。
+# 每项是一个来源（协议 + 域名 + 端口，结尾不带 /），可用 * 通配：https://*.example.com、http://localhost:[*]（任意端口），
+# 单独一个 * 表示任何来源。不允许携带 Cookie；登录后的接口由调用方在 Authorization 请求头里带令牌。
+# 未列入的来源照常处理、只是不返回跨域响应头（由浏览器拦截），所以开启后不影响站点自己的页面。
+#ujcms.api-cors-allowed-origins: https://app.example.com,https://m.example.com
+# 采集（商业版标准版）允许访问的内部网络主机，多项使用逗号分割。默认为空：采集不能访问本机、局域网、云服务器元数据地址等内部网络。
+# 内网部署要采集同一内网里的网站时，列出这些网站的域名或 IP（按采集地址里写的主机名判断，子域名自动包含）；
+# 跳转到没有列出的内网地址时仍然拒绝。只列需要采集的网站，不要列出本机、数据库等其它内网服务器。
+#ujcms.collector-allowed-internal-hosts: news.example.local,10.1.2.3
 # IPv6 限流分组前缀长度（位）：登录失败次数、短信/邮件发送次数、匿名互动限流按此前缀对 IPv6 客户端分组计数。
 # 默认 64（隐私扩展地址只在后 64 位轮换，按单个地址计数会被绕过）；128 表示按单个地址；IPv4 不受影响。日志中记录的仍是完整地址。
 #ujcms.ipv6-throttle-prefix-length: 64
@@ -329,10 +398,13 @@ ujcms.lucene-path: /WEB-INF/lucene
 ujcms.uploads-location: /uploads
 # 储存点文件前缀。配置该项可以允许储存点使用`file:`前缀访问程序的其它目录及其子目录。多项使用逗号分割。如 file:/data/ujcms,file:d:/my/dir
 #ujcms.storageFilePrefix: file:/data/ujcms,file:d:/my/dir
+# 主题目录（<模板存储路径>/<站点ID>/<主题名>/，默认 /themes/1/default/）下允许浏览器直接访问的目录，多项使用逗号分割。
+# 这些目录之外只有图片文件（主题封面、截图、组件缩略图）可以直接访问；模板、主题清单、页面清单、演示数据等源文件，
+# 以及主题包存储路径（默认 /theme-packages）下的安装包，一律返回 404，避免主题源码被访客取走。
+# 旧主题把样式、脚本放在其它目录（如 static）时，把目录名加进来即可；不要加入 templates、layout、snippets 等模板目录。
+#ujcms.theme-public-dirs: assets,thumbnails,_files
 
 # ========== 页面构成（Slot / Card / Placement，slot-card-redesign） ==========
-# 卡片修订保留条数（每卡片，超出按版本号从旧到新裁剪）。默认 20。
-#ujcms.composition.revision-limit: 20
 # 主题构成文件监听（pages/、shapes/、theme.manifest.json）。默认开启；生产可关。
 #ujcms.composition.watch-enabled: true
 # 投放解析缓存写后过期秒数。默认 60（原 5 分钟）。显式作废已覆盖本地 + 集群，TTL 仅兜底
@@ -355,7 +427,9 @@ ujcms.uploads-location: /uploads
 # 本地联调指向店面 dev server（http://localhost:3000）。
 #ujcms.marketplace.storefront-url: https://market.ujcms.com
 
-# JWT密钥。单机环境可以不设置，会默认生成一个64位的随机密钥。在集群环境下，为保持各机器密钥一致，必须手动设置一个长度不少于64位的随机密钥。密钥和普通密码一样，可使用大写字母、小写字母、数字、特殊字符。
+# 令牌密钥：应用登录的访问令牌、刷新令牌，以及双因子验证、修改密码、预览等短期令牌都由它签发（控制台的会话不依赖它）。
+# 单机环境可以不设置，启动时自动生成一个64位的随机密钥，重启后应用登录须重新登录。在集群环境下，为保持各机器密钥一致，
+# 必须手动设置一个随机密钥：建议64位，少于32位程序无法启动。密钥和普通密码一样，可使用大写字母、小写字母、数字、特殊字符。
 #jwt.secret:
 # 验证码密钥。单机环境可以不设置，会默认生成一个32位的随机密钥。
 #captcha.secret:
@@ -366,30 +440,40 @@ ujcms.uploads-location: /uploads
 # 客户端SM2私钥。使用QD值，HEX编码。单机环境可以不设置，会默认生成随机私钥。
 #ujcms.client-sm2-private-key:
 # 敏感数据加密密钥。短信、邮件、对象存储等凭据（及其它登记加密的字段）入库前，使用国密 SM4-GCM 加密，密钥保存在此（与数据库分离）。
+# 用户的手机号码、邮箱及其查找索引、留言的联系信息、审计日志的签名也用它。
 # 必须为 16 个字符（可用大写字母、小写字母、数字、特殊字符），安全要求较高时改为自定义值（集群环境下各机器必须一致）。
-# 注意：修改本密钥后，已加密的历史数据将无法解密，需要在后台“短信/邮件/存储点设置”中重新录入相关密钥。
+# 注意：已经保存过数据后不能直接改成别的值，否则已加密的数据全部无法读取，网站和后台都打不开。
+# 要更换时，把原来的密钥写入下面的 ujcms.data-secret-key-previous，再改这一项，重启后执行一次“重新加密”，
+# 步骤见手册《密钥管理》的“更换数据加密密钥”一节。
 #ujcms.data-secret-key: 0123456789ABCDEF
 ujcms.data-secret-key: 0123456789ABCDEF
+# 更换数据加密密钥之前用过的密钥，每个 16 个字符，只用于读取用它加密的旧数据。多个密钥用逗号分隔，新的在前；
+# 密钥本身含逗号时写成 YAML 列表。“重新加密”执行完后可以删除；开启了审计日志签名（ujcms.security.audit-integrity）的，
+# 要保留到用旧密钥签名的日志都清理完为止，否则这些日志会被判为“被篡改”。集群环境下各机器必须一致。
+#ujcms.data-secret-key-previous: 0123456789ABCDEF
 # 密码胡椒。除非对加密密码安全要求特别高，否则不要修改此项。改动后用户密码将全部失效，需手动重置所有密码。一般不少于32个字符。密码胡椒将加在用户实际密码中，防止黑客在获取数据库数据后，对密码进行破解。
 #ujcms.password-pepper: 0.1.2.3.4.5.6.7.8.9.a.b.c.d.e.f.
 ujcms.password-pepper: 0.1.2.3.4.5.6.7.8.9.a.b.c.d.e.f.
+# 密码散列的迭代次数（PBKDF2-HMAC-SM3），8192 到 10000000，默认 100000。次数越多，数据库泄露后破解密码越慢，登录时核对密码也越慢
+# （常见的云服务器上 10 万次约 0.1 秒）。可以随时调高：已有的密码不受影响，用户下一次登录成功后自动按新的次数重新保存。
+# 调低不会降低已经保存的密码的次数。集群环境下各机器应当一致。
+#ujcms.password-iterations: 100000
 
 # DOC 导入（商业版 T1）：.docx/.doc 由内置的纯 Java 引擎读取，不需要安装任何软件。
-# 以下 LibreOffice 设置是可选项：装了 LibreOffice 后，素材库的 Office 转 PDF 可用，DOC 导入还能读 .wps/.rtf/.odt。
+# 以下 LibreOffice 设置是可选项：装了 LibreOffice 后，文库的 Office 转 PDF 可用，DOC 导入还能读 .rtf/.odt（以及 Microsoft Works 的 .wps）；
+# .docx、.doc 和 WPS 文字的 .wps 由内置引擎读取。
 # 是否启用本机 LibreOffice（需要服务器上装有 LibreOffice）
 jodconverter.local.enabled: false
 # Office 安装路径
-# OpenOffice Windows 通常为 C:/Program Files (x86)/OpenOffice 4
-# OpenOffice CentOS 通常为 /opt/openoffice4
-# LibreOffice Linux 通常为 /usr/lib/libreoffice、/usr/lib64/libreoffice、/opt/libreoffice7.4
-# LibreOffice Centos 通常为 /usr/bin/libreoffice
-# LibreOffice Windows 通常为 C:/Program Files/LibreOffice
+# LibreOffice 安装目录（不是 /usr/bin/libreoffice 这类启动命令）：
+# Linux 通常为 /usr/lib/libreoffice（Debian、Ubuntu）、/usr/lib64/libreoffice（CentOS、RHEL）、/opt/libreoffice7.4
+# Windows 通常为 C:/Program Files/LibreOffice
 jodconverter.local.office-home: C:/Program Files/LibreOffice
 # 端口号。如果同一台服务器启动多个程序，需要修改端口号，使其不重复
 jodconverter.local.port-numbers: 8100
 # This property sets the maximum number of tasks an office process can execute before restarting. Default: 200
 jodconverter.local.max-tasks-per-process: 50
-# 远程 LibreOffice：集群部署时可以只运行一个 jodconverter-rest 容器（docker.io/jodconverter/jodconverter-rest），各节点连它，不必每台都装
+# 远程 LibreOffice：集群部署时可以只运行一个 jodconverter 的 REST 容器（ghcr.io/jodconverter/jodconverter-examples:rest），各节点连它，不必每台都装
 #jodconverter.remote.enabled: true
 #jodconverter.remote.url: http://office:8080
 # 装了 LibreOffice 时 Word 二进制（.doc、WPS 文字的 .wps）交给 LibreOffice（POI 读二进制的能力有限）；false 则一律用内置引擎。默认：true

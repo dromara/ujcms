@@ -259,8 +259,8 @@ public class ThemeInstallValidator {
             }
         }
         if (hasPagesOrShapes) {
-            warnings.add("data-only package ships pages/ or shapes/ — they only take effect for "
-                    + "an active theme, and a data-only package can never be activated");
+            // 警告以消息键（可带“|明细”）交给控制台按界面语言显示（themeUi.formatThemeWarnings）
+            warnings.add(ThemeInstallReport.WARNING_DATA_ONLY_COMPOSITION);
         }
     }
 
@@ -325,8 +325,9 @@ public class ThemeInstallValidator {
             int dot = segment.indexOf('.');
             String base = dot < 0 ? segment : segment.substring(0, dot);
             if (RESERVED_NAMES.contains(base.toUpperCase())) {
-                throw new ThemeInstallException("theme.install.error.reservedName",
-                        "Entry uses Windows reserved name: " + rawName);
+                // 不复用主题名称的 reservedName：那条提示指向操作者填写的主题名称，改名也无济于事
+                throw new ThemeInstallException("theme.install.error.reservedEntryName",
+                        "Entry uses Windows reserved name: " + rawName, rawName);
             }
         }
         return rawName;

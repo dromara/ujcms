@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithMessage } from '@/utils/clipboard';
 import { onMounted, ref } from 'vue';
 import { Plus, Delete, CopyDocument } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
@@ -93,10 +94,7 @@ const handleView = (row: any) => {
   imageRow.value = row;
   imageVisible.value = true;
 };
-const handleCopy = async (text: string) => {
-  await navigator.clipboard.writeText(text);
-  ElMessage.success(t('success'));
-};
+const handleCopy = (text: string) => copyWithMessage(text);
 const handleDownload = () => {
   if (imageRow.value.ticket) {
     window.open(qrcodeImageUrl(imageRow.value.ticket), '_blank');
@@ -141,7 +139,7 @@ const accountName = (id: string): string => accountList.value.find((item) => ite
         :data="data"
         @selection-change="(rows) => (selection = rows)"
         @sort-change="handleSort"
-        @row-dblclick="(row) => handleEdit(row)"
+        @row-dblclick="(row) => !perm('wechatQrcode:update') && handleEdit(row)"
       >
         <column-list name="wechatQrcode">
           <el-table-column type="selection" width="38"></el-table-column>

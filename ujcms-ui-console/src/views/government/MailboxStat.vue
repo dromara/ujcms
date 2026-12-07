@@ -108,12 +108,12 @@ const handleExport = () => {
           <el-table-column property="rejected" :label="$t('mailbox.stat.rejected')" min-width="70"></el-table-column>
           <el-table-column property="replied" :label="$t('mailbox.stat.replied')" min-width="70"></el-table-column>
           <el-table-column property="onTimeReplied" :label="$t('mailbox.stat.onTimeReplied')" min-width="80"></el-table-column>
-          <el-table-column :label="$t('mailbox.stat.onTimeRate')" min-width="90">
+          <el-table-column :label="$t('mailbox.stat.onTimeRate')" min-width="100">
             <template #default="{ row }">{{ percent(row.onTimeRate, row.replied) }}</template>
           </el-table-column>
           <el-table-column :label="$t('mailbox.stat.overdue')" min-width="80">
             <template #default="{ row }">
-              <span :class="row.overdue > 0 ? 'text-error' : ''">{{ row.overdue }}</span>
+              <span :class="row.overdue > 0 ? 'text-danger' : ''">{{ row.overdue }}</span>
             </template>
           </el-table-column>
           <el-table-column property="extended" :label="$t('mailbox.stat.extended')" min-width="70"></el-table-column>
@@ -121,7 +121,7 @@ const handleExport = () => {
           <el-table-column property="satisfied" :label="$t('mailbox.stat.satisfied')" min-width="70"></el-table-column>
           <el-table-column property="basicallySatisfied" :label="$t('mailbox.stat.basicallySatisfied')" min-width="80"></el-table-column>
           <el-table-column property="unsatisfied" :label="$t('mailbox.stat.unsatisfied')" min-width="80"></el-table-column>
-          <el-table-column :label="$t('mailbox.stat.satisfactionRate')" min-width="90">
+          <el-table-column :label="$t('mailbox.stat.satisfactionRate')" min-width="100">
             <template #default="{ row }">{{ percent(row.satisfactionRate, row.rated) }}</template>
           </el-table-column>
         </el-table>

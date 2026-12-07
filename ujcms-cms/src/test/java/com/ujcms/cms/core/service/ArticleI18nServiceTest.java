@@ -135,7 +135,8 @@ class ArticleI18nServiceTest {
         Article occupant = article(21L, variant);
         when(mapper.findMemberArticleByGroupAndSiteId(10L, 2L)).thenReturn(occupant);
         Http400Exception e = assertThrows(Http400Exception.class, () -> service.link(a10, a20));
-        assertTrue(String.valueOf(e.getCode()).contains("21"), e.getCode());
+        assertEquals("error.translationGroupOccupied", e.getCode());
+        assertEquals("21", e.getArgs()[1]);
         verify(mapper, never()).insert(any());
     }
 
@@ -155,7 +156,7 @@ class ArticleI18nServiceTest {
         when(mapper.select(10L)).thenReturn(new ArticleI18n(10L, 5L));
         when(mapper.select(20L)).thenReturn(new ArticleI18n(20L, 6L));
         Http400Exception e = assertThrows(Http400Exception.class, () -> service.link(a10, a20));
-        assertTrue(String.valueOf(e.getCode()).contains("merging"), e.getCode());
+        assertEquals("error.translationBothGrouped", e.getCode());
     }
 
     // endregion
@@ -339,6 +340,17 @@ class ArticleI18nServiceTest {
         when(mapper.findMemberArticleByGroupAndSiteId(10L, 2L)).thenReturn(article(21L, variant));
         assertThrows(Http400Exception.class,
                 () -> service.createTranslation(a10, variant, channel(200L, 2L), user(100L, 1L)));
+        verify(articleService, never()).insert(any(Article.class), anyLong(), anyList());
+    }
+
+    @Test
+    void createTranslationRejectsAChannelWithChildren() {
+        // 译文只放末级栏目（D124）：同别名栏目在目标站点可能有下级
+        Channel parent = channel(200L, 2L);
+        parent.setChildren(List.of(channel(201L, 2L)));
+        Http400Exception e = assertThrows(Http400Exception.class,
+                () -> service.createTranslation(a10, variant, parent, user(100L, 1L)));
+        assertEquals("error.article.translation.channelNotLeaf", e.getCode());
         verify(articleService, never()).insert(any(Article.class), anyLong(), anyList());
     }
 

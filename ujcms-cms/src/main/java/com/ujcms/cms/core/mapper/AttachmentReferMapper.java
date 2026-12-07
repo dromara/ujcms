@@ -79,4 +79,29 @@ public interface AttachmentReferMapper {
      * @return 被删除的数据条数
      */
     int deleteBySiteId(Long siteId);
+
+    /**
+     * 引用方已不存在的引用（孤立引用）所指的附件ID。{@code table} 为引用方的表名（由 {@code referType} 推出，调用方校验过写法）
+     *
+     * @param referType 引用类型
+     * @param table     引用方的表名
+     * @return 附件ID列表
+     */
+    List<Long> listOrphanAttachmentIds(@Param("referType") String referType, @Param("table") String table);
+
+    /**
+     * 删除引用方已不存在的引用
+     *
+     * @param referType 引用类型
+     * @param table     引用方的表名
+     * @return 删除条数
+     */
+    int deleteOrphans(@Param("referType") String referType, @Param("table") String table);
+
+    /**
+     * 已有的全部引用类型
+     *
+     * @return 引用类型列表
+     */
+    List<String> listReferTypes();
 }

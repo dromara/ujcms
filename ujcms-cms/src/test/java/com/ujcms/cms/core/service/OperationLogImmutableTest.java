@@ -13,7 +13,10 @@ import org.junit.jupiter.api.Test;
 import java.time.OffsetDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -50,10 +53,10 @@ class OperationLogImmutableTest {
         securityProperties.setAuditImmutable(true);
         service.preUserDelete(7L);
         service.preSiteDelete(3L);
-        verify(mapper, never()).deleteByUserId(anyLong());
-        verify(extMapper, never()).deleteByUserId(anyLong());
-        verify(mapper, never()).deleteBySiteId(anyLong());
-        verify(extMapper, never()).deleteBySiteId(anyLong());
+        verify(mapper, never()).deleteByUserId(anyLong(), any());
+        verify(extMapper, never()).deleteByUserId(anyLong(), any());
+        verify(mapper, never()).deleteBySiteId(anyLong(), any());
+        verify(extMapper, never()).deleteBySiteId(anyLong(), any());
     }
 
     @Test
@@ -67,8 +70,21 @@ class OperationLogImmutableTest {
     @Test
     void cascadeProceedsWhenDisabled() {
         service.preUserDelete(7L);
-        verify(extMapper).deleteByUserId(7L);
-        verify(mapper).deleteByUserId(7L);
+        verify(extMapper).deleteByUserId(7L, null);
+        verify(mapper).deleteByUserId(7L, null);
+    }
+
+    @Test
+    void retentionBoundsCascadeUserAndSiteDelete() {
+        // 留存期内的日志不随用户、站点级联删除（D087）：只删早于留存期起点的
+        securityProperties.setAuditRetainDays(30);
+        service.preUserDelete(7L);
+        service.preSiteDelete(3L);
+        OffsetDateTime bound = OffsetDateTime.now().minusDays(30);
+        verify(mapper).deleteByUserId(eq(7L), argThat(t -> t != null && Math.abs(t.toEpochSecond() - bound.toEpochSecond()) < 60));
+        verify(extMapper).deleteByUserId(eq(7L), argThat(t -> t != null));
+        verify(mapper).deleteBySiteId(eq(3L), argThat(t -> t != null));
+        verify(extMapper).deleteBySiteId(eq(3L), argThat(t -> t != null));
     }
 
     @Test

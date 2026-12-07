@@ -5,6 +5,7 @@ import com.ujcms.cms.core.aop.enums.OperationType;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.Props;
+import com.ujcms.cms.core.web.support.RecentLogin;
 import com.ujcms.common.file.FilesEx;
 import com.ujcms.common.file.WebFile;
 import com.ujcms.common.web.PathResolver;
@@ -15,7 +16,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -64,6 +64,7 @@ public class WebFileUploadController extends AbstractWebFileController {
     }
 
     @PostMapping
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:create','*')")
     @OperationLog(module = "webFileUpload", operation = "create", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> create(@RequestBody @Valid WebFileParams params) {
@@ -80,6 +81,7 @@ public class WebFileUploadController extends AbstractWebFileController {
     }
 
     @PostMapping("copy")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:copy','*')")
     @OperationLog(module = "webFileUpload", operation = "copy", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> copy(@RequestBody @Valid AbstractWebFileController.WebFileBatchParams params) {
@@ -88,6 +90,7 @@ public class WebFileUploadController extends AbstractWebFileController {
     }
 
     @PostMapping("move")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:move','*')")
     @OperationLog(module = "webFileUpload", operation = "move", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> move(@RequestBody @Valid AbstractWebFileController.WebFileBatchParams params) {
@@ -96,6 +99,7 @@ public class WebFileUploadController extends AbstractWebFileController {
     }
 
     @PostMapping("upload")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:upload','*')")
     @OperationLog(module = "webFileUpload", operation = "upload", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> upload(@RequestParam(value = "file") MultipartFile file, String parentId) {
@@ -104,6 +108,7 @@ public class WebFileUploadController extends AbstractWebFileController {
     }
 
     @PostMapping("upload-zip")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:uploadZip','*')")
     @OperationLog(module = "webFileUpload", operation = "uploadZip", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> uploadZip(@RequestParam(value = "file") MultipartFile file, String parentId) {
@@ -113,13 +118,14 @@ public class WebFileUploadController extends AbstractWebFileController {
 
     @PostMapping("download-zip")
     @PreAuthorize("hasAnyAuthority('webFileUpload:downloadZip','*')")
-    public void downloadZip(@RequestBody @Valid WebFileDownloadParams params, HttpServletRequest request, HttpServletResponse response)
+    public void downloadZip(@RequestBody @Valid WebFileDownloadParams params, HttpServletResponse response)
             throws IOException {
         Site site = Contexts.getCurrentSite();
-        super.downloadZip(params, site.getConfig().getUploadStorage(), request, response);
+        super.downloadZip(params, site.getConfig().getUploadStorage(), response);
     }
 
     @PutMapping
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:update','*')")
     @OperationLog(module = "webFileUpload", operation = "update", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> update(@RequestBody @Valid WebFileParams params) {
@@ -128,6 +134,7 @@ public class WebFileUploadController extends AbstractWebFileController {
     }
 
     @PutMapping("rename")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileUpload:update','*')")
     @OperationLog(module = "webFileUpload", operation = "rename", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> rename(@RequestBody @Valid WebFileParams params) {

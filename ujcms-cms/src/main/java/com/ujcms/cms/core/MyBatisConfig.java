@@ -5,8 +5,10 @@ import com.ujcms.cms.core.service.InstallService;
 import com.ujcms.cms.core.service.ThemePackageService;
 import com.ujcms.cms.core.support.InstallAutoRunner;
 import com.ujcms.cms.core.support.Props;
+import com.ujcms.common.db.CachingJavassistProxyFactory;
 import com.ujcms.common.db.CharBooleanTypeHandler;
 import com.ujcms.common.db.JsonStringTypeHandler;
+import com.ujcms.common.db.StatementCacheScope;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import org.apache.ibatis.mapping.VendorDatabaseIdProvider;
 import org.apache.ibatis.type.JdbcType;
@@ -59,6 +61,22 @@ public class MyBatisConfig {
     public ConfigurationCustomizer mybatisConfigurationCustomizer() {
         return configuration -> configuration.getTypeHandlerRegistry()
                 .register(String.class, JdbcType.OTHER, new JsonStringTypeHandler(configuration));
+    }
+
+    /**
+     * 延迟加载代理按实体类缓存代理类，见 {@link CachingJavassistProxyFactory}
+     */
+    @Bean
+    public ConfigurationCustomizer mybatisProxyFactoryCustomizer() {
+        return configuration -> configuration.setProxyFactory(new CachingJavassistProxyFactory());
+    }
+
+    /**
+     * 二级缓存在一条语句之内只反序列化一次，见 {@link StatementCacheScope}
+     */
+    @Bean
+    public StatementCacheScope.ScopeInterceptor statementCacheScopeInterceptor() {
+        return new StatementCacheScope.ScopeInterceptor();
     }
 
     /**

@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'home'/]
 [#escape x as (x)!?html]
-[@layout title='个人中心 - ' + site.title]
+[@layout title='个人中心 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -71,11 +71,34 @@
     <div class="rounded-lg border border-slate-200 bg-white"
       x-data="{
         items: [], show: false,
-        typeLabels: {1:'系统公告',2:'评论回复',3:'@提及',4:'关注文章新评论',5:'关注栏目新文章',6:'好友申请',7:'好友通过',8:'新粉丝',9:'关注用户新文章'},
+        typeLabels: {1:'系统公告',2:'评论回复',3:'@提及',4:'关注文章新评论',5:'关注栏目新文章',6:'好友申请',7:'好友通过',8:'新粉丝',9:'关注用户新文章',10:'投稿审核'},
         link(bean) {
           if (bean.article && bean.article.url) return bean.article.url;
           if (bean.channel && bean.channel.url) return bean.channel.url;
-          return bean.url || null;
+          return /^(https?:\/\/|\/)/i.test(bean.url || '') ? bean.url : null;
+        },
+        senderName(bean) {
+          if (!bean.sender) return '系统';
+          if (String(bean.sender.id) === '0') return '匿名网友';
+          return bean.sender.nickname || bean.sender.username;
+        },
+        // 好友申请、好友通过的标题不含对方，前面补上发送人（与通知页显示的发送人一致）
+        label(bean) {
+          const base = bean.title || bean.text || '';
+          return (bean.type === 6 || bean.type === 7) && bean.sender ? this.senderName(bean) + ' ' + base : base;
+        },
+        // 与通知页的 open 相同：未读的先标为已读并刷新页头/侧栏未读数，再打开链接
+        async open(bean) {
+          const link = this.link(bean);
+          if (!bean.read) {
+            try {
+              await window.fetchCsrf();
+              await window.request('PUT', '${api}/notification/read', { ids: [bean.id] });
+              bean.read = true;
+              window.dispatchEvent(new CustomEvent('unread-changed'));
+            } catch (e) { /* 标记失败不阻止打开 */ }
+          }
+          if (link) window.location.href = link;
         },
         async load() {
           try {
@@ -101,12 +124,12 @@
               <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-xs shrink-0"
                     x-text="typeLabels[bean.type] || '通知'"></span>
               <template x-if="link(bean)">
-                <a :href="link(bean)" class="cm-link truncate" :class="bean.read ? 'text-slate-500' : 'font-medium'"
-                   x-text="bean.title || bean.text || ''"></a>
+                <a :href="link(bean)" @click.prevent="open(bean)" class="cm-link truncate"
+                   :class="bean.read ? 'text-slate-500' : 'font-medium'" x-text="label(bean)"></a>
               </template>
               <template x-if="!link(bean)">
-                <span class="truncate" :class="bean.read ? 'text-slate-500' : 'font-medium'"
-                      x-text="bean.title || bean.text || ''"></span>
+                <button type="button" @click="open(bean)" class="truncate text-left"
+                        :class="bean.read ? 'text-slate-500' : 'font-medium'" x-text="label(bean)"></button>
               </template>
             </div>
             <p class="mt-1 text-xs text-slate-400" x-text="window.formatDateTime(bean.created)"></p>

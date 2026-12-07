@@ -33,14 +33,14 @@ public class GeneratedFriend implements Serializable {
      * 用户ID
      */
     @NotNull
-    @Schema(description="用户ID")
+    @Schema(description="这条关系属于哪个用户：好友申请里是申请人；成为好友后双方各有一条记录，各自的 userId 是自己")
     private Long userId = 0L;
 
     /**
      * 好友用户ID
      */
     @NotNull
-    @Schema(description="好友用户ID")
+    @Schema(description="对方的用户ID：好友申请里是被申请的人")
     private Long friendId = 0L;
 
     /**

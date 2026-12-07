@@ -65,6 +65,51 @@
     </update>
     <!-- 应用市场连接（C2 / D-C1-1）：单列写入。令牌随刷新在运行期轮换，故不进通用
          update/updateBase——后台"全局设置"整行保存不得用陈旧值复活已作废的 refresh token -->
+    <!-- 令牌刷新前的重读不走二级缓存：二级缓存按节点各存一份，别的节点轮换过的令牌对本节点要等缓存过期才看得见，
+         拿旧的 refresh token 去刷新会被拒（invalid_grant） -->
+    <resultMap id="MarketplaceSettingsMap" type="com.ujcms.cms.core.domain.Config">
+        <id column="id_" jdbcType="BIGINT" property="id" />
+        <result column="marketplace_settings_" jdbcType="VARCHAR" property="marketplaceSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+    </resultMap>
+    <select id="selectMarketplaceSettings" resultMap="MarketplaceSettingsMap" useCache="false">
+        select id_, marketplace_settings_ from ujcms_config where id_ = 1
+    </select>
+    <!-- 更换 ujcms.data-secret-key 之后的重新加密：只读、只写登记加密的列（新增加密列时两处都要加，
+         SecretColumnGuardTest 会提醒）。for update 把这一行锁到事务结束，令牌轮换等写入不会插在读与写之间 -->
+    <resultMap id="EncryptedSettingsMap" type="com.ujcms.cms.core.domain.Config">
+        <id column="id_" jdbcType="BIGINT" property="id" />
+        <result column="sms_settings_" jdbcType="VARCHAR" property="smsSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="email_settings_" jdbcType="VARCHAR" property="emailSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="upload_storage_settings_" jdbcType="VARCHAR" property="uploadStorageSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="html_storage_settings_" jdbcType="VARCHAR" property="htmlStorageSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="template_storage_settings_" jdbcType="VARCHAR" property="templateStorageSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="package_storage_settings_" jdbcType="VARCHAR" property="packageStorageSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="ai_settings_" jdbcType="LONGVARCHAR" property="aiSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="oauth_settings_" jdbcType="LONGVARCHAR" property="oauthSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="captcha_settings_" jdbcType="LONGVARCHAR" property="captchaSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="marketplace_settings_" jdbcType="VARCHAR" property="marketplaceSettings" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+    </resultMap>
+    <select id="selectEncryptedSettingsForUpdate" resultMap="EncryptedSettingsMap" useCache="false">
+        select id_, sms_settings_, email_settings_, upload_storage_settings_, html_storage_settings_, template_storage_settings_, package_storage_settings_, ai_settings_, oauth_settings_, captcha_settings_, marketplace_settings_
+        from ujcms_config
+        where id_ = 1
+        for update
+    </select>
+    <update id="updateEncryptedSettings" parameterType="com.ujcms.cms.core.domain.Config">
+        update ujcms_config
+        set
+            sms_settings_ = #{smsSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            email_settings_ = #{emailSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            upload_storage_settings_ = #{uploadStorageSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            html_storage_settings_ = #{htmlStorageSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            template_storage_settings_ = #{templateStorageSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            package_storage_settings_ = #{packageStorageSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            ai_settings_ = #{aiSettings,jdbcType=LONGVARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            oauth_settings_ = #{oauthSettings,jdbcType=LONGVARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            captcha_settings_ = #{captchaSettings,jdbcType=LONGVARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            marketplace_settings_ = #{marketplaceSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}
+        where id_ = 1
+    </update>
     <update id="updateMarketplaceSettings">
         update ujcms_config
         set marketplace_settings_ = #{marketplaceSettings,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}

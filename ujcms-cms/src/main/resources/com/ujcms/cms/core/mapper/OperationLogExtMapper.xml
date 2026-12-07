@@ -9,15 +9,21 @@
     <result column="exception_stack_" jdbcType="LONGVARCHAR" property="exceptionStack" />
   </resultMap>
   <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.core.domain.OperationLogExt" />
-  <delete id="deleteBySiteId" parameterType="long">
+  <delete id="deleteBySiteId">
     delete
     from ujcms_operation_log_ext
-    where id_ in (select t.id_ from ujcms_operation_log t where t.site_id_ = #{siteId,jdbcType=BIGINT})
+    where id_ in (select t.id_ from ujcms_operation_log t where t.site_id_ = #{siteId,jdbcType=BIGINT}
+      <if test="createdBefore != null">
+        and t.created_ &lt; #{createdBefore,jdbcType=TIMESTAMP}
+      </if>)
   </delete>
-  <delete id="deleteByUserId" parameterType="long">
+  <delete id="deleteByUserId">
     delete
     from ujcms_operation_log_ext
-    where id_ in (select t.id_ from ujcms_operation_log t where t.user_id_ = #{userId,jdbcType=BIGINT})
+    where id_ in (select t.id_ from ujcms_operation_log t where t.user_id_ = #{userId,jdbcType=BIGINT}
+      <if test="createdBefore != null">
+        and t.created_ &lt; #{createdBefore,jdbcType=TIMESTAMP}
+      </if>)
   </delete>
   <select id="select" parameterType="java.lang.Long" resultMap="ResultMap">
     select 

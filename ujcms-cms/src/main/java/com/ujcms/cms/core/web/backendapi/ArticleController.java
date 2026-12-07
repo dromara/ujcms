@@ -404,13 +404,18 @@ public class ArticleController {
         List<Article> regenerate = new ArrayList<>();
         regenerate.add(article);
         // 标签、专题、相关文章没有提交（null）表示不改动，不是清空
+        // baseModified：编辑者打开文章时读到的修改时间。这期间别人保存过就答 409，不让旧稿盖掉对方的内容
         regenerate.addAll(service.update(article, user.getId(), bean.getTagNames(), bean.getRefersChannelIds(),
-                bean.getCopiesChannelIds(), bean.getTopicIds(), bean.getRelated(), user));
+                bean.getCopiesChannelIds(), bean.getTopicIds(), bean.getRelated(), user, bean.getBaseModified()));
         if (site.getHtml().isEnabledAndAuto()) {
             String taskName = Servlets.getMessage(request, TASK_HTML_ARTICLE_RELATED);
             generator.updateArticleRelatedHtml(article.getSiteId(), user.getId(), taskName, regenerate, origChannelId);
         }
-        return Responses.ok();
+        // 返回保存后的修改时间：留在对话框里接着编辑（Ctrl+S、连续模式）时，下一次保存以它为 baseModified
+        return Responses.ok(new UpdateResult(service.selectModified(article.getId())));
+    }
+
+    public record UpdateResult(@Nullable OffsetDateTime modified) {
     }
 
     @PostMapping("update-order")
@@ -452,6 +457,22 @@ public class ArticleController {
 
         public void setTagNames(@Nullable List<String> tagNames) {
             this.tagNames = tagNames;
+        }
+
+        /**
+         * 修改时：编辑所依据的那一份的修改时间，即打开文章时读到的 {@code modified}。与库中现值不同（这期间别人保存过）时
+         * 答 409，不保存。没有提交（{@code null}）则不核对：后保存的覆盖先保存的
+         */
+        @Nullable
+        private OffsetDateTime baseModified;
+
+        @Nullable
+        public OffsetDateTime getBaseModified() {
+            return baseModified;
+        }
+
+        public void setBaseModified(@Nullable OffsetDateTime baseModified) {
+            this.baseModified = baseModified;
         }
 
         /**
@@ -583,6 +604,16 @@ public class ArticleController {
         List<Article> articles = selectForWrite(ids, site, user);
         // 先整体校验、再逐篇提交：下线时间已过的文章提交了也只会是已下线，有一篇如此整批都不执行（D4）
         articles.forEach(ArticleService::requireOfflineDateAhead);
+        // 会员投稿在这里“通过”就发布了。投稿时的敏感词命中只交给审核流水线，没开 AI 审核时没人记下；
+        // 列表和编辑页顶栏的“提交”不保存表单、不经过保存时的筛查，在这里与编辑保存同样拦下
+        for (Article bean : articles) {
+            if (bean.getInputType() == Article.INPUT_TYPE_CONTRIBUTE) {
+                String word = wordScreeningService.firstSensitiveWord(bean.getExt());
+                if (word != null) {
+                    throw new Http400Exception("error.contribute.sensitiveWord", bean.getTitle(), word);
+                }
+            }
+        }
         for (Article bean : articles) {
             service.submit(bean, user.getId());
         }
@@ -666,6 +697,9 @@ public class ArticleController {
         if (site.getHtml().isEnabledAndAuto()) {
             String taskName = Servlets.getMessage(request, TASK_HTML_ARTICLE_RELATED);
             generator.updateArticleRelatedHtml(site.getId(), user.getId(), taskName, articles, null);
+        } else if (site.isHtmlEnabled()) {
+            // 没有开启自动生成时也立即撤下这些文章的静态页，栏目页、首页等手动生成时再更新
+            generator.removeArticleHtml(articles);
         }
         return Responses.ok();
     }
@@ -683,6 +717,9 @@ public class ArticleController {
         if (site.getHtml().isEnabledAndAuto()) {
             String taskName = Servlets.getMessage(request, TASK_HTML_ARTICLE_RELATED);
             generator.updateArticleRelatedHtml(site.getId(), user.getId(), taskName, articles, null);
+        } else if (site.isHtmlEnabled()) {
+            // 没有开启自动生成时也立即撤下这些文章的静态页，栏目页、首页等手动生成时再更新
+            generator.removeArticleHtml(articles);
         }
         return Responses.ok();
     }
@@ -765,7 +802,8 @@ public class ArticleController {
 
     @GetMapping("title-similarity")
     @PreAuthorize("hasAnyAuthority('article:list','*')")
-    public List<EsArticle> titleSimilarity(double similarity, String title, Long excludeId) {
+    public List<EsArticle> titleSimilarity(@RequestParam double similarity, @RequestParam String title,
+                                          Long excludeId) {
         Site site = Contexts.getCurrentSite();
         return service.titleSimilarity(similarity, title, site.getId(), excludeId);
     }

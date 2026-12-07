@@ -20,15 +20,21 @@
         <association column="user_id_" javaType="com.ujcms.cms.core.domain.User" property="user" select="com.ujcms.cms.core.mapper.UserMapper.select" />
     </resultMap>
 
-    <delete id="deleteByUserId" parameterType="long">
+    <delete id="deleteByUserId">
         delete
         from ujcms_operation_log
         where user_id_ = #{userId,jdbcType=BIGINT}
+        <if test="createdBefore != null">
+            and created_ &lt; #{createdBefore,jdbcType=TIMESTAMP}
+        </if>
     </delete>
-    <delete id="deleteBySiteId" parameterType="long">
+    <delete id="deleteBySiteId">
         delete
         from ujcms_operation_log
         where site_id_ = #{siteId,jdbcType=BIGINT}
+        <if test="createdBefore != null">
+            and created_ &lt; #{createdBefore,jdbcType=TIMESTAMP}
+        </if>
     </delete>
     <sql id="selectAllSelect" />
     <sql id="selectAllJoin" />

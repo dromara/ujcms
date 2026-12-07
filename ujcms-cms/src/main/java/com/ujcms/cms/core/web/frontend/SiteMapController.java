@@ -46,7 +46,7 @@ import java.util.function.Supplier;
  * 每站点、每文件缓存 1 小时（与 {@code SecurityHeadersFilter} 对 {@code /sitemap*} 的 Cache-Control 一致），
  * 弱 ETag + Last-Modified 回答条件请求，生成过程固定为桌面上下文以免缓存正文随爬虫 User-Agent 变化。
  * <p>
- * 百度自 2023 年起不处理索引型 sitemap：向百度须逐个提交子文件（见 docs/guide/sitemap.zh.md）。
+ * 百度自 2023 年起不处理索引型 sitemap：向百度须逐个提交子文件（见 docs/guide/seo/sitemap.zh.md）。
  *
  * @author PONY
  */
@@ -105,10 +105,12 @@ public class SiteMapController {
     private Sitemap buildIndex(Site site) {
         List<OffsetDateTime> modified = articleService.listModifiedForSitemap(site.getId());
         OffsetDateTime siteLastmod = max(modified);
+        // 栏目文件的 lastmod 还要算上栏目自身的修改：只改了栏目时，引擎也要知道栏目文件变了
+        OffsetDateTime channelFileLastmod = later(siteLastmod, includedChannelsLastmod(site));
         StringBuilder buff = new StringBuilder(512);
         buff.append(XML_DECLARATION).append('\n');
         buff.append("<sitemapindex xmlns=\"").append(SITEMAP_NS).append("\">\n");
-        sitemapIndexItem(buff, site.getFullUrl() + "/sitemap-channel.xml", siteLastmod);
+        sitemapIndexItem(buff, site.getFullUrl() + "/sitemap-channel.xml", channelFileLastmod);
         int pages = Math.max(1, (modified.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         for (int page = 1; page <= pages; page++) {
             int from = (page - 1) * PAGE_SIZE;
@@ -117,7 +119,23 @@ public class SiteMapController {
             sitemapIndexItem(buff, site.getFullUrl() + articleSitemapPath(page), pageLastmod);
         }
         buff.append("</sitemapindex>\n");
-        return new Sitemap(buff.toString(), siteLastmod);
+        return new Sitemap(buff.toString(), later(siteLastmod, channelFileLastmod));
+    }
+
+    /**
+     * 栏目文件里列出的栏目（非链接、游客能访问）自身的最新修改时间
+     */
+    @Nullable
+    private OffsetDateTime includedChannelsLastmod(Site site) {
+        Set<Long> accessible = anonymousAccessibleChannelIds(site.getId());
+        OffsetDateTime latest = null;
+        for (Channel channel : channelService.listByChannelForSitemap(site.getId())) {
+            if (channel.isLink() || (accessible != null && !accessible.contains(channel.getId()))) {
+                continue;
+            }
+            latest = later(latest, channel.getModified());
+        }
+        return latest;
     }
 
     /**
@@ -132,17 +150,20 @@ public class SiteMapController {
         StringBuilder buff = new StringBuilder(4096);
         sitemapBegin(buff);
         sitemapItem(buff, site.getFullUrl(), siteLastmod, langAlternateService.listExactAlternates(site, null));
+        // 文件的 Last-Modified 取它列出的全部条目的最大值（与索引里这个文件的 lastmod 同一算法）
+        OffsetDateTime fileLastmod = siteLastmod;
         for (Channel channel : channels) {
             if (channel.isLink() || (accessible != null && !accessible.contains(channel.getId()))) {
                 continue;
             }
             channel.setSite(site);
             OffsetDateTime lastmod = later(articleLastmods.get(channel.getId()), channel.getModified());
+            fileLastmod = later(fileLastmod, lastmod);
             // 语言备选：仅 exact（同别名栏目）条目；含自引用（Google 要求）
             sitemapItem(buff, channel.getFullUrl(), lastmod, langAlternateService.listExactAlternates(site, channel));
         }
         sitemapEnd(buff);
-        return new Sitemap(buff.toString(), siteLastmod);
+        return new Sitemap(buff.toString(), fileLastmod);
     }
 
     /**
@@ -151,13 +172,18 @@ public class SiteMapController {
      */
     private Sitemap buildArticle(Site site, int page) {
         List<Article> articles = new ArrayList<>(PAGE_SIZE);
-        for (Article article : articleService.listForSitemap(site.getId(), page, PAGE_SIZE)) {
-            if (article.isNormal() && !article.isLink()) {
+        Set<Long> accessible = anonymousAccessibleChannelIds(site.getId());
+        List<Article> rows = articleService.listForSitemap(site.getId(), page, PAGE_SIZE);
+        for (Article article : rows) {
+            // 游客不能浏览的栏目里的文章同样不收录：爬虫打开只会得到 401
+            if (article.isNormal() && !article.isLink()
+                    && (accessible == null || accessible.contains(article.getChannelId()))) {
                 article.setSite(site);
                 articles.add(article);
             }
         }
-        if (articles.isEmpty() && page > 1) {
+        // 页外才 404：页内的文章都被浏览权限滤掉时，索引里仍有这一页，输出一个合法的文件（下面回退为首页）
+        if (rows.isEmpty() && page > 1) {
             throw new Http404Exception("sitemap page not found: " + page);
         }
         Map<Long, List<LangAlternate>> alternatesByArticleId =
@@ -181,7 +207,7 @@ public class SiteMapController {
 
     /**
      * 匿名用户组可访问的栏目ID集合；拥有全部浏览权限时为 {@code null}（不过滤）。
-     * 匿名不可访问的栏目页对爬虫回 401，不进 sitemap；文章页前台不做栏目访问校验，不受此影响。
+     * 匿名不可访问的栏目页及其中的文章页对爬虫回 401，都不进 sitemap。
      */
     @Nullable
     private Set<Long> anonymousAccessibleChannelIds(Long siteId) {

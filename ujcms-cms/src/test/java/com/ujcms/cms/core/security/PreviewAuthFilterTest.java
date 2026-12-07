@@ -20,12 +20,19 @@ import static org.mockito.Mockito.when;
 
 /**
  * 插槽预览鉴权过滤器测试（Phase 7 / §7.0）：有效预览令牌置 SecurityContext，
- * 无 {@code _preview} / 无效令牌不置，已认证则跳过校验（不覆盖既有身份）。
+ * 无 {@code _preview} / 无效令牌不置，已认证则不覆盖既有身份、只记下令牌的主人。
  */
 class PreviewAuthFilterTest {
     @AfterEach
     void clear() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void runsOnTheErrorDispatchToo() {
+        // 错误页（/error）同样重建预览身份，操作员看得到错误信息（D057）
+        org.junit.jupiter.api.Assertions.assertFalse(
+                new PreviewAuthFilter(mock(PreviewTokenService.class)).shouldNotFilterErrorDispatch());
     }
 
     @Test
@@ -41,6 +48,7 @@ class PreviewAuthFilterTest {
         new PreviewAuthFilter(tokenService).doFilter(req, resp, chain);
 
         assertEquals("admin", SecurityContextHolder.getContext().getAuthentication().getName());
+        assertEquals("admin", PreviewAuthFilter.subject(req));
         verify(chain).doFilter(req, resp);
     }
 
@@ -55,6 +63,7 @@ class PreviewAuthFilterTest {
         new PreviewAuthFilter(tokenService).doFilter(req, new MockHttpServletResponse(), mock(FilterChain.class));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertNull(PreviewAuthFilter.subject(req));
     }
 
     @Test
@@ -69,19 +78,24 @@ class PreviewAuthFilterTest {
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
 
+    /**
+     * 会话里已有真实登录：不换身份，但令牌照样核对，它的主人记在请求上。预览的权限不认前台登录页的登录（PreviewTrust），
+     * 后台账号在前台登录页登录后再从控制台打开预览，凭的就是这枚令牌
+     */
     @Test
-    void preservesExistingAuthenticationAndSkipsTokenCheck() throws Exception {
+    void preservesExistingAuthenticationAndRecordsTheTokenSubject() throws Exception {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("existing", null, Collections.emptyList()));
         PreviewTokenService tokenService = mock(PreviewTokenService.class);
+        when(tokenService.verify("good")).thenReturn("admin");
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/");
         req.setParameter("_preview", "draft");
         req.setParameter("_ptoken", "good");
 
         new PreviewAuthFilter(tokenService).doFilter(req, new MockHttpServletResponse(), mock(FilterChain.class));
 
-        verify(tokenService, never()).verify(any());
         assertEquals("existing", SecurityContextHolder.getContext().getAuthentication().getName());
+        assertEquals("admin", PreviewAuthFilter.subject(req));
     }
 
     @Test

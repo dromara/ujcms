@@ -1,6 +1,6 @@
 // theme.js — UJCMS Liquid default theme runtime helpers.
-// Globals: window.fetchCsrf, window.request, window.displaySuccess,
-// window.displayAlert, window.getCookie, window.setCookie, window.deleteCookie.
+// Globals: window.fetchCsrf, window.refreshFormCsrf, window.request, window.displaySuccess,
+// window.displayAlert, window.getCookie, window.setCookie, window.deleteCookie, window.currentMember.
 
 (function () {
   'use strict';
@@ -50,6 +50,14 @@
     if (!res.ok) {
       const err = new Error((data && data.message) || res.statusText || 'Request failed');
       err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    // 逻辑失败同样抛出：接口拒绝请求时多是 HTTP 200、响应体 status 为 -1（人机验证不对、验证码不正确、原密码不对等），
+    // 不抛出的话，调用方照常提示成功
+    if (data && typeof data === 'object' && data.status === -1 && 'message' in data) {
+      const err = new Error(data.message || 'Request failed');
+      err.status = -1;
       err.data = data;
       throw err;
     }
@@ -114,18 +122,66 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // @提及 的写法与服务器发提醒时的解析一致（MentionParser）：@ 前是串首或用户名字符以外的字符（邮箱地址不算），
+  // 后跟 1-30 个用户名字符；末尾的 . - _ 当作句尾标点，不进链接；一条评论最多 5 个
+  const MENTION_PATTERN = /(^|[^0-9A-Za-z\u4e00-\u9fa5._-])@([0-9A-Za-z\u4e00-\u9fa5._-]{1,30})(?![0-9A-Za-z\u4e00-\u9fa5._-])/g;
+  const MENTION_LIMIT = 5;
+
   // 将用户文本安全转为可作 x-html 输出的 HTML：先整体转义，再把 @提及 替换为
   // 个人主页链接（/users/name/{username} 由后端 302 到 /users/{id}）。
   // 除本函数产出的 <a> 外不产生任何标签，因此可安全用于 x-html。
   function linkifyMentions(text, defBase) {
     const escaped = escapeHtml(text == null ? '' : text);
     const base = defBase || '';
-    return escaped.replace(/@([\w一-龥-]{2,50})/g, function (_match, name) {
-      return '<a href="' + base + '/users/name/' + encodeURIComponent(name) + '" class="cm-link">@' + name + '</a>';
+    const linked = [];
+    return escaped.replace(MENTION_PATTERN, function (match, prefix, token) {
+      const name = token.replace(/[._-]+$/, '');
+      if (!name) return match;
+      if (!linked.includes(name)) {
+        if (linked.length >= MENTION_LIMIT) return match;
+        linked.push(name);
+      }
+      return prefix + '<a href="' + base + '/users/name/' + encodeURIComponent(name) + '" class="cm-link">@' + name + '</a>'
+        + token.slice(name.length);
     });
   }
 
+  // 当前登录的会员（/api/user/me；未登录时为 null）。静态页按游客生成，收藏、关注、会员才有的评论功能
+  // 要在浏览器里问登录状态，不能看生成页面时的 user。一页只问一次
+  let memberPromise = null;
+  function currentMember() {
+    if (!memberPromise) {
+      memberPromise = fetch(window.visitApi + '/user/me', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => (data && data.id != null ? data : null))
+        .catch(() => null);
+    }
+    return memberPromise;
+  }
+
+  // 普通表单（登录、退出）提交前换上最新的 CSRF 令牌：页面停留超过会话时长、或服务重启之后，页面里的令牌已经失效，
+  // 直接提交只会得到 403。取不到新令牌时照旧提交。
+  async function refreshFormCsrf(form) {
+    try {
+      const data = await fetchCsrf();
+      const input = form.querySelector('input[name="' + data.parameterName + '"]');
+      if (input) input.value = data.token;
+    } catch (e) {
+      // 照旧提交
+    }
+  }
+
+  // 带 data-fresh-csrf 的表单在提交时自动换令牌
+  document.addEventListener('submit', async function (ev) {
+    const form = ev.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-fresh-csrf')) return;
+    ev.preventDefault();
+    await refreshFormCsrf(form);
+    form.submit();
+  });
+
   window.fetchCsrf = fetchCsrf;
+  window.refreshFormCsrf = refreshFormCsrf;
   window.request = request;
   window.displaySuccess = displaySuccess;
   window.displayAlert = displayAlert;
@@ -135,4 +191,5 @@
   window.formatDateTime = formatDateTime;
   window.escapeHtml = escapeHtml;
   window.linkifyMentions = linkifyMentions;
+  window.currentMember = currentMember;
 })();

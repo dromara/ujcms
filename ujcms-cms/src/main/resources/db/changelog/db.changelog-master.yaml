@@ -178,3 +178,36 @@ databaseChangeLog:
   - include:
       file: db.changelog-13.2-contribute.yaml
       relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-oauth-member-type.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-attachment-orphan-refers.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-visit-count.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-renamed-columns-not-null.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-article-publish-index.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-missing-remarks.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-gov-pii-encryption.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-user-token-version.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-login-session.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.2-user-totp.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: db.changelog-13.3-theme-version.yaml
+      relativeToChangelogFile: true

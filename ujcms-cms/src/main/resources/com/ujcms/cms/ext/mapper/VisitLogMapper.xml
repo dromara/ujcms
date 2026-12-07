@@ -61,56 +61,100 @@
         where user_id_ = #{userId,jdbcType=BIGINT}
     </delete>
 
+    <!--
+      访客数、IP数、新访客数在统计周期内去重（同一访客一天访问多次只算一个）；
+      访问次数、访问时长、跳出数按会话（si_）统计：访问时长取会话内最后一次上报的累计时长，只访问一页的会话为跳出。
+      离开页面时的上报（count_ = 0）不算浏览，只用于更新访问时长。
+    -->
     <select id="statByName" resultMap="com.ujcms.cms.ext.mapper.VisitStatMapper.ResultMap">
-        SELECT tt.site_id_        AS site_id_,
-               tt.name_           AS name_,
-               SUM(pv_count_)     AS pv_count_,
-               SUM(uv_count_)     AS uv_count_,
-               SUM(ip_count_)     AS ip_count_,
-               SUM(nv_count_)     AS nv_count_,
-               SUM(duration_)     AS duration_,
-               SUM(bounce_count_) AS bounce_count_
-        FROM (SELECT t.site_id_                                                           AS site_id_
-                   , t.${name}                                                            AS name_
-                   , SUM(t.count_)                                                        AS pv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN COUNT(DISTINCT t.uv_) ELSE 0 END AS uv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN COUNT(DISTINCT t.ip_) ELSE 0 END AS ip_count_
-                   , CASE
-                         WHEN SUM(t.count_) &gt; 0 AND SUM(CASE WHEN t.new_visitor_ = '1' THEN 1 ELSE 0 END) &gt; 0 THEN 1
-                         ELSE 0 END                                                       AS nv_count_
-                   , MAX(duration_)                                                       AS duration_
-                   , CASE WHEN SUM(t.count_) = 1 THEN 1 ELSE 0 END                        AS bounce_count_
+        SELECT a.site_id_            AS site_id_,
+               a.name_               AS name_,
+               SUM(a.pv_count_)      AS pv_count_,
+               SUM(a.uv_count_)      AS uv_count_,
+               SUM(a.ip_count_)      AS ip_count_,
+               SUM(a.nv_count_)      AS nv_count_,
+               SUM(a.visit_count_)   AS visit_count_,
+               SUM(a.duration_)      AS duration_,
+               SUM(a.bounce_count_)  AS bounce_count_
+        FROM (SELECT t.site_id_                                                                       AS site_id_
+                   , t.${name}                                                                        AS name_
+                   , SUM(t.count_)                                                                    AS pv_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 THEN t.uv_ END)                          AS uv_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 THEN t.ip_ END)                          AS ip_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 AND t.new_visitor_ = '1' THEN t.uv_ END) AS nv_count_
+                   , 0                                                                                AS visit_count_
+                   , 0                                                                                AS duration_
+                   , 0                                                                                AS bounce_count_
               FROM ujcms_visit_log t
               WHERE t.date_ &gt;= #{begin}
                 AND t.date_ &lt; #{end}
-              GROUP BY t.site_id_, t.${name}, t.si_) tt
-        GROUP BY site_id_, name_
+              GROUP BY t.site_id_, t.${name}
+              UNION ALL
+              SELECT s.site_id_
+                   , s.name_
+                   , 0
+                   , 0
+                   , 0
+                   , 0
+                   , SUM(CASE WHEN s.pv_count_ &gt; 0 THEN 1 ELSE 0 END)
+                   , SUM(s.duration_)
+                   , SUM(CASE WHEN s.pv_count_ = 1 THEN 1 ELSE 0 END)
+              FROM (SELECT t.site_id_                                                    AS site_id_
+                         , t.${name}                                                     AS name_
+                         , SUM(t.count_)                                                 AS pv_count_
+                         , CASE WHEN SUM(t.count_) &gt; 0 THEN MAX(t.duration_) ELSE 0 END AS duration_
+                    FROM ujcms_visit_log t
+                    WHERE t.date_ &gt;= #{begin}
+                      AND t.date_ &lt; #{end}
+                    GROUP BY t.site_id_, t.${name}, t.si_) s
+              GROUP BY s.site_id_, s.name_) a
+        GROUP BY a.site_id_, a.name_
     </select>
     <select id="statProvince" resultMap="com.ujcms.cms.ext.mapper.VisitStatMapper.ResultMap">
-        SELECT tt.site_id_        AS site_id_,
-               tt.name_           AS name_,
-               SUM(pv_count_)     AS pv_count_,
-               SUM(uv_count_)     AS uv_count_,
-               SUM(ip_count_)     AS ip_count_,
-               SUM(nv_count_)     AS nv_count_,
-               SUM(duration_)     AS duration_,
-               SUM(bounce_count_) AS bounce_count_
-        FROM (SELECT t.site_id_                                                           AS site_id_
-                   , t.province_                                                          AS name_
-                   , SUM(t.count_)                                                        AS pv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN COUNT(DISTINCT t.uv_) ELSE 0 END AS uv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN COUNT(DISTINCT t.ip_) ELSE 0 END AS ip_count_
-                   , CASE
-                         WHEN SUM(t.count_) &gt; 0 AND SUM(CASE WHEN t.new_visitor_ = '1' THEN 1 ELSE 0 END) &gt; 0 THEN 1
-                         ELSE 0 END                                                       AS nv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN MAX(duration_) ELSE 0 END        AS duration_
-                   , CASE WHEN SUM(t.count_) = 1 THEN 1 ELSE 0 END                        AS bounce_count_
+        SELECT a.site_id_            AS site_id_,
+               a.name_               AS name_,
+               SUM(a.pv_count_)      AS pv_count_,
+               SUM(a.uv_count_)      AS uv_count_,
+               SUM(a.ip_count_)      AS ip_count_,
+               SUM(a.nv_count_)      AS nv_count_,
+               SUM(a.visit_count_)   AS visit_count_,
+               SUM(a.duration_)      AS duration_,
+               SUM(a.bounce_count_)  AS bounce_count_
+        FROM (SELECT t.site_id_                                                                       AS site_id_
+                   , t.province_                                                                      AS name_
+                   , SUM(t.count_)                                                                    AS pv_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 THEN t.uv_ END)                          AS uv_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 THEN t.ip_ END)                          AS ip_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 AND t.new_visitor_ = '1' THEN t.uv_ END) AS nv_count_
+                   , 0                                                                                AS visit_count_
+                   , 0                                                                                AS duration_
+                   , 0                                                                                AS bounce_count_
               FROM ujcms_visit_log t
               WHERE t.date_ &gt;= #{begin}
                 AND t.date_ &lt; #{end}
                 AND t.country_ = #{country}
-              GROUP BY t.site_id_, t.province_, t.si_) tt
-        GROUP BY site_id_, name_
+              GROUP BY t.site_id_, t.province_
+              UNION ALL
+              SELECT s.site_id_
+                   , s.name_
+                   , 0
+                   , 0
+                   , 0
+                   , 0
+                   , SUM(CASE WHEN s.pv_count_ &gt; 0 THEN 1 ELSE 0 END)
+                   , SUM(s.duration_)
+                   , SUM(CASE WHEN s.pv_count_ = 1 THEN 1 ELSE 0 END)
+              FROM (SELECT t.site_id_                                                    AS site_id_
+                         , t.province_                                                   AS name_
+                         , SUM(t.count_)                                                 AS pv_count_
+                         , CASE WHEN SUM(t.count_) &gt; 0 THEN MAX(t.duration_) ELSE 0 END AS duration_
+                    FROM ujcms_visit_log t
+                    WHERE t.date_ &gt;= #{begin}
+                      AND t.date_ &lt; #{end}
+                      AND t.country_ = #{country}
+                    GROUP BY t.site_id_, t.province_, t.si_) s
+              GROUP BY s.site_id_, s.name_) a
+        GROUP BY a.site_id_, a.name_
     </select>
     <select id="statUrl" resultMap="com.ujcms.cms.ext.mapper.VisitPageMapper.ResultMap">
         SELECT t.site_id_            AS site_id_
@@ -136,29 +180,45 @@
           AND t.count_ &gt; 0
         GROUP BY t.site_id_, t.entry_url_
     </select>
-    <!-- 子查询根据sessionId分组，目的是获取访问时长 -->
     <select id="statTrend" resultMap="com.ujcms.cms.ext.mapper.VisitTrendMapper.ResultMap">
-        SELECT tt.site_id_        AS site_id_,
-               SUM(pv_count_)     AS pv_count_,
-               SUM(uv_count_)     AS uv_count_,
-               SUM(ip_count_)     AS ip_count_,
-               SUM(nv_count_)     AS nv_count_,
-               SUM(duration_)     AS duration_,
-               SUM(bounce_count_) AS bounce_count_
-        FROM (SELECT t.site_id_                                                           AS site_id_
-                   , SUM(t.count_)                                                        AS pv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN COUNT(DISTINCT t.uv_) ELSE 0 END AS uv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN COUNT(DISTINCT t.ip_) ELSE 0 END AS ip_count_
-                   , CASE
-                         WHEN SUM(t.count_) &gt; 0 AND SUM(CASE WHEN t.new_visitor_ = '1' THEN 1 ELSE 0 END) &gt; 0 THEN 1
-                         ELSE 0 END                                                       AS nv_count_
-                   , CASE WHEN SUM(t.count_) &gt; 0 THEN MAX(duration_) ELSE 0 END        AS duration_
-                   , CASE WHEN SUM(t.count_) = 1 THEN 1 ELSE 0 END                        AS bounce_count_
+        SELECT a.site_id_            AS site_id_,
+               SUM(a.pv_count_)      AS pv_count_,
+               SUM(a.uv_count_)      AS uv_count_,
+               SUM(a.ip_count_)      AS ip_count_,
+               SUM(a.nv_count_)      AS nv_count_,
+               SUM(a.visit_count_)   AS visit_count_,
+               SUM(a.duration_)      AS duration_,
+               SUM(a.bounce_count_)  AS bounce_count_
+        FROM (SELECT t.site_id_                                                                       AS site_id_
+                   , SUM(t.count_)                                                                    AS pv_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 THEN t.uv_ END)                          AS uv_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 THEN t.ip_ END)                          AS ip_count_
+                   , COUNT(DISTINCT CASE WHEN t.count_ &gt; 0 AND t.new_visitor_ = '1' THEN t.uv_ END) AS nv_count_
+                   , 0                                                                                AS visit_count_
+                   , 0                                                                                AS duration_
+                   , 0                                                                                AS bounce_count_
               FROM ujcms_visit_log t
               WHERE t.date_ &gt;= #{begin}
                 AND t.date_ &lt; #{end}
-              GROUP BY t.site_id_, t.si_) tt
-        GROUP BY site_id_
+              GROUP BY t.site_id_
+              UNION ALL
+              SELECT s.site_id_
+                   , 0
+                   , 0
+                   , 0
+                   , 0
+                   , SUM(CASE WHEN s.pv_count_ &gt; 0 THEN 1 ELSE 0 END)
+                   , SUM(s.duration_)
+                   , SUM(CASE WHEN s.pv_count_ = 1 THEN 1 ELSE 0 END)
+              FROM (SELECT t.site_id_                                                    AS site_id_
+                         , SUM(t.count_)                                                 AS pv_count_
+                         , CASE WHEN SUM(t.count_) &gt; 0 THEN MAX(t.duration_) ELSE 0 END AS duration_
+                    FROM ujcms_visit_log t
+                    WHERE t.date_ &gt;= #{begin}
+                      AND t.date_ &lt; #{end}
+                    GROUP BY t.site_id_, t.si_) s
+              GROUP BY s.site_id_) a
+        GROUP BY a.site_id_
     </select>
 
     <sql id="selectAllSelect" />

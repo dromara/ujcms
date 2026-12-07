@@ -7,7 +7,7 @@ import org.springframework.lang.Nullable;
 import com.ujcms.cms.core.component.WordScreeningService.WordHit;
 
 /**
- * UGC提交监听器（docs/spec/ai/README.md §5）。评论、留言两个提交路径在事务提交后
+ * UGC提交监听器（docs/spec/ai/README.md §5）。评论、留言、会员投稿三个提交路径在事务提交后
  * 异步回调（经 {@code UgcSubmitDispatcher}），供商业版审核流水线挂接；免费版无实现，列表为空。
  *
  * @author PONY
@@ -36,7 +36,7 @@ public interface UgcSubmitListener {
         public static final String TYPE_COMMENT = "comment";
         public static final String TYPE_MESSAGE_BOARD = "messageBoard";
         /**
-         * 会员投稿的文章（docs/spec/member-contribute/plan.md）。text 为标题加正文纯文本
+         * 会员投稿的文章（docs/spec/member-contribute/plan.md）。text 为标题、摘要、正文的纯文本
          */
         public static final String TYPE_ARTICLE = "article";
     }

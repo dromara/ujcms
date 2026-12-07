@@ -4,6 +4,7 @@ import com.github.pagehelper.Page;
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.listener.UserDeleteListener;
+import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.ext.domain.Friend;
 import com.ujcms.cms.ext.domain.Notification;
 import com.ujcms.cms.ext.domain.generated.GeneratedFriend;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 好友 Service
@@ -34,24 +36,34 @@ public class FriendService implements UserDeleteListener {
     private final FriendRequestCache friendRequestCache;
     private final FriendMapper mapper;
     private final SnowflakeSequence snowflakeSequence;
+    private final ConfigService configService;
 
     public FriendService(NotificationService notificationService, FriendRequestCache friendRequestCache,
-                         FriendMapper mapper, SnowflakeSequence snowflakeSequence) {
+                         FriendMapper mapper, SnowflakeSequence snowflakeSequence, ConfigService configService) {
         this.notificationService = notificationService;
         this.friendRequestCache = friendRequestCache;
         this.mapper = mapper;
         this.snowflakeSequence = snowflakeSequence;
+        this.configService = configService;
     }
 
     /**
-     * 每人每天最多发起的好友申请数。基于 Caffeine 缓存计数：单节点、重启清零、滚动窗口，尽力而为即可
+     * 每人每天最多发起的好友申请数。计数放在 Spring 缓存里，最后一次申请满 24 小时过期（滚动窗口），尽力而为即可：
+     * 默认 Caffeine，各节点分别计数、重启清零；{@code spring.cache.type=redis}（高级版）时各节点共用、重启不清零
      */
     public static final int MAX_REQUESTS_PER_DAY = 50;
 
     /**
-     * 好友通知的跳转地址
+     * 好友通知的跳转地址（不含上下文路径）
      */
     private static final String FRIEND_SETTINGS_URL = "/settings/friend";
+
+    /**
+     * 好友通知的跳转地址：加上上下文路径，部署在 /cms 等路径下时链接才能打开
+     */
+    private String friendSettingsUrl() {
+        return Objects.toString(configService.getUnique().getContextPath(), "") + FRIEND_SETTINGS_URL;
+    }
 
     /**
      * 发起好友申请。已申请或已是好友时幂等返回当前关系；对方已向我申请时视为交叉申请，直接通过
@@ -84,12 +96,12 @@ public class FriendService implements UserDeleteListener {
         String cacheKey = senderId.toString();
         int count = friendRequestCache.getCount(cacheKey);
         if (count >= MAX_REQUESTS_PER_DAY) {
-            throw new Http400Exception("Friend requests exceed daily limit: " + MAX_REQUESTS_PER_DAY);
+            throw new Http400Exception("error.friend.dailyLimit", String.valueOf(MAX_REQUESTS_PER_DAY));
         }
         insertRow(senderId, targetId, Friend.STATUS_PENDING);
         friendRequestCache.updateCount(cacheKey, count + 1);
         notificationService.send(Notification.TYPE_FRIEND_REQUEST, targetId, senderId,
-                "请求加您为好友", null, FRIEND_SETTINGS_URL);
+                "请求加您为好友", null, friendSettingsUrl());
         return Friend.Relation.PENDING_SENT;
     }
 
@@ -120,7 +132,7 @@ public class FriendService implements UserDeleteListener {
         mapper.updateStatus(pending.getId(), Friend.STATUS_ACCEPTED);
         insertRow(pending.getFriendId(), pending.getUserId(), Friend.STATUS_ACCEPTED);
         notificationService.send(Notification.TYPE_FRIEND_ACCEPTED, pending.getUserId(), pending.getFriendId(),
-                "同意了您的好友申请", null, FRIEND_SETTINGS_URL);
+                "同意了您的好友申请", null, friendSettingsUrl());
     }
 
     private void insertRow(Long userId, Long friendId, short status) {

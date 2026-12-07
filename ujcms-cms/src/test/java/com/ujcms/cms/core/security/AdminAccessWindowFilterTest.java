@@ -101,6 +101,18 @@ class AdminAccessWindowFilterTest {
         assertEquals(HttpServletResponse.SC_FORBIDDEN, run(filter, "/cp/index"));
         assertEquals(HttpServletResponse.SC_FORBIDDEN, run(filter, "/api/backend/core/user"));
     }
+
+    @Test
+    void filter_blocksAdminPathUnderContextPath() throws Exception {
+        String notToday = abbr(LocalDate.now().getDayOfWeek().plus(1));
+        AdminAccessWindowFilter filter = new AdminAccessWindowFilter(notToday + " 00:00-23:59");
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/ujcms/api/backend/core/user");
+        req.setContextPath("/ujcms");
+        req.setServletPath("/api/backend/core/user");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        filter.doFilter(req, resp, new MockFilterChain());
+        assertEquals(HttpServletResponse.SC_FORBIDDEN, resp.getStatus());
+    }
     // endregion
 
     private static String abbr(DayOfWeek day) {

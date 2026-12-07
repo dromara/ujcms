@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.service;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -134,6 +135,57 @@ class ThemePackageServiceDirRegisterTest {
         service = new ThemePackageService(mapper, validator, installService, configService,
                 pathResolver, resourceLoader, new SnowflakeSequence(0, 0),
                 new ThemeLifecycleLock(), manifestService, themeSettingsService);
+    }
+
+    private Path zipOf(Path dir, String version, String body) throws IOException {
+        Path zip = dir.resolve("pkg-" + version + "-" + body.hashCode() + ".zip");
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("theme.manifest.json"));
+            out.write(("{\"themeName\":\"acme\",\"name\":\"Acme\",\"version\":\"" + version + "\"}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.closeEntry();
+            out.putNextEntry(new java.util.zip.ZipEntry("templates/index.html"));
+            out.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.closeEntry();
+        }
+        return zip;
+    }
+
+    @Test
+    void aRefusedInstallRemovesTheFreshLibraryEntry(@TempDir Path work) throws IOException {
+        // 安装门槛拒绝（D049）：这次新入库的连同 ZIP 撤掉
+        doAnswer(inv -> {
+            rows.values().removeIf(row -> row.getId().equals(inv.getArgument(0)));
+            return 1;
+        }).when(mapper).delete(any());
+        Path zip = zipOf(work, "1.0.0", "<html>new</html>");
+
+        assertThrows(ThemeInstallException.class, () -> service.saveAndApply(zip, ThemePackage.SOURCE_UPLOAD, null,
+                "acme", path -> {
+                    throw new ThemeInstallException("theme.install.error.versionTooLow", "refused");
+                }));
+
+        assertNull(rows.get("acme@1.0.0"));
+        assertFalse(Files.exists(packagesRoot.resolve("acme/1.0.0.zip")));
+    }
+
+    @Test
+    void aRefusedSameVersionUploadRestoresTheLibraryPackage(@TempDir Path work) throws IOException {
+        // 同名同版本的被拒包不能顶掉库里原有的好包（D049）
+        Path good = zipOf(work, "1.0.0", "<html>good</html>");
+        ThemePackage saved = service.save(good, ThemePackage.SOURCE_UPLOAD, null, "acme");
+        String goodSha = saved.getSha256();
+        byte[] goodBytes = Files.readAllBytes(packagesRoot.resolve("acme/1.0.0.zip"));
+        Path bad = zipOf(work, "1.0.0", "<html>bad</html>");
+
+        assertThrows(ThemeInstallException.class, () -> service.saveAndApply(bad, ThemePackage.SOURCE_MARKETPLACE,
+                "acme", "acme", path -> {
+                    throw new ThemeInstallException("theme.install.error.versionTooLow", "refused");
+                }));
+
+        assertEquals(goodSha, rows.get("acme@1.0.0").getSha256());
+        assertEquals(ThemePackage.SOURCE_UPLOAD, rows.get("acme@1.0.0").getSource());
+        assertArrayEquals(goodBytes, Files.readAllBytes(packagesRoot.resolve("acme/1.0.0.zip")));
     }
 
     private void writeTheme(String name, String manifestJson) throws IOException {

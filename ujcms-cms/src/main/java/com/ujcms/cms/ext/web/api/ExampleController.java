@@ -9,6 +9,7 @@ import com.ujcms.cms.core.component.CaptchaGuard;
 import com.ujcms.common.query.QueryUtils;
 import com.ujcms.common.web.Entities;
 import com.ujcms.common.web.Responses;
+import com.ujcms.common.web.exception.Http404Exception;
 import com.ujcms.common.web.Views;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -61,8 +62,8 @@ public class ExampleController {
         Map<String, String> params = QueryUtils.getParams(request.getQueryString());
         // 获取标签其它查询参数。非必须，可用 `ExampleArgs args = ExampleArgs.of();` 代替。
         ExampleArgs args = ExampleArgs.of(QueryUtils.getPublicQueryMap(params));
-        // 加入name查询条件
-        args.name(name);
+        // 加入name查询条件；前台只给启用的数据
+        args.name(name).enabled(true);
         // 数据起始位置
         int offset = Directives.getOffset(params);
         // 数据最大条数
@@ -85,8 +86,8 @@ public class ExampleController {
         Map<String, String> params = QueryUtils.getParams(request.getQueryString());
         // 获取标签其它查询参数。非必须，可用 `ExampleArgs args = ExampleArgs.of();` 代替。
         ExampleArgs args = ExampleArgs.of(QueryUtils.getPublicQueryMap(params));
-        // 加入name查询条件
-        args.name(name);
+        // 加入name查询条件；前台只给启用的数据
+        args.name(name).enabled(true);
         // 第几页
         int page = Directives.getPage(params);
         // 每页条数
@@ -99,7 +100,12 @@ public class ExampleController {
     @ApiResponses(value = {@ApiResponse(description = "投票对象")})
     @GetMapping("/{id:[\\d]+}")
     public Example show(@Parameter(description = "示例ID") @PathVariable Long id) {
-        return service.select(id);
+        Example bean = service.select(id);
+        // 不存在或未启用都按不存在处理，不回空的 200
+        if (bean == null || !Boolean.TRUE.equals(bean.getEnabled())) {
+            throw new Http404Exception("Example not found. ID: " + id);
+        }
+        return bean;
     }
 
     @Operation(summary = "提交示例")
@@ -113,7 +119,8 @@ public class ExampleController {
             return Responses.failure(request, captchaError);
         }
         Example example = new Example();
-        Entities.copy(params, example);
+        // 只收访客能填的字段：其它列（是否启用等）由服务端决定，不能随请求改
+        Entities.copyIncludes(params, example, "name", "description");
         service.insert(example);
         return Responses.ok();
     }

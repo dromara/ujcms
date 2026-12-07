@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, computed, watch } from 'vue';
+import { copyWithMessage } from '@/utils/clipboard';
+import { onMounted, ref, computed, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { CopyDocument, TopRight } from '@element-plus/icons-vue';
@@ -44,6 +45,7 @@ import { queryConfigAi, updateConfigAi, testConfigAi, testConfigAiMt } from '@/a
 import { perm, hasPermission, currentUser, isShowTier } from '@/stores/useCurrentUser';
 import { GLOBAL_SETTINGS_TABS, lockedSettingsTier, visibleSettingsTypes } from './settingsNav';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
+import { captchaTypeNeedsReload, rememberDocumentCaptchaType } from './captchaDocumentType';
 import LabelTip from '@/components/LabelTip.vue';
 import FieldItem from '@/views/config/components/FieldItem.vue';
 import OauthProviderCard from '@/views/config/components/OauthProviderCard.vue';
@@ -52,6 +54,7 @@ import ThemeColorSwatches from '@/components/ThemeColorSwatches.vue';
 import { enumParam, queryValue, useRouteState } from '@/composables/useRouteState';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useSettingsFieldFocus } from './settingsFocus';
+import { customFieldRules } from '@/views/config/components/fieldRules';
 
 defineOptions({
   name: 'GlobalSettings',
@@ -67,17 +70,22 @@ const buttonLoading = ref<boolean>(false);
 const siteList = ref<any[]>([]);
 const model = ref<any>();
 const fields = computed(() => JSON.parse(model.value?.customs || '[]'));
+// 字段为空时填入模型里设的默认值（与文章等编辑页一致），保存后写入
+const withFieldDefaults = (customs: any, fieldList: any[]) => {
+  const result = customs ?? {};
+  fieldList.forEach((field: any) => {
+    if (result[field.code] == null && field.defaultValue != null) {
+      result[field.code] = field.defaultValue;
+      if (field.defaultValueKey != null) {
+        result[field.code + 'Key'] = field.defaultValueKey;
+      }
+    }
+  });
+  return result;
+};
 // 第三方登录页：会员注册关闭时，首次通过第三方登录的访客无法注册用户名
 const registerDisabled = computed(() => config.value.register?.enabled === false);
-const handleCopy = async (text?: string) => {
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    ElMessage.success(t('success'));
-  } catch {
-    ElMessage.error(t('error.title'));
-  }
-};
+const handleCopy = (text?: string) => copyWithMessage(text);
 
 // 验证码页：设置（密钥只写不回显）、各厂商是否已存密钥、本发行版可选的类型；厂商选项按注册表顺序展示，
 // 社区版带锁（isShowTier(1) 展示、commercialTier < 1 禁用），商业版只启用已注册的厂商
@@ -121,15 +129,38 @@ const { unsaved, markSaved, confirmDiscard } = useUnsavedGuard(values, {
 // 同一目的地（Config.Email / Config.Storage 的 fillStoredSecrets），目的地改动后密码框提示须重新填写
 const savedDestinations = ref<Record<string, string | undefined>>({});
 const markDestinationsSaved = () => {
-  savedDestinations.value = { host: values.value?.host, endpoint: values.value?.endpoint, hostname: values.value?.hostname };
+  savedDestinations.value = {
+    host: values.value?.host,
+    endpoint: values.value?.endpoint,
+    hostname: values.value?.hostname,
+    weixin: values.value?.weixin?.clientId,
+    qq: values.value?.qq?.clientId,
+    weibo: values.value?.weibo?.clientId,
+  };
 };
 // 与后端 Config.sameDestination 一致：忽略首尾空白、末尾斜杠与大小写
 const sameDestination = (a?: string, b?: string) => {
   const normalize = (s?: string) => (s ?? '').trim().replace(/\/$/, '').toLowerCase();
   return normalize(a) === normalize(b);
 };
-const secretPlaceholder = (destination: 'host' | 'endpoint' | 'hostname') =>
-  sameDestination(values.value[destination], savedDestinations.value[destination]) ? t('config.secretKeepBlank') : t('config.secretRebind');
+// 从没保存过目的地（首次设置）时没有已存凭据，不提示“地址已变更”
+const secretPlaceholder = (destination: 'host' | 'endpoint' | 'hostname') => {
+  const saved = savedDestinations.value[destination];
+  if (!saved?.trim()) return undefined;
+  return sameDestination(values.value[destination], saved) ? t('config.secretKeepBlank') : t('config.secretRebind');
+};
+// 第三方登录的应用密钥只沿用到同一个应用（后端 Config.Oauth.fillStoredSecrets）：应用ID 没变才“留空表示不修改”；
+// 应用ID 留空，保存即清除已存的密钥；应用ID 改了，要重新填写
+type OauthProvider = 'weixin' | 'qq' | 'weibo';
+const oauthSecretKept = (provider: OauthProvider): boolean => {
+  const clientId = (values.value?.[provider]?.clientId ?? '').trim();
+  return Boolean(values.value?.storedSecrets?.[provider]) && clientId !== '' && clientId === (savedDestinations.value[provider] ?? '').trim();
+};
+const oauthSecretPlaceholder = (provider: OauthProvider) => {
+  if (!values.value?.storedSecrets?.[provider]) return undefined;
+  if (oauthSecretKept(provider)) return t('config.secretKeepBlank');
+  return (values.value?.[provider]?.clientId ?? '').trim() === '' ? t('config.oauth.secretCleared') : t('config.oauth.secretRebind');
+};
 // 页内切换设置页（存储点分段按钮、第三方登录页里的“注册设置”链接）
 const switchTo = async (next: string) => {
   if (next !== type.value && (await confirmDiscard())) type.value = next;
@@ -149,7 +180,7 @@ const switchType = async () => {
   } else if (type.value === 'security') {
     values.value = cloneDeep(config.value.security);
   } else if (type.value === 'customs') {
-    values.value = cloneDeep(config.value.customs);
+    values.value = withFieldDefaults(cloneDeep(config.value.customs), fields.value);
   } else if (type.value === 'sms') {
     values.value = await queryConfigSms();
   } else if (type.value === 'email') {
@@ -163,6 +194,7 @@ const switchType = async () => {
     values.value = await queryConfigOauth();
   } else if (type.value === 'captcha') {
     values.value = await fetchConfigCaptcha();
+    rememberDocumentCaptchaType(values.value.type);
   } else if (type.value === 'uploadStorage') {
     values.value = await queryUploadStorage();
   } else if (type.value === 'htmlStorage') {
@@ -176,6 +208,9 @@ const switchType = async () => {
   }
   markSaved();
   markDestinationsSaved();
+  // 换入的值从 undefined 变成 null 时，输入框会触发一次校验：刚打开的页签不显示“必填字段”
+  await nextTick();
+  form.value?.clearValidate();
 };
 
 watch(type, () => switchType());
@@ -186,14 +221,17 @@ const fetchConfigModel = async () => {
 const fetchConfig = async () => {
   config.value = await queryConfig();
 };
+// 站点列表只用于基础设置的“默认站点”，没有 site:list 权限时不取，免得 403 挡住其它页签的加载
 const fetchSiteList = async () => {
+  if (!hasPermission('site:list')) return;
   siteList.value = toTree(await querySiteList());
 };
 onMounted(async () => {
   loading.value = true;
   try {
-    await Promise.all([fetchConfig(), fetchConfigModel(), fetchSiteList()]);
+    await Promise.all([fetchConfig(), fetchConfigModel()]);
     switchType();
+    fetchSiteList();
   } finally {
     loading.value = false;
   }
@@ -243,6 +281,10 @@ const handleSubmit = () => {
         values.value = await fetchConfigCaptcha();
         // 预览组件按已保存的设置出题：保存后重建
         captchaPreviewKey.value++;
+        // 换了验证服务：新服务的脚本来源要刷新页面后才进入 CSP，预览才能加载
+        if (captchaTypeNeedsReload(values.value.type)) {
+          ElMessage.warning(t('config.captcha.reloadForPreview'));
+        }
       } else if (type.value === 'uploadStorage') {
         await updateUploadStorage(values.value);
       } else if (type.value === 'htmlStorage') {
@@ -255,6 +297,10 @@ const handleSubmit = () => {
         await updateConfigBase(values.value);
       }
       sysConfig.initConfig();
+      // SSRF白名单等管理端字段不在公开的 /env/config 里：安全设置保存后另行刷新，编辑器粘贴图片即按新白名单处理
+      if (type.value === 'security') {
+        sysConfig.enrichForAdmin();
+      }
       markSaved();
       markDestinationsSaved();
       ElMessage.success(t('success'));
@@ -298,34 +344,57 @@ const handleSendTestEmail = () => {
     load();
   });
 };
-// 打开“双因子认证”开关时先检查就绪情况：开启后登录依赖短信与登记的手机号码，条件不满足会把人锁在门外。
-// 此处仅为提示与确认，真正的拦截由服务端在保存时完成。
-const handleTwoFactorChange = async (enabled: string | number | boolean) => {
-  if (!enabled) return;
-  const readiness = await queryTwoFactorReadiness();
+// 打开“双因子认证”开关、或改变验证方式时先检查就绪情况。短信验证码：开启后后台用户的登录依赖短信与登记的手机号码，
+// 条件不满足会把人锁在门外；动态口令：没有登记的用户下次登录控制台时自己登记，只要求开启登录失败锁定。
+// 此处仅为提示与确认，真正的拦截由服务端在保存时完成。返回是否确认
+const confirmTwoFactor = async (method: string): Promise<boolean> => {
   const problems: string[] = [];
-  if (!readiness.smsConfigured) problems.push(t('config.security.twoFactor.requiresSms'));
-  if (!readiness.actorHasMobile) problems.push(t('config.security.twoFactor.requiresOwnMobile'));
+  let message: string;
+  if (method === 'totp') {
+    message = t('config.security.twoFactor.confirmTotp');
+  } else {
+    const readiness = await queryTwoFactorReadiness();
+    if (!readiness.smsConfigured) problems.push(t('config.security.twoFactor.requiresSms'));
+    if (!readiness.actorHasMobile) problems.push(t('config.security.twoFactor.requiresOwnMobile'));
+    message = readiness.usersWithoutMobile > 0 ? t('config.security.twoFactor.confirmWithCount', { count: readiness.usersWithoutMobile }) : t('config.security.twoFactor.confirm');
+  }
   // 用户允许尝试次数与本开关在同一表单，以表单当前值为准
   if (!(values.value.userMaxAttempts > 0)) problems.push(t('config.security.twoFactor.requiresUserMaxAttempts'));
   if (problems.length > 0) {
-    values.value.twoFactor = false;
+    // 短信这条路走不通时，告诉操作者还有不依赖短信的方式
+    if (method !== 'totp' && problems.length > (values.value.userMaxAttempts > 0 ? 0 : 1)) problems.push(t('config.security.twoFactor.tryTotp'));
     ElMessageBox.alert(problems.join('<br />'), t('config.security.twoFactor'), { type: 'warning', dangerouslyUseHTMLString: true });
-    return;
+    return false;
   }
-  const message =
-    readiness.usersWithoutMobile > 0
-      ? t('config.security.twoFactor.confirmWithCount', { count: readiness.usersWithoutMobile })
-      : t('config.security.twoFactor.confirm');
   try {
     await ElMessageBox.confirm(message, t('config.security.twoFactor'), { type: 'warning', dangerouslyUseHTMLString: true });
+    return true;
   } catch {
+    return false;
+  }
+};
+const handleTwoFactorChange = async (enabled: string | number | boolean) => {
+  if (!enabled) return;
+  if (!(await confirmTwoFactor(values.value.twoFactorMethod ?? 'sms'))) {
     values.value.twoFactor = false;
   }
 };
+// 开启着改验证方式：改成短信验证码要满足短信的前提条件；改成动态口令则还没有登记验证器的后台用户下次登录控制台时登记
+// （以前登记过的仍然有效）。不确认就改回去。开关关着的时候只是选择，不检查
+const handleTwoFactorMethodChange = async (method: string | number | boolean | undefined) => {
+  if (!values.value.twoFactor) return;
+  if (!(await confirmTwoFactor(String(method)))) {
+    values.value.twoFactorMethod = method === 'totp' ? 'sms' : 'totp';
+  }
+};
 const handleApplyL3 = async () => {
+  // 应用后重新加载设置，未保存的修改会丢失：先确认
+  if (!(await confirmDiscard())) return;
+  // 只列出本版本会写入的项：密码有效期需标准版，双因子需高级版
+  const tier = currentUser.commercialTier;
+  const confirmKey = tier >= 3 ? 'config.security.applyL3.confirmContent' : tier >= 2 ? 'config.security.applyL3.confirmContentT2' : 'config.security.applyL3.confirmContentT1';
   try {
-    await ElMessageBox.confirm(t('config.security.applyL3.confirmContent'), t('config.security.applyL3.confirmTitle'), {
+    await ElMessageBox.confirm(t(confirmKey), t('config.security.applyL3.confirmTitle'), {
       type: 'warning',
       dangerouslyUseHTMLString: true,
     });
@@ -337,10 +406,12 @@ const handleApplyL3 = async () => {
     const { result } = await applyConfigSecurityL3();
     await load();
     switchType();
-    // 双因子只在短信已配置、且操作者本人已登记手机号码时开启，否则跳过并说明原因，以免把管理员锁在门外
-    if (!result?.twoFactorApplied) {
-      ElMessage.warning(t(result?.smsConfigured ? 'config.security.applyL3.twoFactorSkippedNoMobile' : 'config.security.applyL3.twoFactorSkipped'));
-    } else if (result.usersWithoutMobile > 0) {
+    // 双因子（高级版）：已配置短信且操作者本人已登记手机号码时用短信验证码，否则用动态口令；已经开启的不变
+    if (tier < 3) {
+      ElMessage.success(t('config.security.applyL3.successBasic'));
+    } else if (result?.twoFactorMethod === 'totp') {
+      ElMessage.success(t('config.security.applyL3.successTotp'));
+    } else if (result?.usersWithoutMobile > 0) {
       ElMessage.warning(t('config.security.applyL3.usersWithoutMobile', { count: result.usersWithoutMobile }));
     } else {
       ElMessage.success(t('config.security.applyL3.success'));
@@ -352,8 +423,11 @@ const handleApplyL3 = async () => {
 const invalidExtension = (extensions?: string) => {
   // 黑名单来自 application.yaml（Props），只在管理端 /backend/core/config 返回；本页已加载该配置，优先取之，
   // 其次取 sysConfigStore 里 enrichForAdmin() 合并的值。校验器可能在 required 规则之前拿到空值，需容错
-  const blacklist = String(config.value?.uploadsExtensionBlacklist ?? sysConfig.base.uploadsExtensionBlacklist ?? '').split(',');
-  const extensionList = (extensions ?? '').split(',').map((item) => item.trim());
+  // 扩展名不区分大小写（服务端按小写比对上传文件的扩展名）
+  const blacklist = String(config.value?.uploadsExtensionBlacklist ?? sysConfig.base.uploadsExtensionBlacklist ?? '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase());
+  const extensionList = (extensions ?? '').split(',').map((item) => item.trim().toLowerCase());
   return blacklist.some((item) => item && extensionList.includes(item));
 };
 
@@ -443,8 +517,14 @@ const handleProviderEdit = (index: number) => {
   provider.value = { ...values.value.providers[index] };
   providerVisible.value = true;
 };
+const PROVIDER_ROLES = ['defaultProvider', 'writingProvider', 'moderationProvider', 'translationProvider'];
 const handleProviderDelete = (index: number) => {
+  const { code } = values.value.providers[index] ?? {};
   values.value.providers.splice(index, 1);
+  // 被删的服务商不能留在分工里：否则下拉框显示一串代码，保存时报“Provider code … not found”
+  PROVIDER_ROLES.forEach((role) => {
+    if (code && values.value[role] === code) values.value[role] = undefined;
+  });
 };
 const handleProviderSubmit = () => {
   providerForm.value.validate((valid: boolean) => {
@@ -852,6 +932,24 @@ const handleTestMt = async (engine: string) => {
                 <el-switch v-model="values.forceChangePasswordOnFirstLogin" />
               </el-form-item>
             </el-col>
+            <!-- 同时登录数与达到上限时的处理是一对，另起一行排在一起 -->
+            <el-divider content-position="left"></el-divider>
+            <el-col :span="12">
+              <el-form-item prop="sessionLimit">
+                <template #label><label-tip message="config.security.sessionLimit" help /></template>
+                <el-input-number v-model="values.sessionLimit" :min="0" :max="99" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item prop="sessionLimitReplace">
+                <template #label><label-tip message="config.security.sessionLimitReplace" help /></template>
+                <!-- 不限制同时登录数时这一项没有作用，置灰但保留已存的值 -->
+                <el-select v-model="values.sessionLimitReplace" :disabled="!values.sessionLimit" class="w-48">
+                  <el-option :value="false" :label="$t('config.security.sessionLimitReplace.false')" />
+                  <el-option :value="true" :label="$t('config.security.sessionLimitReplace.true')" />
+                </el-select>
+              </el-form-item>
+            </el-col>
             <template v-if="isShowTier(2)">
               <el-divider content-position="left"></el-divider>
               <el-col :span="12">
@@ -884,7 +982,17 @@ const handleTestMt = async (engine: string) => {
               <el-col :span="12">
                 <el-form-item prop="twoFactor">
                   <template #label><label-tip message="config.security.twoFactor" help /></template>
-                  <el-switch v-model="values.twoFactor" :disabled="currentUser.commercialTier < 3" @change="handleTwoFactorChange" />
+                  <el-switch v-model="values.twoFactor" @change="handleTwoFactorChange" />
+                </el-form-item>
+              </el-col>
+              <!-- 验证方式不随开关显示：没有短信服务的站点要先选“动态口令”，开关才开得了 -->
+              <el-col :span="12">
+                <el-form-item prop="twoFactorMethod">
+                  <template #label><label-tip message="config.security.twoFactorMethod" help /></template>
+                  <el-radio-group v-model="values.twoFactorMethod" @change="handleTwoFactorMethodChange">
+                    <el-radio value="sms">{{ $t('config.security.twoFactorMethod.sms') }}</el-radio>
+                    <el-radio value="totp">{{ $t('config.security.twoFactorMethod.totp') }}</el-radio>
+                  </el-radio-group>
                 </el-form-item>
               </el-col>
             </template>
@@ -1090,7 +1198,7 @@ const handleTestMt = async (engine: string) => {
             <el-col :span="24">
               <el-divider content-position="left">{{ $t('config.captcha.preview') }}</el-divider>
               <div class="text-xs text-gray-secondary leading-5 mb-2">{{ $t('config.captcha.preview.tooltip') }}</div>
-              <captcha-widget :key="captchaPreviewKey" type="auto" />
+              <captcha-widget :key="captchaPreviewKey" type="auto" class="mb-4" />
             </el-col>
           </el-row>
         </template>
@@ -1126,13 +1234,13 @@ const handleTestMt = async (engine: string) => {
                   </el-form-item>
                 </el-col>
                 <el-col :span="12">
-                  <el-form-item prop="weixin.clientSecret" :rules="{ required: values.weixin.enabled && !values.storedSecrets?.weixin, message: () => $t('v.required') }">
+                  <el-form-item prop="weixin.clientSecret" :rules="{ required: values.weixin.enabled && !oauthSecretKept('weixin'), message: () => $t('v.required') }">
                     <template #label><label-tip message="config.oauth.weixin.clientSecret" /></template>
                     <el-input
                       v-model="values.weixin.clientSecret"
                       maxlength="200"
                       show-password
-                      :placeholder="values.storedSecrets?.weixin ? $t('config.secretKeepBlank') : undefined"
+                      :placeholder="oauthSecretPlaceholder('weixin')"
                     ></el-input>
                   </el-form-item>
                 </el-col>
@@ -1169,13 +1277,13 @@ const handleTestMt = async (engine: string) => {
                   </el-form-item>
                 </el-col>
                 <el-col :span="12">
-                  <el-form-item prop="qq.clientSecret" :rules="{ required: values.qq.enabled && !values.storedSecrets?.qq, message: () => $t('v.required') }">
+                  <el-form-item prop="qq.clientSecret" :rules="{ required: values.qq.enabled && !oauthSecretKept('qq'), message: () => $t('v.required') }">
                     <template #label><label-tip message="config.oauth.qq.clientSecret" /></template>
                     <el-input
                       v-model="values.qq.clientSecret"
                       maxlength="200"
                       show-password
-                      :placeholder="values.storedSecrets?.qq ? $t('config.secretKeepBlank') : undefined"
+                      :placeholder="oauthSecretPlaceholder('qq')"
                     ></el-input>
                   </el-form-item>
                 </el-col>
@@ -1212,13 +1320,13 @@ const handleTestMt = async (engine: string) => {
                   </el-form-item>
                 </el-col>
                 <el-col :span="12">
-                  <el-form-item prop="weibo.clientSecret" :rules="{ required: values.weibo.enabled && !values.storedSecrets?.weibo, message: () => $t('v.required') }">
+                  <el-form-item prop="weibo.clientSecret" :rules="{ required: values.weibo.enabled && !oauthSecretKept('weibo'), message: () => $t('v.required') }">
                     <template #label><label-tip message="config.oauth.weibo.clientSecret" /></template>
                     <el-input
                       v-model="values.weibo.clientSecret"
                       maxlength="200"
                       show-password
-                      :placeholder="values.storedSecrets?.weibo ? $t('config.secretKeepBlank') : undefined"
+                      :placeholder="oauthSecretPlaceholder('weibo')"
                     ></el-input>
                   </el-form-item>
                 </el-col>
@@ -1244,7 +1352,7 @@ const handleTestMt = async (engine: string) => {
         </template>
         <template v-else-if="type === 'sms'">
           <el-row>
-            <el-col :span="12">
+            <el-col :span="24">
               <el-form-item prop="provider" :rules="{ required: true, message: () => $t('v.required') }">
                 <template #label><label-tip message="config.sms.provider" /></template>
                 <el-radio-group v-model="values.provider">
@@ -1348,7 +1456,7 @@ const handleTestMt = async (engine: string) => {
         <template v-else-if="type === 'email'">
           <el-row>
             <el-col :span="12">
-              <el-form-item prop="host" :rules="{ required: true, message: () => $t('v.required') }">
+              <el-form-item prop="host">
                 <template #label><label-tip message="config.email.host" help /></template>
                 <el-input v-model="values.host" maxlength="50"></el-input>
               </el-form-item>
@@ -1718,6 +1826,8 @@ const handleTestMt = async (engine: string) => {
               <el-form-item
                 prop="path"
                 :rules="[
+                  // 静态页存储点留空即程序目录；其它存储点须填写
+                  { required: type !== 'htmlStorage', message: () => $t('v.required') },
                   { pattern: /^(?!.*\.\.).*$/, message: () => $t('v.url') },
                   {
                     asyncValidator: async (rule, value, callback) => {
@@ -1781,7 +1891,7 @@ const handleTestMt = async (engine: string) => {
               <el-col :span="24">
                 <el-form-item prop="encryption" :rules="{ required: true, message: () => $t('v.required') }">
                   <template #label><label-tip message="config.storage.encryption" /></template>
-                  <el-select v-model="values.encryption" class="w-full">
+                  <el-select v-model="values.encryption" :disabled="currentUser.commercialTier < 1" class="w-full">
                     <el-option v-for="n in [0, 1, 2]" :key="n" :label="$t(`config.storage.encryption.${n}`)" :value="n" />
                   </el-select>
                 </el-form-item>
@@ -1846,7 +1956,7 @@ const handleTestMt = async (engine: string) => {
           </el-empty>
           <el-row v-else>
             <el-col v-for="field in fields" :key="field.code" :span="field.double ? 12 : 24">
-              <el-form-item :prop="field.code" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+              <el-form-item :prop="field.code" :rules="customFieldRules(field, $t)">
                 <template #label><label-tip :label="field.name" /></template>
                 <field-item v-model="values[field.code]" v-model:model-key="values[field.code + 'Key']" :field="field"></field-item>
               </el-form-item>
@@ -1862,7 +1972,7 @@ const handleTestMt = async (engine: string) => {
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item prop="contextPath">
+              <el-form-item prop="contextPath" :rules="{ pattern: /^\/[\w./-]*$/, message: () => $t('config.error.contextPathPattern') }">
                 <template #label><label-tip message="config.contextPath" help /></template>
                 <el-input v-model="values.contextPath" maxlength="50"></el-input>
               </el-form-item>
@@ -1874,9 +1984,15 @@ const handleTestMt = async (engine: string) => {
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item prop="articleUrl">
+              <el-form-item prop="articleUrl" :rules="{ pattern: /^\/[\w-]+$/, message: () => $t('config.error.articleUrlPattern') }">
                 <template #label><label-tip message="config.articleUrl" help /></template>
                 <el-input v-model="values.articleUrl" maxlength="50"></el-input>
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item prop="topicUrl" :rules="{ pattern: /^\/[\w-]+$/, message: () => $t('config.error.topicUrlPattern') }">
+                <template #label><label-tip message="config.topicUrl" help /></template>
+                <el-input v-model="values.topicUrl" maxlength="50"></el-input>
               </el-form-item>
             </el-col>
             <el-col :span="12">

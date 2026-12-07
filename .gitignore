@@ -19,6 +19,8 @@ target/
 node_modules/
 dist/
 logs/
+# 手册的截图目录（如 docs/guide/ops/images/logs/）不是日志
+!docs/guide/**/images/logs/
 *.log
 npm-debug.log*
 yarn-debug.log*

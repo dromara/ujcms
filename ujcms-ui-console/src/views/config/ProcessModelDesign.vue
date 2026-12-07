@@ -4,6 +4,7 @@ import { RefreshLeft, RefreshRight, Aim, ZoomIn, ZoomOut } from '@element-plus/i
 import { useI18n } from 'vue-i18n';
 import { queryProcessModelXml, updateProcessModelXml, validateProcessModelXml } from '@/api/system';
 import { queryRoleList, queryOrgList } from '@/api/user';
+import { confirmDiscardChanges } from '@/composables/useUnsavedGuard';
 import FlowablePropertiesPannel from '@/components/bpmnjs/properties-panel/FlowablePropertiesPannel.vue';
 import BpmnModeler from 'bpmn-js/lib/Modeler';
 import flowableModdleDescriptors from '@/components/bpmnjs/descriptors/flowable';
@@ -58,6 +59,8 @@ const buttonLoading = ref<boolean>(false);
 const xmlPreviewVisible = ref<boolean>(false);
 const xmlValidateVisible = ref<boolean>(false);
 const canRedo = ref<boolean>(false);
+// 打开或保存之后改过流程图：关闭前确认，免得丢掉修改
+const dirty = ref<boolean>(false);
 const canUndo = ref<boolean>(false);
 const bpmnXml = ref<string>();
 const bpmnKey = ref<string>('');
@@ -90,6 +93,7 @@ const handlerOpen = async () => {
     bpmnModeler.value.on('commandStack.changed', () => {
       canRedo.value = commandStack.value.canRedo();
       canUndo.value = commandStack.value.canUndo();
+      dirty.value = true;
     });
   }
   if (beanId?.value == null) {
@@ -104,6 +108,12 @@ const handlerOpen = async () => {
 };
 const importXml = async (xml: string) => {
   await bpmnModeler.value.importXML(xml);
+  dirty.value = false;
+};
+const handleBeforeClose = async (done: () => void) => {
+  if (!dirty.value || (await confirmDiscardChanges(t))) {
+    done();
+  }
 };
 const canvasReset = () => {
   // 这里不使用 bpmnCanvas.value.zoom('fit-viewport')，该方法为了完整显示流程图（流程图内容可能超出边界），可能对视图进行缩放
@@ -141,18 +151,20 @@ const handleSubmit = async () => {
   buttonLoading.value = true;
   try {
     const { xml } = await bpmnModeler.value.saveXML();
-    updateProcessModelXml({ id: beanId?.value, xml });
+    // 保存成功后才提示并关闭：失败时留在设计器里，修改不丢
+    await updateProcessModelXml({ id: beanId?.value, xml });
+    dirty.value = false;
     ElMessage.success(t('success'));
+    emit('update:modelValue', false);
   } finally {
     buttonLoading.value = false;
-    emit('update:modelValue', false);
   }
 };
 </script>
 
 <template>
   <div class="dialog-full">
-    <el-dialog v-model="visible" :title="$t('processModel.op.design')" fullscreen @opened="handlerOpen()">
+    <el-dialog v-model="visible" :title="$t('processModel.op.design')" fullscreen :close-on-press-escape="false" :before-close="handleBeforeClose" @opened="handlerOpen()">
       <el-container class="border-t" style="height: calc(100vh - 65px)">
         <el-container class="border-r">
           <el-header height="auto" class="px-2 py-1">
@@ -188,8 +200,8 @@ const handleSubmit = async () => {
     </el-dialog>
     <el-dialog v-model="xmlValidateVisible" :title="$t('processModel.op.xmlValidate')" width="768px" append-to-body>
       <el-table :data="validationErrors">
-        <el-table-column property="problem" label="problem" width="300" />
-        <el-table-column property="defaultDescription" label="defaultDescription" />
+        <el-table-column property="problem" :label="$t('processModel.validation.problem')" width="300" />
+        <el-table-column property="defaultDescription" :label="$t('processModel.validation.description')" />
       </el-table>
     </el-dialog>
   </div>

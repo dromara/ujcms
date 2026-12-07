@@ -37,6 +37,8 @@ const TASK_WAITING = 0;
 const TASK_RUNNING = 1;
 const TASK_STOP = 3;
 const POLL_MILLIS = 1500;
+// 查询失败后的重试间隔上限
+const RETRY_MAX_MILLIS = 30000;
 
 const { t } = useI18n();
 const store = useImportDataStore();
@@ -60,6 +62,8 @@ const stopping = ref<boolean>(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
 // 轮询的批次：重新安排、停止轮询都换一个号，途中的那次查询回来时发现号变了，结果就作废
 let generation = 0;
+// 连续查询失败的次数：第一次由拦截器提示，之后的重试不再弹框
+let failures = 0;
 
 const isRunning = (item: any): boolean => item != null && [TASK_WAITING, TASK_RUNNING].includes(item.status);
 const isStopping = (item: any): boolean => item != null && item.status === TASK_STOP && item.report == null && item.error == null;
@@ -114,11 +118,17 @@ const poll = async (mine: number) => {
   }
   let next: any;
   try {
-    next = await queryImportDataTask(current.id);
+    next = await queryImportDataTask(current.id, failures > 0);
   } catch {
-    // 拦截器已提示；不再轮询
+    if (mine !== generation) {
+      return;
+    }
+    // 服务器可能在重启：退避着接着查。重启后查到的是“出错：应用重启，任务中断”，照样显示出来，不至于一直停在运行中
+    failures += 1;
+    timer = setTimeout(() => poll(mine), Math.min(POLL_MILLIS * 2 ** failures, RETRY_MAX_MILLIS));
     return;
   }
+  failures = 0;
   if (mine !== generation) {
     return;
   }
@@ -137,6 +147,7 @@ onMounted(async () => {
     datasource.value.type = meta.value.types[0].code;
   }
   channelData.value = disableParentTree(toTree(await queryChannelList({ isArticlePermission: true, isReal: true })));
+  dropForeignDefaultChannel();
   await refreshSummary();
   if (summary.value?.running != null) {
     resumed.value = summary.value.running;
@@ -249,6 +260,14 @@ const handleExportPlan = () => {
   };
   saveAs(new Blob([JSON.stringify(plan, null, 2)], { type: 'application/json;charset=utf-8' }), 'ujcms-migration-plan.json');
 };
+// 默认栏目不在本站的栏目树里（切换了站点、方案来自别的环境）：清掉，不显示一串 ID
+const containsChannel = (nodes: any[], id: string): boolean => nodes.some((node) => String(node.id) === id || containsChannel(node.children ?? [], id));
+const dropForeignDefaultChannel = () => {
+  const id = article.value.defaultChannelId;
+  if (id != null && !containsChannel(channelData.value, String(id))) {
+    article.value.defaultChannelId = undefined;
+  }
+};
 const handleImportPlan = async (file: UploadFile) => {
   try {
     const plan = JSON.parse(await file.raw!.text());
@@ -259,6 +278,9 @@ const handleImportPlan = async (file: UploadFile) => {
     datasource.value = { type, host, port, database, options, username };
     channel.value = { sql: String(plan.channel?.sql ?? '') };
     article.value = { sql: String(plan.article?.sql ?? ''), defaultChannelId: plan.article?.defaultChannelId };
+    dropForeignDefaultChannel();
+    // 方案里不带密码，连接信息换了，页面上原有的密码也作废
+    passwordStore.password = '';
     preview.channel = undefined;
     preview.article = undefined;
     probe.value = undefined;

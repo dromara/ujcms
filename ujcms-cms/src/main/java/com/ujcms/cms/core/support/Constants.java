@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.ujcms.common.security.Secures;
-import io.minio.ListObjectsArgs;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.util.WebUtils;
@@ -43,7 +42,7 @@ public final class Constants {
     /**
      * 默认每页最大条数。oracle 中 in 的最大个数是 1000。
      * 考虑到有可能使用 lucene 检索出 ID，再到数据库中获取数据，每页最大条数为 1000 是比较合适的。
-     * MinIO的listObjects最大也是1000条。{@link ListObjectsArgs.Builder#maxKeys(int)}
+     * MinIO的listObjects最大也是1000条（{@code io.minio.ListObjectsArgs.Builder#maxKeys(int)}）
      */
     public static final int MAX_PAGE_SIZE = 1000;
     /**

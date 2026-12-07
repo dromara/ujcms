@@ -51,6 +51,7 @@ class SiteRoutingHandlerMappingTest {
         Config config = mock(Config.class);
         when(config.getChannelUrl()).thenReturn("/news");
         when(config.getArticleUrl()).thenReturn(UrlConstants.ARTICLE);
+        when(config.getTopicUrl()).thenReturn("/zt");
         ConfigService configService = mock(ConfigService.class);
         when(configService.getUnique()).thenReturn(config);
         routeWords = new FrontendRouteWords(configService);
@@ -83,6 +84,14 @@ class SiteRoutingHandlerMappingTest {
     }
 
     @Test
+    void channelSlugWinsOverTheSubdirectoryOfAnotherPublicPage() throws Exception {
+        mockMvc.perform(get("/channel/message-board")).andExpect(content().string("channel:root:message-board"));
+        mockMvc.perform(get("/message-board")).andExpect(content().string("board:root"));
+        mockMvc.perform(get("/en/message-board")).andExpect(content().string("board:en"));
+        mockMvc.perform(get("/en/channel/message-board")).andExpect(content().string("channel:en:message-board"));
+    }
+
+    @Test
     void classLevelMappingGetsTwin() throws Exception {
         mockMvc.perform(get("/settings")).andExpect(content().string("settings:root"));
         mockMvc.perform(get("/en/settings")).andExpect(content().string("settings:en"));
@@ -112,8 +121,10 @@ class SiteRoutingHandlerMappingTest {
         Set<String> words = routeWords.routeWords();
         // 所有 Controller 的路由首段都计入：字面路径段优先于 /{subDir}，与 Controller 类型无关
         assertTrue(words.containsAll(Set.of("page", "search", "settings", "legacy", "plain")), words.toString());
-        // 运行时可配置的栏目、文章 URL 前缀
-        assertTrue(words.containsAll(Set.of("news", "article")), words.toString());
+        // 运行时可配置的栏目、文章、专题 URL 前缀
+        assertTrue(words.containsAll(Set.of("news", "article", "zt")), words.toString());
+        // 商业版的前台路由在任何版本里都是保留字：这里一个商业版路由也没有注册
+        assertTrue(words.containsAll(FrontendRouteWords.EDITION_ROUTE_WORDS), words.toString());
         // 首段为路径变量、或含子目录不允许的字符，无冲突可能
         assertFalse(words.contains("sitemap.xml"), words.toString());
         assertFalse(words.stream().anyMatch(word -> word.isEmpty() || word.contains("{")), words.toString());
@@ -130,6 +141,16 @@ class SiteRoutingHandlerMappingTest {
         @GetMapping("/page/{id}")
         String page(Site site, @PathVariable Long id) {
             return "page:" + site.getName() + ":" + id;
+        }
+
+        @GetMapping("/channel/{slug}")
+        String channel(Site site, @PathVariable String slug) {
+            return "channel:" + site.getName() + ":" + slug;
+        }
+
+        @GetMapping("/message-board")
+        String board(Site site) {
+            return "board:" + site.getName();
         }
 
         @GetMapping("/search")

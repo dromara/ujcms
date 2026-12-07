@@ -144,17 +144,29 @@ public class AdminAccessWindowFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
         // 关闭（空配置）或非后台路径：放行
-        if (windows.isEmpty() || !AdminPaths.isProtected(request.getRequestURI())) {
+        if (windows.isEmpty() || !AdminPaths.isProtected(request)) {
             chain.doFilter(request, response);
             return;
         }
-        LocalDateTime now = LocalDateTime.now();
-        if (isWithin(windows, now.getDayOfWeek(), now.toLocalTime())) {
+        if (permitsNow()) {
             chain.doFilter(request, response);
             return;
         }
-        logger.warn("Admin access outside allowed window, denied: " + now + " -> " + request.getRequestURI());
+        logger.warn("Admin access outside allowed window, denied: " + LocalDateTime.now() + " -> "
+                + request.getRequestURI());
         response.sendError(HttpServletResponse.SC_FORBIDDEN,
                 "当前不在允许的管理终端访问时段内 (admin access not allowed at this time)");
+    }
+
+    /**
+     * 此刻是否在允许的访问时段内。没有配置时段时总是允许。认证过滤器在采信控制台会话之前也问一次这里，
+     * 理由同 {@link AdminIpWhitelistFilter#permits}。
+     */
+    public boolean permitsNow() {
+        if (windows.isEmpty()) {
+            return true;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return isWithin(windows, now.getDayOfWeek(), now.toLocalTime());
     }
 }

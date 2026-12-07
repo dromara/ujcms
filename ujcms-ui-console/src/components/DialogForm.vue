@@ -37,6 +37,8 @@ const props = defineProps({
   updateBean: { type: Function as PropType<(bean: any) => Promise<any>>, required: true },
   deleteBean: { type: Function as PropType<(ids: any[]) => Promise<any>>, required: true },
   disableDelete: { type: Function as PropType<(bean: any) => boolean>, default: null },
+  // 删除确认的文字：删除会连带删除别的数据时写明（默认“您确定删除吗？”）
+  deleteConfirm: { type: String, default: null },
   disableEdit: { type: Function as PropType<(bean: any) => boolean>, default: null },
   beforeValidate: { type: Function as PropType<(values: any) => Promise<boolean> | void>, default: null },
   preventSubmit: { type: Function as PropType<(values: any) => Promise<boolean>>, default: null },
@@ -405,7 +407,7 @@ defineExpose({ form, submit, remove, defaultSubmit: handleSubmit, patch, isEdit,
     <div v-loading="loading || buttonLoading" class="space-x-2">
       <el-button v-if="isEdit && addable" :disabled="perm(`${perms}:create`)" type="primary" :icon="Plus" @click="() => leave(handleAdd)">{{ $t('add') }}</el-button>
       <slot name="header-action" :bean="bean" :is-edit="isEdit" :disabled="disabled" :unsaved="unsaved" :disable-delete="disableDelete" :handle-delete="handleDelete">
-        <el-popconfirm v-if="isEdit" :title="$t('confirmDelete')" @confirm="() => handleDelete()">
+        <el-popconfirm v-if="isEdit" :title="deleteConfirm ?? $t('confirmDelete')" :width="deleteConfirm ? 320 : undefined" @confirm="() => handleDelete()">
           <template #reference>
             <el-button :disabled="disableDelete?.(bean) || perm(`${perms}:delete`)" :icon="Delete">{{ $t('delete') }}</el-button>
           </template>

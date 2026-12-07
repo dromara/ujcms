@@ -75,9 +75,11 @@ const fetchLangGroup = async () => {
   }
   const masterId = current.langParentId ?? current.id;
   const sites = await querySiteList();
-  inLangGroup.value = sites.some((site: any) => (site.langParentId ?? site.id) === masterId && site.id !== current.id);
+  // 关闭的站点不算语言组成员（服务端只认正常状态的成员）
+  inLangGroup.value = sites.some((site: any) => (site.langParentId ?? site.id) === masterId && site.id !== current.id && site.status === 0);
 };
-watch(() => currentSiteStore.currentSiteId, fetchLangGroup);
+// 看站点对象而不是站点ID：直接刷新进入本页时，站点对象由页头稍后取回（currentSiteId 不变），要等它到了再判断一次
+watch(() => currentSiteStore.currentSite?.id, fetchLangGroup);
 
 // 栏目权限（角色、组织的数据范围）：服务端据同一份清单拒绝，这里据它置灰
 const deletable = (bean: any) => currentUser.allChannelPermission || channelPermissions.value.includes(bean.id);
@@ -373,7 +375,7 @@ const treeRootClick = () => {
       <div>
         <el-button type="primary" :disabled="perm('channel:create')" :icon="Plus" @click="() => handleAdd(undefined)">{{ $t('add') }}</el-button>
         <el-button :disabled="perm('channel:create')" :icon="DocumentAdd" @click="() => (batchFormVisible = true)">{{ $t('channel.op.batchCreate') }}</el-button>
-        <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleDelete(selection.map((row) => row.id))">
+        <el-popconfirm :title="$t('channel.confirmDelete')" :width="320" @confirm="() => handleDelete(selection.map((row) => row.id))">
           <template #reference>
             <el-button :disabled="selection.length <= 0 || perm('channel:delete')" :icon="Delete">{{ $t('delete') }}</el-button>
           </template>
@@ -413,7 +415,7 @@ const treeRootClick = () => {
           :data="data"
           :row-class-name="({ row }) => (row.children?.length > 0 ? '' : 'drag-draggable')"
           @selection-change="(rows) => (selection = rows)"
-          @row-dblclick="(row) => handleEdit(row.id)"
+          @row-dblclick="(row) => !perm('channel:update') && handleEdit(row.id)"
           @sort-change="handleSort"
         >
           <column-list name="channel">
@@ -465,7 +467,7 @@ const treeRootClick = () => {
               <template #default="{ row }">
                 <el-button type="primary" :disabled="perm('channel:create') || !deletable(row)" size="small" link @click="() => handleAdd(row)">{{ $t('channel.addChild') }}</el-button>
                 <el-button type="primary" :disabled="perm('channel:update')" size="small" link @click="() => handleEdit(row.id)">{{ $t('edit') }}</el-button>
-                <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleDelete([row.id])">
+                <el-popconfirm :title="$t('channel.confirmDelete')" :width="320" @confirm="() => handleDelete([row.id])">
                   <template #reference>
                     <el-button type="primary" :disabled="perm('channel:delete') || !deletable(row)" size="small" link>{{ $t('delete') }}</el-button>
                   </template>

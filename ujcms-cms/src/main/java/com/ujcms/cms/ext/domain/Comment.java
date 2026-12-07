@@ -6,12 +6,14 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
+import com.fasterxml.jackson.annotation.JsonView;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.ext.domain.generated.GeneratedComment;
+import com.ujcms.common.web.Views;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Collections;
 import java.util.List;
@@ -24,8 +26,18 @@ import org.springframework.lang.Nullable;
  * @author PONY
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonIgnoreProperties({"imagesJson", "handler", "ip"})
+@JsonIgnoreProperties({"imagesJson", "handler"})
 public class Comment extends GeneratedComment {
+    /**
+     * 评论人 IP 属于隐私：只在详情 / 后台视图（默认 Whole）返回，评论管理的编辑框里看得到；公开接口的列表与详情
+     * 用 {@code @JsonView(Views.List)}，不返回它（同 {@link MessageBoard}）
+     */
+    @JsonView(Views.Whole.class)
+    @Override
+    public String getIp() {
+        return super.getIp();
+    }
+
     /**
      * 评论图片列表
      */

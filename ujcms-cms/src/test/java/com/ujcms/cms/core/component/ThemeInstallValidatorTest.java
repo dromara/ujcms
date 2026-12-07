@@ -228,7 +228,7 @@ class ThemeInstallValidatorTest {
 
         ThemeInstallException ex = assertThrows(ThemeInstallException.class,
                 () -> validator.validate(stream(zip), zip.length, MAX_BYTES));
-        assertEquals("theme.install.error.reservedName", ex.getMessage());
+        assertEquals("theme.install.error.reservedEntryName", ex.getMessage());
     }
 
     // ----- structure checks ----------------------------------------------
@@ -419,7 +419,7 @@ class ThemeInstallValidatorTest {
 
         ThemeInstallException ex = assertThrows(ThemeInstallException.class,
                 () -> validator.validate(stream(zip), zip.length, MAX_BYTES));
-        assertEquals("theme.install.error.reservedName", ex.getMessage());
+        assertEquals("theme.install.error.reservedEntryName", ex.getMessage());
     }
 
     @Test
@@ -433,7 +433,7 @@ class ThemeInstallValidatorTest {
 
         ThemeInstallException ex = assertThrows(ThemeInstallException.class,
                 () -> validator.validate(stream(zip), zip.length, MAX_BYTES));
-        assertEquals("theme.install.error.reservedName", ex.getMessage());
+        assertEquals("theme.install.error.reservedEntryName", ex.getMessage());
     }
 
     @Test

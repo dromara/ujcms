@@ -6,7 +6,7 @@
 [#-- 编辑时回填的自定义字段值；新建为空 --]
 [#assign existingCustoms = isEdit?then(article.customs, {})/]
 [#escape x as (x)!?html]
-[@layout title=pageTitle + ' - ' + site.title]
+[@layout title=pageTitle + ' - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -15,7 +15,7 @@
       <li class="text-slate-400">/</li>
       <li><a href="${def}/settings" class="cm-link text-slate-700">个人中心</a></li>
       <li class="text-slate-400">/</li>
-      <li><a href="${def}/settings/contribute" class="cm-link text-slate-700">我的投稿</a></li>
+      <li><a href="${dy}/settings/contribute" class="cm-link text-slate-700">我的投稿</a></li>
       <li class="text-slate-400">/</li>
       <li><span class="text-slate-700">${pageTitle}</span></li>
     </ol>
@@ -30,7 +30,7 @@
   以 {siteId, channelId, title, seoDescription, author, image, text, tagNames, customs, captcha, captchaToken, website}
   POST/PUT 到 ${api}/contribute；人机验证 scope=contribute。
 --]
-<script src="${ctx}/static/tinymce/tinymce.min.js" nonce="${csp_nonce!''}"></script>
+<script src="${ctx}/static/tinymce/tinymce.min.js?v=${v}" nonce="${csp_nonce!''}"></script>
 
 <div class="max-w-6xl mx-auto px-4 mt-5 sm:mt-6 grid grid-cols-1 md:grid-cols-4 gap-5 md:gap-6">
   <aside class="md:col-span-1">
@@ -43,7 +43,7 @@
         <span class="size-5 text-primary inline-block">[@icon 'edit-outline'/]</span>
         <span>${pageTitle}</span>
       </h1>
-      <a href="${def}/settings/contribute" class="ml-auto text-sm cm-link">返回列表</a>
+      <a href="${dy}/settings/contribute" class="ml-auto text-sm cm-link">返回列表</a>
     </div>
 
     [#if !isEdit && contributeChannels?size == 0]
@@ -66,6 +66,8 @@
           window.tinymce.init({
             selector: '#contribute-text',
             language: 'zh-Hans',
+            [#-- 升级后 CDN、浏览器不再发旧的插件、皮肤、语言包：TinyMCE 给它自己加载的每个文件加上这个后缀 --]
+            cache_suffix: '?v=${v}',
             language_url: '${ctx}/static/tinymce/langs/zh-Hans.js',
             skin_url: '${ctx}/static/tinymce/skins/ui/oxide',
             content_css: '${ctx}/static/tinymce/skins/content/default/content.min.css',
@@ -88,12 +90,14 @@
           });
         },
         changeChannel(id) {
-          if (id) window.location.href = '${def}/settings/contribute/create?channelId=' + id;
+          if (id) window.location.href = '${dy}/settings/contribute/create?channelId=' + id;
         },
         async uploadBlob(blob, filename) {
           const csrf = await window.fetchCsrf();
           const formData = new FormData();
           formData.append('file', blob, filename);
+          // 按投稿的站点检查投稿设置、记附件归属（站点 ID 是字符串，见雪花 ID 约定）
+          formData.append('siteId', '${site.id?c}');
           // 图片上传为 multipart，不能走 JSON 版 window.request
           const res = await fetch('${api}/upload/contribute-image-upload', {
             method: 'POST', credentials: 'include',
@@ -136,7 +140,7 @@
               author: this.$refs.author.value.trim(),
               image: this.image || null,
               text: text,
-              tagNames: this.$refs.tags.value.split(/[,，\s]+/).map((s) => s.trim()).filter((s) => s).slice(0, 20),
+              tagNames: this.$refs.tags.value.split(/[,，;；、]+/).map((s) => s.trim()).filter((s) => s).slice(0, 20),
               customs: window.collectModelCustoms(form),
               captcha: answer.captcha,
               captchaToken: answer.captchaToken,
@@ -146,7 +150,7 @@
             if (res && res.status === 0) {
               if (editor && editor.plugins && editor.plugins.autosave) { try { editor.plugins.autosave.removeDraft(false); } catch (e) { /* 忽略 */ } }
               window.displaySuccess('已提交，等待审核');
-              window.location.href = '${def}/settings/contribute';
+              window.location.href = '${dy}/settings/contribute';
             } else if (res && res.message) {
               window.displayAlert(res.message);
               this.cap.refresh();
@@ -241,7 +245,7 @@
           <span x-show="!submitting">[#if isEdit]保存并重新提交[#else]提交审核[/#if]</span>
           <span x-show="submitting" x-cloak>提交中…</span>
         </button>
-        <a href="${def}/settings/contribute" class="text-sm text-slate-500 hover:text-primary">取消</a>
+        <a href="${dy}/settings/contribute" class="text-sm text-slate-500 hover:text-primary">取消</a>
         <span class="text-xs text-slate-400">提交后由编辑审核，审核结果会通知您</span>
       </div>
       [/#if]

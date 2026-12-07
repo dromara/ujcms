@@ -130,6 +130,15 @@ if [ ! -d static/uploads ] && [ ! -d static/themes ] && [ ! -d static/cp ] \
   echo >&2 "Complete! UJCMS init files has been successfully copied to $PWD/static"
 fi
 
+# 由 12.x 的挂载目录升级：那时主题不在 static/themes 下，没有这个目录时前台页面都无法渲染、错误页模板也缺失。
+# 目录不存在即说明没有任何站点的主题，复制镜像自带的主题不会覆盖已有内容
+if [ ! -d static/themes ] && [ -d /usr/src/ujcms/themes ]; then
+  echo >&2 "static/themes not found - copying the bundled themes..."
+  mkdir -p static/themes
+  copy_tree /usr/src/ujcms/themes /ujcms/static/themes
+  echo >&2 "Bundled themes copied to $PWD/static/themes"
+fi
+
 theme_sync=false
 case "${UJCMS_THEME_SYNC:-}" in
   [Tt][Rr][Uu][Ee]|1|[Yy][Ee][Ss]|[Oo][Nn]) theme_sync=true ;;

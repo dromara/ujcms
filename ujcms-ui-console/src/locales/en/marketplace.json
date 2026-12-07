@@ -53,6 +53,7 @@
   "marketplace.connection.reconnectRequired": "The marketplace connection is no longer valid. Reconnect your account",
   "marketplace.connection.disconnectConfirm": "Disconnecting revokes this instance's access on the marketplace; installed themes are not affected. Disconnect?",
   "marketplace.connection.disconnected": "Marketplace account disconnected",
+  "marketplace.connection.disconnectedLocally": "The marketplace account is disconnected here, but the marketplace could not be reached, so its authorization was not revoked: disconnect this site under Connected sites on the marketplace website",
   "marketplace.connection.connectHint": "Connect an account to install paid themes you have purchased",
   "marketplace.owned": "Purchased",
   "marketplace.updateAvailable": "v{version} available",

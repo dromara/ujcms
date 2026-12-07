@@ -70,6 +70,13 @@ const handleSubmit = () => {
           <template #label><label-tip message="user.rank" help /></template>
           <el-input-number v-model.number="values.rank" :min="disabled ? 0 : currentUser.rank" :max="32767" />
         </el-form-item>
+        <!-- 用户类型（三员或普通用户）只在后台用户之间切换；前台会员在编辑窗口的“账号类型”里改 -->
+        <el-form-item v-if="bean.type !== 5" prop="type" :rules="[{ required: true, message: () => $t('v.required') }]">
+          <template #label><label-tip message="user.type" help /></template>
+          <el-select v-model="values.type" class="w-60">
+            <el-option v-for="n in [1, 2, 3, 4]" :key="n" :label="$t(`user.type.${n}`)" :value="n" />
+          </el-select>
+        </el-form-item>
       </el-form>
     </template>
     <template #footer>

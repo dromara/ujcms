@@ -1,6 +1,9 @@
 [#include '../layout/theme.html'/]
+[#include '../snippets/jsonld.html'/]
+[#assign pageViewCounted = true/]
 [#escape x as (x)!?html]
-[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'']
+[#assign extraHead][@breadcrumbJsonLd channel/][/#assign]
+[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'' extraHead=extraHead]
 [#-- Breadcrumb sub-nav（不带 isNav：显示全部兄弟栏目，而非仅导航栏目）。 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">

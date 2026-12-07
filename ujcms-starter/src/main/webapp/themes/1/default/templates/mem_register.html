@@ -5,7 +5,7 @@
 <script src="${assets}/vendor/sm-crypto/dist/sm2.js?v=${v}" defer></script>
 <script src="${assets}/js/auth.js?v=${v}" defer></script>
 [/#assign]
-[@layout title='注册 - ' + site.title extraHead=extraHead]
+[@layout title='注册 - ' + site.title extraHead=extraHead noindex=true]
 [@authShell heading='加入' + (site.name!'UJCMS') intro='注册账号后可以发表评论、收藏文章、关注作者，并接收站内通知。' tab='register']
 
     <div
@@ -21,7 +21,7 @@
         submitting: false,
         verifyMode: ${config.register.verifyMode?c},
         initCaptcha() {
-          // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：弹层模式，点击“注册”时才弹出题目，答完显示“已验证”
+          // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：弹层模式，点击“注册”时才弹出题目，答完显示“已验证”
           this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', popup: true });
         },
         requestMobileSms() {
@@ -93,15 +93,7 @@
       }"
       x-init="if (verifyMode === 1 || verifyMode === 2) initCaptcha()"
     >
-      [#if !config.register.enabled]
-        <div class="py-8 text-center">
-          <div class="size-12 mx-auto mb-3 inline-flex items-center justify-center rounded-full bg-slate-100 text-slate-400">
-            <span class="size-6 inline-block">[@icon 'info-outline'/]</span>
-          </div>
-          <p class="text-slate-600 font-medium">注册暂时关闭</p>
-          <p class="text-slate-500 text-sm mt-1">请稍后再试</p>
-        </div>
-      [#else]
+      [#-- 注册关闭时 /register 由控制器直接返回 404，不会渲染到这里；入口链接按 config.register.enabled 隐藏 --]
       <form @submit.prevent="submit" class="space-y-4">
         <div>
           <label for="username" class="block text-sm font-medium text-slate-700 mb-1.5">用户名</label>
@@ -204,13 +196,8 @@
           </span>
         </button>
 
-        <p class="text-center text-xs text-slate-500">
-          注册即代表您同意 <a href="#" class="text-primary hover:underline">服务条款</a>
-        </p>
-
         [#include '../snippets/auth_oauth.html'/]
       </form>
-      [/#if]
     </div>
 [/@authShell]
 

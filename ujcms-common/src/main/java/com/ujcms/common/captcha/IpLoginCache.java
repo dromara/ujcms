@@ -38,4 +38,27 @@ public class IpLoginCache {
     @CacheEvict
     public void removeAttempts(String ip) {
     }
+
+    /**
+     * 这个 IP 上各账号的失败次数，形如 {@code 7:2,19:1}（用户ID:次数）。没有时为空串。
+     * 与总次数存在同一个缓存里，键另加后缀：登录成功时只减去这个账号自己的失败次数（见 {@link IpLoginAttemptService#success}）
+     */
+    @Cacheable(key = "#ip + '" + ACCOUNTS_SUFFIX + "'")
+    public String getAccounts(String ip) {
+        return "";
+    }
+
+    @CachePut(key = "#ip + '" + ACCOUNTS_SUFFIX + "'")
+    public String updateAccounts(String ip, String accounts) {
+        return accounts;
+    }
+
+    @CacheEvict(key = "#ip + '" + ACCOUNTS_SUFFIX + "'")
+    public void removeAccounts(String ip) {
+    }
+
+    /**
+     * 分账号记录的缓存键后缀。IP 地址里不会出现竖线
+     */
+    static final String ACCOUNTS_SUFFIX = "|accounts";
 }

@@ -30,6 +30,7 @@ const values = ref<any>({});
     perms="operationLog"
     :model-value="modelValue"
     :addable="false"
+    :disable-edit="() => true"
     large
     @update:model-value="(event) => $emit('update:modelValue', event)"
     @finished="() => $emit('finished')"

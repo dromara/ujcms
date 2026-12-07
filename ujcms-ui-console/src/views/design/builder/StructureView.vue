@@ -103,8 +103,9 @@ const handleAddRow = (draft: RegionDraftState, layoutKey: string): void => {
 };
 
 const handleChangeLayout = (draft: RegionDraftState, row: RowVM, newKey: string): void => {
-  draft.changeLayout(row, newKey, layoutMap.value[newKey]?.columns ?? 1);
-  props.commit(draft);
+  if (draft.changeLayout(row, newKey, layoutMap.value[newKey]?.columns ?? 1)) {
+    props.commit(draft);
+  }
 };
 
 // 删除选中节点（或含选中面板的行）时同步清选择（画布 / 检查器路径已清，结构视图此前未清）

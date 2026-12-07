@@ -11,6 +11,9 @@
    动态输出，不在上方 @source 扫描范围内——显式内联，保证行布局目录全量与面板装饰可用（page-regions §6 / §14 Q1）。 */
 @source inline("{grid,gap-8,space-y-8,grid-cols-1}");
 @source inline("md:grid-cols-{2,3,4}");
+/* layout/theme.html 的 <body> 类紧贴着 FreeMarker 指令（antialiased[#if config.greyStyle] grayscale-[0.95][/#if]），
+   扫描器取不出这两个类：一键置灰没有效果。显式内联。 */
+@source inline("{antialiased,grayscale-[0.95]}");
 @source inline("md:col-span-{1,2,3}");
 @source inline("{mb-2,flex,items-baseline,justify-between,text-xl,font-semibold,text-sm}");
 @source inline("{,hover:}text-gray-{500,900}");
@@ -143,27 +146,32 @@
     font-weight: 600;
   }
 
-  /* 规格参数的「名称 - 取值」行：<dl><dt>…</dt><dd>…</dd></dl> 一行一对 */
+  /* 「名称 - 取值」列表：每对 <dt>…</dt><dd>…</dd> 占一行，名称列定宽。一个 <dl> 里有几对都行
+     （按列表排成一行的话，对数一多取值列就挤没了） */
   .article-body dl {
-    display: flex;
-    gap: 1em;
-    padding: 0.4em 0;
-    border-bottom: 1px solid var(--color-slate-100);
+    display: grid;
+    grid-template-columns: 9em minmax(0, 1fr);
+    column-gap: 1em;
   }
 
   .article-body :is(h1, h2, h3, h4) + dl {
     margin-top: 0.4em;
   }
 
+  .article-body dt,
+  .article-body dd {
+    padding: 0.4em 0;
+    border-bottom: 1px solid var(--color-slate-100);
+  }
+
   .article-body dt {
-    flex: none;
-    width: 9em;
+    grid-column: 1;
     color: var(--color-slate-500);
   }
 
   .article-body dd {
-    flex: 1;
-    min-width: 0;
+    grid-column: 2;
+    margin: 0;
   }
 
   [x-cloak] {

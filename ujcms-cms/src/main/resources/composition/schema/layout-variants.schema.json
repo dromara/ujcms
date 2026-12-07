@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://www.ujcms.com/schema/composition/layout-variants.schema.json",
   "title": "UJCMS Layout Variants Catalog",
-  "description": "布局变体目录（§21 Q4）。声明各 surface（channel/article/topic）下存在哪些 SSR 布局变体及其展示元数据——即原 ujcms_layout_variant 表 + layout-variants-seed.sql 承载的声明那一半。由规范 React 仓库的 composition/layout-variants.json 编写，构建期聚合进 SSR 制品的 layoutVariants 块，随制品热重载。变体的 value 必须与 SSR 应用 lib/layouts/registry.ts 的注册键一致（构建期漂移校验保证）。操作员的每页选择仍是各实体的 *_layout_ 列，不在此声明。",
+  "description": "布局变体目录（§21 Q4）。声明各 surface（channel/article/topic）下有哪些布局变体及其展示元数据。变体按 template 绑定模板：实体的有效模板为显式选择的模板，否则为默认模板，当前变体由有效模板反查得到；没有单独的布局选择列。",
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
@@ -27,7 +27,7 @@
         "value": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$",
-          "description": "变体键，必须与 SSR 注册表（registry.ts）的键一致；存入 *_layout_ 列"
+          "description": "变体键，在同一 surface 内唯一；变体作用域设置按 variants.<surface>:<value> 存值"
         },
         "label": { "$ref": "#/$defs/localizedLabel" },
         "enabled": {

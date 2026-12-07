@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.apache.commons.lang3.StringUtils;
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
 import org.jspecify.annotations.Nullable;
 
@@ -117,6 +118,14 @@ public class Channel extends GeneratedChannel implements PageUrlResolver, Anchor
     }
 
     @Nullable
+    @Schema(description = "栏目静态路径")
+    @Pattern(regexp = "^(?!.*\\.\\.)[\\w-{}/]*$")
+    @Override
+    public String getChannelStaticPath() {
+        return super.getChannelStaticPath();
+    }
+
+    @Nullable
     @Schema(description = "文章模板")
     @Pattern(regexp = "^(?!.*\\.\\.).*$")
     @Override
@@ -173,7 +182,15 @@ public class Channel extends GeneratedChannel implements PageUrlResolver, Anchor
 
     @Override
     public String getUrl(int page) {
-        return getSite().isHtmlEnabled() ? getStaticUrl(page) : getDynamicUrl(page);
+        return isStaticPage() ? getStaticUrl(page) : getDynamicUrl(page);
+    }
+
+    /**
+     * 链接是否用静态页地址：站点开启了静态化，且游客能浏览本栏目。需要登录才能浏览的栏目不生成静态页
+     * （静态页访问时不再判断浏览权限），用动态地址
+     */
+    private boolean isStaticPage() {
+        return getSite().isHtmlEnabled() && BrowsePermission.staticAllowed(getSiteId(), getId());
     }
 
     @Schema(description = "动态URL地址")
@@ -198,6 +215,8 @@ public class Channel extends GeneratedChannel implements PageUrlResolver, Anchor
         return url + "/" + page;
     }
 
+    @Schema(description = "静态页URL地址。按静态页设置的栏目路径拼出，与站点是否开启静态化无关；转向链接栏目为转向链接，"
+            + "链接到第一个子栏目的为该子栏目的地址。页面上的链接用 `url`：站点开启静态化且游客能浏览本栏目时取本地址，否则取动态地址")
     public String getStaticUrl() {
         return resolvedUrls != null ? resolvedUrls.staticUrl() : getStaticUrl(1);
     }
@@ -260,7 +279,7 @@ public class Channel extends GeneratedChannel implements PageUrlResolver, Anchor
     }
 
     public String getFullUrl(int page) {
-        return getSite().isHtmlEnabled() ? getStaticFullUrl(page) : getDynamicFullUrl(page);
+        return isStaticPage() ? getStaticFullUrl(page) : getDynamicFullUrl(page);
     }
 
     @Schema(description = "完整动态URL地址")
@@ -388,6 +407,7 @@ public class Channel extends GeneratedChannel implements PageUrlResolver, Anchor
      * 投稿用户组ID列表（docs/spec/member-contribute/plan.md）。只有单独查询栏目对象时才有；为空表示全部用户组可投。
      * 新增、修改时随表单提交：{@code null} 表示不改动（新增时沿用上级栏目的）
      */
+    @Schema(description = "允许投稿的用户组ID列表，空列表表示全部用户组都可投稿。只在控制台的栏目详情中返回，公开接口的响应中没有此字段")
     @Nullable
     private List<Long> contributeGroupIds;
     /**

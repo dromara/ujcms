@@ -110,6 +110,19 @@
             <when test="_databaseId == 'postgresql'">
                 ${condition.column} -&gt; '${condition.jsonColumn}'
             </when>
+            <when test="_databaseId == 'mariadb'">
+                <!-- MariaDB 没有 -> 运算符，JSON_EXTRACT 的结果是文本，直接排序会把 10 排在 9 前面。MySQL 按 JSON 值排序：
+                     先比类型（NULL、数字、字符串、对象、数组、布尔），同类型再比值。这里用三个排序项得到同样的顺序：
+                     类型的次序、数字的值、文本的值。前两项的方向写在这里，最后一项的方向由 Select_All_Order_By 追加 -->
+                CASE JSON_TYPE(JSON_EXTRACT(${condition.column},'$.${condition.jsonColumn}'))
+                WHEN 'NULL' THEN 0 WHEN 'INTEGER' THEN 1 WHEN 'DOUBLE' THEN 1 WHEN 'STRING' THEN 2
+                WHEN 'OBJECT' THEN 3 WHEN 'ARRAY' THEN 4 WHEN 'BOOLEAN' THEN 5 END
+                <if test="condition.direction != null">${condition.direction}</if>,
+                CASE WHEN JSON_TYPE(JSON_EXTRACT(${condition.column},'$.${condition.jsonColumn}')) IN ('INTEGER','DOUBLE')
+                THEN CAST(JSON_VALUE(${condition.column},'$.${condition.jsonColumn}') AS DECIMAL(65,30)) END
+                <if test="condition.direction != null">${condition.direction}</if>,
+                CONVERT(JSON_UNQUOTE(JSON_EXTRACT(${condition.column},'$.${condition.jsonColumn}')) USING utf8mb4) COLLATE utf8mb4_bin
+            </when>
             <otherwise>
                 ${condition.column} -&gt; '$.${condition.jsonColumn}'
             </otherwise>
@@ -147,9 +160,46 @@
             <when test="_databaseId == 'postgresql'">
                 <include refid="com.ujcms.cms.core.mapper.SeqMapper.selectWhereJsonConditionPostgresql" />
             </when>
+            <!-- 数组条件（JSON_CONTAINS）在 MariaDB 上与 MySQL 相同，仍走 MySQL 的片段 -->
+            <when test="_databaseId == 'mariadb' and !condition.array">
+                <include refid="com.ujcms.cms.core.mapper.SeqMapper.selectWhereJsonConditionMariadb" />
+            </when>
             <otherwise>
                 <include refid="com.ujcms.cms.core.mapper.SeqMapper.selectWhereJsonConditionMysql" />
             </otherwise>
+        </choose>
+    </sql>
+    <!-- MariaDB 的普通（非数组）条件。MariaDB 没有 -> 和 ->> 运算符，JSON 也只是带校验的文本，各类型的取值要写明，
+         结果与 MySQL 的片段一致：
+         文字：JSON_UNQUOTE(JSON_EXTRACT()) 即 MySQL 的 ->>。MariaDB 10.3 上它的结果用连接的字符集和排序规则（不区分大小写），
+         转成 utf8mb4_bin 才与 MySQL 一样区分大小写。
+         布尔：JSON_VALUE 把 true / false 取成 1 / 0，与查询条件的值（"1" / "0"）一致。
+         数字：转成 DECIMAL 再比较。不转换的话按浮点数比较，超过 2^53 的整数会比错 -->
+    <sql id="selectWhereJsonConditionMariadb">
+        <choose>
+            <when test="condition.type == 'String'">
+                CONVERT(JSON_UNQUOTE(JSON_EXTRACT(${condition.column},'$.${condition.jsonColumn}')) USING utf8mb4) COLLATE utf8mb4_bin
+                ${condition.operator}
+            </when>
+            <when test="condition.type == 'Boolean'">
+                JSON_VALUE(${condition.column},'$.${condition.jsonColumn}') ${condition.operator}
+            </when>
+            <when test="condition.type == 'Date' or condition.type == 'DateTime'">
+                FROM_UNIXTIME(JSON_VALUE(${condition.column},'$.${condition.jsonColumn}')) ${condition.operator}
+            </when>
+            <otherwise>
+                CAST(JSON_VALUE(${condition.column},'$.${condition.jsonColumn}') AS DECIMAL(65,30)) ${condition.operator}
+            </otherwise>
+        </choose>
+        <choose>
+            <when test="condition.operator == 'IN' or condition.operator == 'NOT IN'">
+                <foreach close=")" collection="condition.value" item="item" open="(" separator=",">
+                    #{item}
+                </foreach>
+            </when>
+            <when test="condition.operator != 'IS NULL' and condition.operator != 'IS NOT NULL'">
+                #{condition.value}
+            </when>
         </choose>
     </sql>
     <sql id="selectWhereJsonConditionDm">
@@ -301,12 +351,17 @@
             </otherwise>
         </choose>
     </sql>
+    <!-- PostgreSQL 以及用 PostgreSQL 驱动连接的 openGauss、海量数据库。
+         布尔、日期和数字先用 ->> 取成文本再转换，不把 jsonb 直接转成 boolean / numeric：直接转换是 PostgreSQL 11 才有的，
+         openGauss 5.0.0 没有（cannot cast type jsonb to numeric）；值为 JSON null 时直接转换在 PostgreSQL 上也报错，
+         取成文本则是 NULL，这一行不符合条件。其余情况两种写法的结果相同 -->
     <sql id="selectWhereJsonConditionPostgresql">
         <choose>
             <when test="condition.array">
                 <choose>
                     <when test="condition.operator.equalsIgnoreCase('In')">
-                        <foreach close=")" collection="condition.value" item="item" open="(" separator="||">
+                        <!-- 各值之间是“或”。PostgreSQL 的 || 是字符串连接，不能用作分隔符 -->
+                        <foreach close=")" collection="condition.value" item="item" open="(" separator="or">
                             ${condition.column} -&gt; '${condition.jsonColumn}' @&gt; to_json(#{item})::jsonb
                         </foreach>
                     </when>
@@ -321,13 +376,13 @@
                         ${condition.column} -&gt;&gt; '${condition.jsonColumn}' ${condition.operator}
                     </when>
                     <when test="condition.type == 'Boolean'">
-                        (${condition.column} -&gt; '${condition.jsonColumn}')::boolean::integer ${condition.operator}
+                        (${condition.column} -&gt;&gt; '${condition.jsonColumn}')::boolean::integer ${condition.operator}
                     </when>
                     <when test="condition.type == 'Date' or condition.type == 'DateTime'">
-                        to_timestamp((${condition.column} -&gt; '${condition.jsonColumn}')::numeric) ${condition.operator}
+                        to_timestamp((${condition.column} -&gt;&gt; '${condition.jsonColumn}')::numeric) ${condition.operator}
                     </when>
                     <otherwise>
-                        (${condition.column} -&gt; '${condition.jsonColumn}')::numeric ${condition.operator}
+                        (${condition.column} -&gt;&gt; '${condition.jsonColumn}')::numeric ${condition.operator}
                     </otherwise>
                 </choose>
                 <choose>

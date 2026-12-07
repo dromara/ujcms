@@ -14,7 +14,7 @@
   加载——formType.model 只是 {id, name} 轻量 JsonView 投影，不含 fieldList。
 --]
 [#assign fields = (model.fieldList)![]/]
-[@layout title=formType.name + ' - 提交 - ' + site.title keywords=formType.name + ',' + (site.seoKeywords!'') description=site.seoDescription!'']
+[@layout title=formType.name + ' - 提交 - ' + site.title keywords=formType.name + ',' + (site.seoKeywords!'') description=site.seoDescription!'' noindex=true]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
     <ol class="flex flex-wrap items-center gap-1 text-sm">
@@ -50,7 +50,7 @@
         cap: null,
         submitting: false,
         initCaptcha() {
-          // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
+          // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
           this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', scope: 'form', popup: true });
         },
         collectCustoms(form) {
@@ -74,7 +74,8 @@
             const res = await window.request('POST', '${api}/form', payload);
             if (res && res.status === 0) {
               window.displaySuccess('提交成功');
-              [#if formType.viewable!false]
+              [#-- 没有列表模板时列表页答 404：回表单类型页 --]
+              [#if (formType.viewable!false) && (formType.listTemplate)?has_content]
                 window.location.href = '${formListUrl}';
               [#else]
                 window.location.href = '${formIndexUrl}';

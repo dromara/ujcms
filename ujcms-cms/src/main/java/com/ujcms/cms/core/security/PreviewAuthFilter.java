@@ -26,10 +26,18 @@ import java.util.Collections;
  * 浏览器导航 {@code ?_preview=draft&_ptoken=} 携带令牌（浏览器无法设置请求头）。
  * （原 /api 链的 SSR 解析端点装配随 ssr-reduction P4 移除。）
  *
- * <p>位于 {@code AuthorizationFilter} 之前、{@code AnonymousAuthenticationFilter} 与 OAuth2
- * {@code BearerTokenAuthenticationFilter} 之后：真实 Bearer 已认证则上下文非匿名，本过滤器自然跳过
- * （真实身份优先）；置入的 authentication 仅供据用户名查库重建用户（用户已删除 / 锁定则草稿不可见，
- * 失败即安全），不携带任何权限（{@code emptyList}），不参与授权。
+ * <p>位于 {@code AuthorizationFilter} 之前、{@code AnonymousAuthenticationFilter} 之后：会话里已有真实登录
+ * （登录页、“记住我”、第三方登录）时上下文非匿名，不换身份（真实身份优先），只把令牌的主人记在请求上
+ * （{@link #subject}）；置入的 authentication
+ * 仅供据用户名查库重建用户（用户已删除 / 锁定则草稿不可见，失败即安全），不携带任何权限（{@code emptyList}），不参与授权。
+ *
+ * <p>令牌的主人记在请求上，是因为预览的权限不认前台登录页的登录（{@link PreviewTrust}）：后台账号在前台登录页登录后
+ * 再从控制台打开预览，身份仍是那个会话的，凭的是这枚令牌。
+ *
+ * <p>预览身份对前台链上的读请求一律有效，包括 {@code /frontend/**} 的数据接口：预览页面里的脚本取数据
+ * （顶栏用户块、会员中心的未读数）走的就是这些接口，由 {@code /_ujcms/preview-context.js} 给同源的 GET 请求补上令牌。
+ * 所以预览令牌在有效期内（默认 5 分钟）等同于签发人在前台的只读身份。它只出现在地址参数里：跨站的 {@code Referer}
+ * 不带地址参数（{@code Referrer-Policy}），模板错误记录不记查询串；反向代理和容器的访问日志会记下它，限制靠的是有效期。
  *
  * <p><b>仅安全方法</b>（GET/HEAD，§21 Q12(g)）：预览身份只服务页面/数据的草稿渲染；前台链的写请求
  * （评论、表单、留言等 POST 会以 {@code Contexts} 身份行事）绝不能凭一枚泄漏的 {@code _ptoken}
@@ -50,6 +58,8 @@ public class PreviewAuthFilter extends OncePerRequestFilter {
     private static final String THEME_PARAM = "_theme";
     /** 预览令牌查询参数名（前台浏览器导航用）。 */
     private static final String TOKEN_PARAM = "_ptoken";
+    /** 请求属性：这个请求带着的有效预览令牌是谁的（用户名）。 */
+    private static final String SUBJECT_ATTRIBUTE = PreviewAuthFilter.class.getName() + ".subject";
 
     private final PreviewTokenService tokenService;
 
@@ -57,18 +67,40 @@ public class PreviewAuthFilter extends OncePerRequestFilter {
         this.tokenService = tokenService;
     }
 
+    /**
+     * 错误页（{@code /error} 的 ERROR 分派）同样按令牌重建预览身份：操作员从“预览”打开的页面出了服务器错误时，
+     * 错误页要给操作员看错误信息（ErrorDisclosure），而不是访客的通用页面。原请求的参数在 ERROR 分派里照样可读
+     */
+    @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (isSafeMethod(request) && isPreviewRequest(request) && isAnonymous()) {
+        if (isSafeMethod(request) && isPreviewRequest(request)) {
             String username = tokenService.verify(resolveToken(request));
             if (username != null) {
-                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                        username, null, Collections.emptyList());
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                // 令牌有效：记在请求上，预览的权限只认它和控制台带来的会话（PreviewTrust）。
+                // 会话里已有真实登录的不换身份，令牌是不是当前用户的由 PreviewTrust 核对
+                request.setAttribute(SUBJECT_ATTRIBUTE, username);
+                if (isAnonymous()) {
+                    UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                            username, null, Collections.emptyList());
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                }
             }
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * 这个请求带着的有效预览令牌的主人（用户名）。没有令牌、令牌无效、不是预览请求时返回 {@code null}
+     */
+    @Nullable
+    public static String subject(HttpServletRequest request) {
+        return request.getAttribute(SUBJECT_ATTRIBUTE) instanceof String username ? username : null;
     }
 
     /**

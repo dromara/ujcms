@@ -21,7 +21,7 @@ public class Conversation extends GeneratedConversation {
      * 对方用户
      */
     @Nullable
-    @JsonIncludeProperties({"id", "username", "nickname", "avatar"})
+    @JsonIncludeProperties({"id", "username", "nickname", "avatar", "smallAvatar"})
     private User peer;
 
     @Nullable

@@ -67,7 +67,7 @@ class RegionServiceTest {
 
         String shapeJson = """
                 { "name": "RichHtml", "version": "1.0.0", "titleField": "title",
-                  "settings": { "title": { "type": "text", "max": 200 } },
+                  "settings": { "title": { "type": "text", "max": 200 }, "channel": { "type": "channelRef" } },
                   "item": { "title": { "type": "text" } } }
                 """;
         // 该清单经 page-manifest.schema.json 的 oneOf 校验通过，即同时验证 region 种类的 Schema 正确性
@@ -174,6 +174,31 @@ class RegionServiceTest {
                 ResolveContext.templatePreview(THEME, Map.of("siteId", SITE)), true);
         assertTrue(preview.draft());
         assertEquals(1, preview.layout().rows().size());
+        assertEquals("40", preview.layout().rows().get(0).columns().get(0).panels().get(0).id());
+    }
+
+    /**
+     * 栏目定制后只存了草稿、从没发布过的行对访客等于不存在：线上照常显示共享布局，预览显示草稿（D012）
+     */
+    @Test
+    void neverPublishedScopedRowFallsThroughOnTheLiveSite() {
+        String shared = """
+                { "rows": [ { "id": "r1", "layout": "full", "columns": [ { "panels": ["10"] } ] } ] }
+                """;
+        String draft = """
+                { "rows": [ { "id": "r1", "layout": "full", "columns": [ { "panels": ["40"] } ] } ] }
+                """;
+        PageRegion scoped = region(RegionService.NEVER_PUBLISHED_LAYOUT, draft);
+        when(mapper.selectByUnique(SITE, PAGE, REGION, "channel:7")).thenReturn(scoped);
+        when(mapper.selectByUnique(SITE, PAGE, REGION, PageRegion.SCOPE_DEFAULT)).thenReturn(region(shared, null));
+        when(placementService.select(10L)).thenReturn(panel(10L, true));
+        when(placementService.select(40L)).thenReturn(panel(40L, true));
+        Map<String, Object> params = Map.of("siteId", SITE, CtxParams.CHANNEL_ID, 7L);
+
+        ResolvedRegion live = service.resolve(SITE, PAGE, REGION, ResolveContext.template(THEME, params), false);
+        assertEquals("10", live.layout().rows().get(0).columns().get(0).panels().get(0).id());
+
+        ResolvedRegion preview = service.resolve(SITE, PAGE, REGION, ResolveContext.templatePreview(THEME, params), true);
         assertEquals("40", preview.layout().rows().get(0).columns().get(0).panels().get(0).id());
     }
 
@@ -355,6 +380,56 @@ class RegionServiceTest {
         verify(mapper).updateWithLock(captor.capture(), eq(1));
         assertEquals(List.of("9001"), RegionLayout.parse(captor.getValue().getDraftLayoutJson()).panelIds());
         assertEquals(List.of(new RegionService.PanelRef("9001", "RichHtml")), result.panels());
+    }
+
+    @Test
+    void saveDraftKeepsASeededPanelWhoseRefIdWasStoredAsAString() {
+        // 早先由种子导入的面板把引用ID存成字符串（"42"），构建器保存按字段类型规范化为数值（42）。同一内容不算有变：
+        // 不复制（副本的来源散列对不上，会被判为“操作员已改”，更新未修改项从此跳过它），发布历史也不多记一条
+        PageRegion row = region(PUBLISHED_9001, null);
+        when(mapper.selectByUnique(SITE, PAGE, REGION, PageRegion.SCOPE_DEFAULT)).thenReturn(row);
+        when(mapper.listByRegion(SITE, PAGE, REGION)).thenReturn(List.of(row));
+        when(mapper.updateWithLock(any(PageRegion.class), anyInt())).thenReturn(1);
+        Placement seeded = panel(9001L, true);
+        seeded.setSettings(new HashMap<>(Map.of("title", "热点", "channel", "42")));
+        seeded.setOrigin("theme:default");
+        seeded.setOriginHash("h1");
+        when(placementService.select(9001L)).thenReturn(seeded);
+        when(placementService.listByPage(SITE, PAGE)).thenReturn(List.of(seeded));
+
+        // 控制台的选择器提交的也是字符串ID
+        List<RowInput> rows = List.of(new RowInput("r1", "full",
+                List.of(new ColumnInput(List.of(new PanelInput(9001L, "RichHtml",
+                        Map.of("title", "热点", "channel", "42"), true, null))))));
+        service.saveDraft(SITE, PAGE, REGION, PageRegion.SCOPE_DEFAULT, rows, 1, List.of(THEME));
+
+        verify(placementService, never()).savePanel(any(), any());
+        ArgumentCaptor<PageRegion> captor = ArgumentCaptor.forClass(PageRegion.class);
+        verify(mapper).updateWithLock(captor.capture(), eq(1));
+        assertEquals(List.of("9001"), RegionLayout.parse(captor.getValue().getDraftLayoutJson()).panelIds());
+    }
+
+    @Test
+    void saveDraftStillCopiesASeededPanelWhoseRefActuallyChanged() {
+        PageRegion row = region(PUBLISHED_9001, null);
+        when(mapper.selectByUnique(SITE, PAGE, REGION, PageRegion.SCOPE_DEFAULT)).thenReturn(row);
+        when(mapper.listByRegion(SITE, PAGE, REGION)).thenReturn(List.of(row));
+        when(mapper.updateWithLock(any(PageRegion.class), anyInt())).thenReturn(1);
+        Placement seeded = panel(9001L, true);
+        seeded.setSettings(new HashMap<>(Map.of("channel", "42")));
+        when(placementService.select(9001L)).thenReturn(seeded);
+        when(placementService.savePanel(any(Placement.class), any())).thenReturn(9002L);
+        when(placementService.listByPage(SITE, PAGE)).thenReturn(List.of(seeded));
+
+        List<RowInput> rows = List.of(new RowInput("r1", "full",
+                List.of(new ColumnInput(List.of(new PanelInput(9001L, "RichHtml",
+                        Map.of("channel", "43"), true, null))))));
+        service.saveDraft(SITE, PAGE, REGION, PageRegion.SCOPE_DEFAULT, rows, 1, List.of(THEME));
+
+        ArgumentCaptor<Placement> panelCaptor = ArgumentCaptor.forClass(Placement.class);
+        verify(placementService).savePanel(panelCaptor.capture(), any());
+        assertEquals(0L, panelCaptor.getValue().getId());
+        assertEquals(43L, panelCaptor.getValue().getSettings().get("channel"));
     }
 
     @Test

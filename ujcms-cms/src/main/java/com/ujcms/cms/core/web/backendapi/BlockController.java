@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -150,16 +151,18 @@ public class BlockController {
      */
     @GetMapping("scope-not-allowed")
     @PreAuthorize("hasAnyAuthority('block:validation','*')")
-    public boolean scopeNotAllowed(int scope, Long blockId) {
+    public boolean scopeNotAllowed(@RequestParam int scope, Long blockId) {
         Long siteId = getCurrentSiteId();
         return scope == SCOPE_PRIVATE && itemService.existsByBlockId(blockId, siteId);
     }
 
     @GetMapping("alias-exist")
     @PreAuthorize("hasAnyAuthority('block:validation','*')")
-    public boolean aliasExist(@NotBlank String alias, int scope) {
+    public boolean aliasExist(@NotBlank String alias, @RequestParam int scope,
+                              @RequestParam(value = "excludeId", required = false) @Nullable Long excludeId) {
         Long siteId = SCOPE_GLOBAL != scope ? getCurrentSiteId() : null;
-        return service.existsByAlias(alias, siteId);
+        // 修改区块时排除自身：本站与全局之间也查重后，只改共享范围也会查到区块自己
+        return service.existsByAlias(alias, siteId, excludeId);
     }
 
     @GetMapping("categories")
@@ -180,9 +183,9 @@ public class BlockController {
         if (!Objects.equals(block.getScope(), origScope) && scopeNotAllowed(block.getScope(), block.getId())) {
             throw new Http400Exception("scope not allowed " + block.getScope());
         }
-        // 别名的唯一性以“别名 × 共享范围”为命名空间（全局一组、每站一组）：别名未变而共享范围变了，同样要重新校验
+        // 别名在本站与全局之间也不能重复（BlockMapper.existsByAlias）：别名未变而共享范围变了，同样要重新校验
         boolean changed = !block.getAlias().equals(origAlias) || !Objects.equals(block.getScope(), origScope);
-        if (changed && aliasExist(block.getAlias(), block.getScope())) {
+        if (changed && aliasExist(block.getAlias(), block.getScope(), block.getId())) {
             throw new Http400Exception("alias exist: " + block.getAlias());
         }
         // 区块项模型须对区块可见（本站区块：本站或全局；全局区块：全局）。绑定或共享范围未变时不校验，存量数据照常保存

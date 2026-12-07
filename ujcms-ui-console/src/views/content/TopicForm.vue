@@ -10,6 +10,9 @@ import LabelTip from '@/components/LabelTip.vue';
 import TemplateSelect from './TemplateSelect.vue';
 import Tinymce from '@/components/Tinymce';
 import { ImageUpload } from '@/components/Upload';
+import { customFieldRules } from '@/views/config/components/fieldRules';
+import { confirmEditorSwitch } from './components/editorSwitch';
+import { useI18n } from 'vue-i18n';
 
 // Markdown 编辑器（bytemd 及其 remark/rehype 管线，约 650 kB）仅在正文选用 Markdown 编辑器类型时才需要，异步加载以免随表单一并下载。
 const MarkdownEditor = defineAsyncComponent(() => import('@/components/MarkdownEditor/MarkdownEditor.vue'));
@@ -71,11 +74,19 @@ const finished = async () => {
   await fetchTopicList();
   emit('finished');
 };
-watch(visible, () => {
-  if (visible.value) {
+// 专题模型和模板的列表取回以后再打开表单：表单的初始值要用到第一个专题模型（与栏目表单相同）
+const ready = ref<boolean>(false);
+watch(visible, async () => {
+  if (!visible.value) {
+    ready.value = false;
+    return;
+  }
+  try {
+    await Promise.all([fetchTopicModelList(), fetchTopicTemplates()]);
+  } finally {
+    // 列表请求失败时拦截器已提示错误：对话框照常打开
     topicModelId.value = parent.value?.topicModelId ?? topicModelList.value[0]?.id;
-    fetchTopicModelList();
-    fetchTopicTemplates();
+    ready.value = visible.value;
   }
 });
 // 自定义字段的默认值不是用户的改动：表单与基线一起补（dialog.patch），刚打开的对话框不因此成了“未保存”
@@ -96,6 +107,14 @@ const initCustoms = (customs: any) => {
     }
   });
   return customs;
+};
+const { t } = useI18n();
+// 切换编辑器类型：富文本转 Markdown 有损，正文非空时先确认（editorSwitch.ts）
+const onEditorTypeChange = async (next: any) => {
+  if (await confirmEditorSwitch(values.value.editorType, next, values.value.text, t)) {
+    values.value.markdown = '';
+    values.value.editorType = next;
+  }
 };
 </script>
 
@@ -120,13 +139,12 @@ const initCustoms = (customs: any) => {
         topicTemplate: bean?.topicTemplate ?? parent?.topicTemplate ?? null,
         editorType: mains['text'].editorType,
         pageSize: 20,
-        orderDesc: bean?.orderDesc ?? parent?.orderDesc ?? true,
         customs: initCustoms({}),
       })
     "
     :to-values="(bean) => ({ ...bean })"
     perms="topic"
-    :model-value="modelValue"
+    :model-value="modelValue && ready"
     label-width="120px"
     large
     @update:model-value="(event) => $emit('update:modelValue', event)"
@@ -156,7 +174,8 @@ const initCustoms = (customs: any) => {
                   { pattern: /^[\w-]*$/, message: () => $t('topic.error.slugPattern') },
                   {
                     asyncValidator: async (rule, value, callback) => {
-                      if (value !== bean.slug && (await topicSlugExist(value))) {
+                      // 留空由服务端生成别名，不查重（与文章表单相同）
+                      if (value && value !== bean.slug && (await topicSlugExist(value))) {
                         callback($t('topic.error.slugExist'));
                         return;
                       }
@@ -195,7 +214,7 @@ const initCustoms = (customs: any) => {
             </el-col>
             <template v-for="field in fields" :key="field.code">
               <el-col :span="field.double ? 12 : 24">
-                <el-form-item :prop="`customs.${field.code}`" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+                <el-form-item :prop="`customs.${field.code}`" :rules="customFieldRules(field, $t)">
                   <template #label><label-tip :label="field.name" /></template>
                   <field-item v-model="values.customs[field.code]" v-model:model-key="values.customs[field.code + 'Key']" :field="field"></field-item>
                 </el-form-item>
@@ -208,7 +227,7 @@ const initCustoms = (customs: any) => {
                 :rules="mains['text'].required ? { required: true, message: () => $t('v.required') } : undefined"
               >
                 <div class="w-full">
-                  <el-radio-group v-if="mains['text'].editorSwitch" v-model="values.editorType" class="mr-6" @change="() => (values.markdown = '')">
+                  <el-radio-group v-if="mains['text'].editorSwitch" :model-value="values.editorType" class="mr-6" @change="onEditorTypeChange">
                     <el-radio v-for="n in [1, 2]" :key="n" :value="n">{{ $t(`model.field.editorType.${n}`) }}</el-radio>
                   </el-radio-group>
                   <markdown-editor v-if="values.editorType === 2" v-model="values.markdown" v-model:html="values.text" class="leading-6" />
@@ -251,16 +270,8 @@ const initCustoms = (customs: any) => {
               <el-form-item v-if="asides['topicTemplate'].show" prop="topicTemplate" :label="asides['topicTemplate'].name ?? $t('topic.topicTemplate')" label-position="top">
                 <template-select v-model="values.topicTemplate" surface="topic" :templates="topicTemplates" default-option />
               </el-form-item>
-              <el-form-item v-if="asides['topicStaticPath'].show" prop="topicStaticPath" label-position="top">
-                <template #label><label-tip :label="asides['topicStaticPath'].name ?? $t('topic.topicStaticPath')" message="topic.topicStaticPath" help /></template>
-                <el-input v-model="values.topicStaticPath" maxlength="100"><template #append>.html</template></el-input>
-              </el-form-item>
               <el-form-item v-if="asides['pageSize'].show" prop="pageSize" :label="asides['pageSize'].name ?? $t('topic.pageSize')" :rules="asides['pageSize'].required ? { required: true, message: () => $t('v.required') } : undefined" label-position="top">
                 <el-input-number v-model="values.pageSize" :min="1" :max="200"></el-input-number>
-              </el-form-item>
-              <el-form-item v-if="asides['orderDesc'].show" prop="orderDesc" :rules="asides['orderDesc'].required ? { required: true, message: () => $t('v.required') } : undefined" label-position="top">
-                <template #label><label-tip :label="asides['orderDesc'].name ?? $t('topic.orderDesc')" message="topic.orderDesc" help /></template>
-                <el-switch v-model="values.orderDesc" />
               </el-form-item>
             </el-tab-pane>
           </el-tabs>

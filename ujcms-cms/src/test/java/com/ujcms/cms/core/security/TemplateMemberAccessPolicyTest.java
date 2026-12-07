@@ -187,11 +187,12 @@ class TemplateMemberAccessPolicyTest {
                 "config.smsSettings", "config.emailSettings",
                 "config.uploadStorageSettings", "config.htmlStorageSettings",
                 "config.templateStorageSettings", "config.aiSettings", "config.oauthSettings",
+                "config.packageStorageSettings", "config.packageStorage", "config.marketplaceSettings",
                 // 绕行：任何产出 Site 的标签都能走这条路
                 "site.config.sms.accessKeySecret", "site.config.templateStorage.secretKey",
                 "site.config.ai", "site.config.oauth",
-                // User：口令散列、盲索引
-                "user.password", "user.historyPassword", "user.mobileIndex", "user.emailIndex");
+                // User：口令散列、盲索引、令牌版本
+                "user.password", "user.historyPassword", "user.mobileIndex", "user.emailIndex", "user.tokenVersion");
 
         for (String expression : deniedExpressions) {
             assertThatThrownBy(() -> render("${" + expression + "}", model))
@@ -213,6 +214,32 @@ class TemplateMemberAccessPolicyTest {
                 .as("Config.Ai.Provider#getApiKey 必须对模板不可读（AI 服务商明文密钥）").isFalse();
         assertThat(exposed(Config.Oauth.Client.class, "getClientSecret"))
                 .as("Config.Oauth.Client#getClientSecret 必须对模板不可读（第三方登录应用密钥）").isFalse();
+    }
+
+    /**
+     * 实体的子类同样拒绝：结果映射里有延迟加载的关联时，MyBatis 交给模板的是代理子类（前台全局变量 {@code user}
+     * 就是这样），按类精确匹配会让散列与 toString 转储重新可读。匿名子类代表代理子类。
+     */
+    @Test
+    void subclassesOfDeniedEntitiesStayDenied() throws Exception {
+        User proxy = new User() {
+        };
+        proxy.setUsername("member");
+        proxy.setPassword("{pbkdf2}HASH-CANARY");
+        proxy.setHistoryPassword("{pbkdf2}OLD-HASH-CANARY");
+        proxy.setMobileIndex("MOBILE-BLIND-INDEX-CANARY");
+        Map<String, Object> model = new HashMap<>(2);
+        model.put("user", proxy);
+
+        for (String expression : List.of("user.password", "user.historyPassword", "user.mobileIndex")) {
+            assertThat(render("${(" + expression + ")!'[[DENIED]]'}", model))
+                    .as("代理子类上的 [${%s}] 必须不可达", expression)
+                    .isEqualTo("[[DENIED]]");
+        }
+        assertThat(render("${user}", model)).doesNotContain("CANARY").contains("toString not exposed");
+        assertThat(render("${user.username}", model)).isEqualTo("member");
+        assertThat(TemplateMemberAccessPolicy.deniedMembersOf(proxy.getClass()))
+                .containsAll(TemplateMemberAccessPolicy.DENIED_MEMBERS.get(User.class));
     }
 
     /** 未被拒绝的类，{@code toString()} 照常可用——{@code isToStringAlwaysExposed()=false} 不是全局关停。 */
@@ -238,6 +265,8 @@ class TemplateMemberAccessPolicyTest {
                 "config.register.usernameMaxLength",
                 "config.security.passwordMinLength", "config.security.passwordMaxLength",
                 "config.upload.imageLimitByte", "config.upload.imageInputAccept",
+                // 会员头像页显示的大小上限（mem_settings_avatar.html）
+                "config.upload.memberImageLimitByte",
                 "config.uploadUrlPrefix",
                 // 可用的第三方登录服务商代码（snippets/auth_oauth.html；凭据对象 config.oauth 不可达）
                 "config.oauthProviders",
@@ -383,6 +412,23 @@ class TemplateMemberAccessPolicyTest {
         // 普通无参 getter 当然可读
         assertThat(exposed(Site.class, "getTitle")).isTrue();
         assertThat(exposed(User.class, "isHasPassword")).isTrue();
+    }
+
+    /**
+     * 只读范围按包名：{@code com.ujcms.cms} 之下名为 {@code domain} 的包，含商业版各级别和二次开发自己包里的；
+     * 只认包名本身，不含 {@code domain} 的下级包和别的顶级包
+     */
+    @Test
+    void everyDomainPackageUnderUjcmsCmsIsReadOnly() {
+        for (String pkg : List.of("com.ujcms.cms.core.domain", "com.ujcms.cms.ext.domain",
+                "com.ujcms.cms.commercial.t4.domain", "com.ujcms.cms.core.lucene.domain",
+                "com.ujcms.cms.acme.domain", "com.ujcms.cms.acme.book.domain")) {
+            assertThat(TemplateMemberAccessPolicy.isDomainPackage(pkg)).as(pkg).isTrue();
+        }
+        for (String pkg : List.of("com.ujcms.cms.core.domain.generated", "com.ujcms.cms.core.web",
+                "com.ujcms.cms.domainx", "com.ujcms.common.domain", "org.acme.book.domain")) {
+            assertThat(TemplateMemberAccessPolicy.isDomainPackage(pkg)).as(pkg).isFalse();
+        }
     }
 
     /**

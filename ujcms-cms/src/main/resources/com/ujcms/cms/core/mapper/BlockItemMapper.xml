@@ -117,7 +117,21 @@
     </update>
     <sql id="selectAllSelect" />
     <sql id="selectAllJoin" />
-    <sql id="selectAllWhere" />
+    <!-- 前台按访问者的浏览权限取：不关联文章的区块项照常取，关联了文章的须文章所在栏目在用户组的浏览权限内 -->
+    <sql id="selectAllWhere">
+        <if test="browseGroupId != null">
+            and (t.article_id_ is null or exists(
+                select 1 from ujcms_article browseArticle_
+                join ujcms_group_access browseAccess_ on browseAccess_.channel_id_ = browseArticle_.channel_id_
+                where browseArticle_.id_ = t.article_id_ and browseAccess_.group_id_ = #{browseGroupId,jdbcType=BIGINT}))
+        </if>
+        <!-- 前台：关联的文章须仍为已发布(0)、已归档(1) -->
+        <if test="publishedArticlesOnly">
+            and (t.article_id_ is null or exists(
+                select 1 from ujcms_article publishedArticle_
+                where publishedArticle_.id_ = t.article_id_ and publishedArticle_.status_ in (0, 1)))
+        </if>
+    </sql>
     <select id="selectAll" resultMap="ResultMap">
         <include refid="com.ujcms.cms.core.mapper.SeqMapper.Select_All">
             <property name="tableName" value="ujcms_block_item" />

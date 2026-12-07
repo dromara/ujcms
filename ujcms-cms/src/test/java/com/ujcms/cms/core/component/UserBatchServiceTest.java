@@ -89,6 +89,8 @@ class UserBatchServiceTest {
         operator.setId(100L);
         operator.setOrgId(HEAD_OFFICE);
         operator.setRank((short) 3);
+        // 操作员的角色按字段默认值：全部可授权限、全部文章 / 栏目权限、数据范围“所有”，分配角色不受权限范围的限制
+        operator.setRoleList(List.of(new Role()));
         when(orgService.select(HEAD_OFFICE)).thenReturn(org(HEAD_OFFICE, "总部"));
         when(orgService.select(TECH)).thenReturn(org(TECH, "技术部"));
         when(orgService.select(ELSEWHERE)).thenReturn(org(ELSEWHERE, "别处"));
@@ -176,7 +178,27 @@ class UserBatchServiceTest {
         assertEquals((short) 4, user.getRank());
         assertEquals(User.GENDER_SECRET, user.getGender());
         assertTrue(user.getPwdMustChange());
+        assertEquals("Secret1", plan.prepared().get(0).password());
+        service.encodePasswords(plan.prepared());
         assertEquals("hashed:Secret1", user.getPassword());
+    }
+
+    @Test
+    void theAccountTypeFollowsTheDefaults() {
+        // 账号类型可选前台会员（D028）；不选为后台用户（常规管理员）
+        Plan admins = plan(List.of(row(1, "alice", null, null, null)), defaults("Secret1", false));
+        assertEquals(User.TYPE_NORMAL, admins.prepared().get(0).user().getType());
+        Plan members = plan(List.of(row(1, "bob", null, null, null)),
+                new Defaults(HEAD_OFFICE, STAFF_GROUP, "Secret1", List.of(), false, true));
+        assertEquals(User.TYPE_MEMBER, members.prepared().get(0).user().getType());
+    }
+
+    @Test
+    void theSharedUsernameRuleIsTheBatchRule() {
+        // 单个新增、改名与批量录入同一套规则（D496）
+        assertNull(UserBatchService.usernameProblem("alice"));
+        assertEquals("user.batch.row.usernameTooLong", UserBatchService.usernameProblem("a".repeat(31)));
+        assertEquals("user.batch.row.usernameInvalid", UserBatchService.usernameProblem("al ice"));
     }
 
     @Test
@@ -185,8 +207,30 @@ class UserBatchServiceTest {
                 defaults(null, false));
 
         assertEquals(List.of(), plan.issues());
+        // 核对（预检也走这一步）不算散列：一次要迭代十万次，一千行的预检不该白白算一遍
+        assertEquals("Own12345", plan.prepared().get(0).password());
+        assertNull(plan.prepared().get(0).user().getPassword());
+        assertNull(plan.prepared().get(1).password());
+        verify(passwordEncoder, never()).encode(any());
+
+        // 创建之前一并算好
+        service.encodePasswords(plan.prepared());
         assertEquals("hashed:Own12345", plan.prepared().get(0).user().getPassword());
         assertNull(plan.prepared().get(1).user().getPassword());
+        // 明文不随记录打进日志
+        assertFalse(plan.prepared().get(0).toString().contains("Own12345"));
+    }
+
+    @Test
+    void creatingARowHashesItsPasswordWhenThatWasNotDoneBefore() {
+        Plan plan = plan(List.of(row(1, "alice", null, null, "Own12345")), defaults(null, false));
+
+        service.create(plan.prepared().get(0));
+        // 已经算好的不再算第二遍
+        service.encodePasswords(plan.prepared());
+
+        assertEquals("hashed:Own12345", plan.prepared().get(0).user().getPassword());
+        verify(passwordEncoder).encode("Own12345");
     }
 
     @Test
@@ -194,7 +238,7 @@ class UserBatchServiceTest {
         Plan plan = plan(List.of(row(1, "alice", null, null, "short"), row(2, "bob", null, null, "lettersonly"),
                 row(3, "carol", null, null, "Good1234")), defaults(null, false));
 
-        assertEquals(List.of("user.batch.row.passwordLength", "user.batch.row.passwordStrength.1"),
+        assertEquals(List.of("error.passwordLength", "error.passwordStrength.1"),
                 plan.issues().stream().map(Issue::reason).toList());
         assertEquals(List.of(3), plan.prepared().stream().map(UserBatchService.Prepared::row).toList());
     }
@@ -420,6 +464,63 @@ class UserBatchServiceTest {
         assertEquals(List.of("user.batchRoles.roleRankTooHigh"), plan.issues().stream().map(UserIssue::reason).toList());
         assertEquals(1, plan.unchanged());
         assertTrue(plan.changes().isEmpty());
+    }
+
+    /**
+     * 把操作员改成受限的管理员：只能授出“文章列表”，没有全部可授权限
+     */
+    private void restrictOperator() {
+        Role own = new Role();
+        own.setPermission("article:list,user:updatePermission");
+        own.setGrantPermission("article:list");
+        own.setAllGrantPermission(false);
+        operator.setRoleList(List.of(own));
+    }
+
+    private static Role restricted(long id, String name, String permission) {
+        Role role = role(id, name, (short) 5);
+        role.setPermission(permission);
+        role.setAllGrantPermission(false);
+        return role;
+    }
+
+    @Test
+    void aRoleBeyondWhatTheOperatorMayGrantCannotBeAddedUnlessTheUserAlreadyHoldsIt() {
+        restrictOperator();
+        Role reader = restricted(EDITOR_ROLE, "读者", "article:list");
+        Role roleAdmin = restricted(31L, "角色管理员", "article:list,role:updatePermission");
+        when(userService.select(1L)).thenReturn(user(1L, "alice", TECH, (short) 4));
+        when(userService.select(2L)).thenReturn(user(2L, "bob", TECH, (short) 4, roleAdmin));
+
+        RolesPlan plan = planRoles(List.of(1L, 2L), List.of(roleAdmin), false);
+
+        assertEquals(List.of("user.batchRoles.roleBeyondOperator"), plan.issues().stream().map(UserIssue::reason).toList());
+        assertEquals(1, plan.unchanged());
+        assertTrue(plan.changes().isEmpty());
+        // 权限在可授范围之内的角色照常分配
+        assertEquals(List.of(), planRoles(List.of(1L), List.of(reader), false).issues());
+    }
+
+    @Test
+    void aRoleCarryingAllGrantPermissionNeedsAnOperatorWhoHasIt() {
+        restrictOperator();
+        Role byDefault = role(32L, "按默认值新建的角色", (short) 5);
+        when(userService.select(1L)).thenReturn(user(1L, "alice", TECH, (short) 4));
+
+        RolesPlan plan = planRoles(List.of(1L), List.of(byDefault), false);
+
+        assertEquals(List.of("user.batchRoles.roleBeyondOperator"), plan.issues().stream().map(UserIssue::reason).toList());
+    }
+
+    @Test
+    void newUsersCannotBeGivenARoleBeyondWhatTheOperatorMayGrant() {
+        restrictOperator();
+        when(roleService.select(31L)).thenReturn(restricted(31L, "角色管理员", "role:updatePermission"));
+
+        Plan plan = plan(List.of(rowWithRoles(1, "alice", List.of(31L))), defaults("Abc12345", false));
+
+        assertEquals(List.of("user.batch.row.roleBeyondOperator"), plan.issues().stream().map(Issue::reason).toList());
+        assertTrue(plan.prepared().isEmpty());
     }
 
     @Test

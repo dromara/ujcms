@@ -26,9 +26,9 @@
       <ul class="divide-y divide-slate-200">
         [#list formTypeList as bean]
           <li class="py-3 flex items-center justify-between gap-3">
-            [#-- viewable=false 的表单进不了 form-list（控制器返回 400），
+            [#-- viewable=false 的表单进不了 form-list（控制器返回 400），没有列表模板的返回 404，
                此时主链接直接指向 form-create。 --]
-            [#if bean.viewable!false]
+            [#if (bean.viewable!false) && (bean.listTemplate)?has_content]
               <a href="${dy}/form-list/${bean.id?c}" class="cm-link font-medium">${bean.name}</a>
               <a href="${dy}/form-create/${bean.id?c}" class="px-3 py-1 rounded bg-primary text-primary-foreground text-xs hover:opacity-90">提交</a>
             [#else]

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { sm2Encrypt } from '@/utils/sm';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
 import { queryClientPublicKey } from '@/api/login';
-import { updateUserPassword } from '@/api/user';
+import { resetUserTotp, updateUserPassword } from '@/api/user';
 
 defineOptions({
   name: 'UserPasswordForm',
@@ -20,6 +20,7 @@ const focus = ref<any>();
 const loading = ref<boolean>(false);
 const buttonLoading = ref<boolean>(false);
 const publicKey = ref<string>('');
+const totpLoading = ref<boolean>(false);
 
 onMounted(async () => {
   loading.value = true;
@@ -44,6 +45,27 @@ const handleSubmit = () => {
       buttonLoading.value = false;
     }
   });
+};
+
+// 重置动态口令：用户换了手机、卸载了验证器 App 时由管理员重置，用户下次登录控制台重新登记。
+// 只在双因子验证的方式是动态口令时显示；与重置密码是同一个权限
+const handleResetTotp = async () => {
+  try {
+    await ElMessageBox.confirm(t('user.totp.resetConfirm', { username: username.value }), t('user.totp.reset'), { type: 'warning' });
+  } catch {
+    return;
+  }
+  totpLoading.value = true;
+  try {
+    const { result } = await resetUserTotp(beanId.value);
+    if (result) {
+      ElMessage.success(t('user.totp.resetDone'));
+    } else {
+      ElMessage.info(t('user.totp.resetNone'));
+    }
+  } finally {
+    totpLoading.value = false;
+  }
 };
 </script>
 
@@ -96,8 +118,11 @@ const handleSubmit = () => {
       >
         <el-input v-model="values.passwordAgain" maxlength="50" show-password></el-input>
       </el-form-item>
-      <div>
+      <div class="flex items-center justify-between">
         <el-button :loading="buttonLoading" type="primary" native-type="submit" @click.prevent="handleSubmit">{{ $t('submit') }}</el-button>
+        <el-button v-if="sysConfig.security.twoFactor && sysConfig.security.twoFactorMethod === 'totp'" :loading="totpLoading" type="primary" link @click="handleResetTotp">
+          {{ $t('user.totp.reset') }}
+        </el-button>
       </div>
     </el-form>
   </el-dialog>

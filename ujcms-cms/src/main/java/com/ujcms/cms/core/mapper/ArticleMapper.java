@@ -96,7 +96,9 @@ public interface ArticleMapper extends OrderEntityMapper {
      * 根据查询条件获取列表
      *
      * @param queryInfo          查询条件
-     * @param channelAncestorIds 栏目ID列表
+     * @param channelAncestorIds 栏目ID列表：这些栏目及其下级栏目里的文章（经栏目树子查询）。空集合不返回任何数据
+     * @param channelIds         栏目ID列表：正是这些栏目里的文章（{@code channel_id_ in (…)}）。空集合不返回任何数据
+     * @param candidateIds       文章ID列表：只在这些文章里查。不可为空集合
      * @param orgIds             组织ID列表
      * @param articleRoleIds     文章权限角色ID列表
      * @param articleOrgIds      文章权限组织ID列表
@@ -106,6 +108,8 @@ public interface ArticleMapper extends OrderEntityMapper {
      */
     List<Article> selectAll(@Nullable @Param("queryInfo") QueryInfo queryInfo,
                             @Nullable @Param("channelAncestorIds") Collection<Long> channelAncestorIds,
+                            @Nullable @Param("channelIds") Collection<Long> channelIds,
+                            @Nullable @Param("candidateIds") Collection<Long> candidateIds,
                             @Nullable @Param("orgIds") Collection<Long> orgIds,
                             @Nullable @Param("articleRoleIds") Collection<Long> articleRoleIds,
                             @Nullable @Param("articleOrgIds") Collection<Long> articleOrgIds,
@@ -129,6 +133,15 @@ public interface ArticleMapper extends OrderEntityMapper {
      * @return 文章列表（含 channel.alias、ext.alias、ext.linkUrl、created、modified）
      */
     List<Article> listBySiteIdForSitemap(@Param("siteId") Long siteId, @Param("status") Collection<Short> status);
+
+    /**
+     * 文章在库中的修改时间
+     *
+     * @param id 文章ID
+     * @return 修改时间。文章不存在时返回 {@code null}
+     */
+    @Nullable
+    OffsetDateTime selectModified(Long id);
 
     /**
      * 站点全部可收录文章的修改时间，按 id_ 升序。sitemap 索引文件据此计算页数与每页 lastmod。
@@ -176,12 +189,14 @@ public interface ArticleMapper extends OrderEntityMapper {
      * 根据专题ID查询专题下的文章列表（按 ujcms_article_topic.order_ 升序）。
      * 仅返回指定状态（通常为已发布或已归档）的文章。
      *
-     * @param topicId 专题ID
-     * @param status  允许的状态集合
+     * @param topicId       专题ID
+     * @param status        允许的状态集合
+     * @param browseGroupId 只取该用户组可以浏览的栏目里的文章；{@code null} 不限
      * @return 文章列表
      */
     List<Article> listByTopicId(@Param("topicId") Long topicId,
-                                @Param("status") Collection<Short> status);
+                                @Param("status") Collection<Short> status,
+                                @Nullable @Param("browseGroupId") Long browseGroupId);
 
     /**
      * 查询下一条文章
@@ -230,6 +245,14 @@ public interface ArticleMapper extends OrderEntityMapper {
      * @return 文章是否存在。0代表不存在，1代表存在
      */
     int existsByUserId(Long userId);
+
+    /**
+     * 是否有文章（含回收站里的）归属该组织
+     *
+     * @param orgId 组织ID
+     * @return 数据是否存在。0: 不存在, 1: 存在。
+     */
+    int existsByOrgId(Long orgId);
 
     /**
      * 根据 标题 和 站点ID 查询文章是否存在
@@ -328,6 +351,8 @@ public interface ArticleMapper extends OrderEntityMapper {
      */
     List<Long> selectIds(@Nullable @Param("queryInfo") QueryInfo queryInfo,
                          @Nullable @Param("channelAncestorIds") Collection<Long> channelAncestorIds,
+                         @Nullable @Param("channelIds") Collection<Long> channelIds,
+                         @Nullable @Param("candidateIds") Collection<Long> candidateIds,
                          @Nullable @Param("orgIds") Collection<Long> orgIds,
                          @Nullable @Param("articleRoleIds") Collection<Long> articleRoleIds,
                          @Nullable @Param("articleOrgIds") Collection<Long> articleOrgIds,
@@ -362,6 +387,8 @@ public interface ArticleMapper extends OrderEntityMapper {
      */
     List<ArticleStatusCount> countByStatus(@Nullable @Param("queryInfo") QueryInfo queryInfo,
                                            @Nullable @Param("channelAncestorIds") Collection<Long> channelAncestorIds,
+                                           @Nullable @Param("channelIds") Collection<Long> channelIds,
+                                           @Nullable @Param("candidateIds") Collection<Long> candidateIds,
                                            @Nullable @Param("orgIds") Collection<Long> orgIds,
                                            @Nullable @Param("articleRoleIds") Collection<Long> articleRoleIds,
                                            @Nullable @Param("articleOrgIds") Collection<Long> articleOrgIds,
@@ -493,6 +520,17 @@ public interface ArticleMapper extends OrderEntityMapper {
      * @return 占用返回 1，否则 0
      */
     int existsBySlug(@Param("slug") String slug, @Param("siteId") Long siteId, @Param("excludeId") @Nullable Long excludeId);
+
+    /**
+     * 站点内是否有另一组文章（不是同一篇文章、也不是它的扩展栏目）使用这个独立静态路径，已删除的文章不算
+     *
+     * @param siteId   站点ID
+     * @param path     独立静态路径
+     * @param familyId 不计入的文章家族：源文章ID（新增时为空）
+     * @return 有为 1，没有为 0
+     */
+    int existsByStaticPath(@Param("siteId") Long siteId, @Param("path") String path,
+                           @Param("familyId") @Nullable Long familyId);
 
     /**
      * 占用该别名的站内文章ID，锁定读（{@code select … for update}）：读到的是最新提交的行，不是本事务的快照。

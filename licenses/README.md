@@ -7,18 +7,18 @@ agreement for a commercial edition.
 
 | File | Licence | Applies to |
 |---|---|---|
-| Apache-2.0.txt | Apache License 2.0 | MyBatis Generator, Spring Security, Nimbus JOSE + JWT, MyBatis-Plus, Lucene, FreeMarker, Thymeleaf, Tomcat, Spring Framework, Liquibase, Quartz, Material Symbols, PDF.js, Maven Wrapper, tinymce-vue; most Java libraries in the binary distributions |
+| Apache-2.0.txt | Apache License 2.0 | Spring Security, Nimbus JOSE + JWT, MyBatis-Plus, Lucene, FreeMarker, Thymeleaf, Tomcat, Spring Framework, Liquibase, Quartz, Material Symbols, PDF.js, Maven Wrapper, tinymce-vue; most Java libraries in the binary distributions |
 | MIT.txt | MIT License (copyright lines are in NOTICE) | Alpine.js, PhotoSwipe, Tailwind CSS, vue-element-admin, bpmn-js-i18n, bpmn-js-examples, bpmn-js-properties-panel, Ant Design Icons, Feather, TinyMCE 6 and its zh-Hans language pack (console build and the copy served at `/static/tinymce/` for the default theme's submission editor), wps2md; most npm packages in the console build |
 | OFL-1.1.txt | SIL Open Font License 1.1 | KaTeX fonts in the console build |
 | bpmn-io.txt | bpmn.io license | bpmn-js (including its bpmn-font) |
-| BSD-2-Clause.txt, BSD-3-Clause.txt | BSD licences (template texts; copyright lines are in the generated inventories) | PostgreSQL and HighGo JDBC drivers, commonmark, XStream, dom4j, curvesapi, libwebp, highlight.js, zrender and others in the binary distributions |
+| BSD-2-Clause.txt, BSD-3-Clause.txt | BSD licences (template texts; copyright lines are in the generated inventories) | PostgreSQL and HighGo JDBC drivers and commonmark (commercial binaries), XStream, dom4j, curvesapi, libwebp, highlight.js, zrender and others in the binary distributions |
 | EPL-2.0.txt | Eclipse Public License 2.0 | Logback, jakarta.annotation, jakarta.json, Parsson (binary distributions; the EPL option of their dual licence) |
 | EDL-1.0.txt | Eclipse Distribution License 1.0 (BSD-3-Clause) | jakarta.mail, Angus Mail, jakarta.activation (binary distributions) |
 | MPL-2.0.txt | Mozilla Public License 2.0 | LibreOffice UNO jars (commercial binaries); lightningcss at build time only |
 | LGPL-2.1.txt | GNU LGPL 2.1 | MariaDB Connector/J (binary distributions; an unmodified, separately replaceable jar) |
 | CC0-1.0.txt | CC0 1.0 | HdrHistogram, LatencyUtils (binary distributions, via micrometer) |
 | BouncyCastle.txt | Bouncy Castle licence (MIT-style) | Bouncy Castle (binary distributions) |
-| Dameng-JDBC.txt | Dameng JDBC Using License | Dameng JDBC driver (binary distributions; reproduced as the licence requires) |
+| Dameng-JDBC.txt | Dameng JDBC Using License | Dameng JDBC driver (commercial binaries; reproduced as the licence requires) |
 | IU-Extreme-Lab-1.2.txt | Indiana University Extreme! Lab Software License 1.2 | mxparser (commercial T3 binaries, via weixin-java) |
 | jsbn.txt | jsbn licence (MIT plus notice retention) | jsbn inside sm-crypto (console build and default theme vendor build) |
 | none (https://creativecommons.org/licenses/by-sa/2.5/) | Creative Commons Attribution-ShareAlike 2.5 | Sitemaps.org protocol schemas (test data only) |
@@ -30,7 +30,6 @@ One row per file. Paths use the prefixes of `NOTICE`:
 | Prefix | Directory |
 |---|---|
 | `common/` | `ujcms-common/src/main/java/com/ujcms/common/` |
-| `generator/` | `ujcms-code-generator/src/main/java/com/ujcms/generator/mybatis/` |
 | `cms/` | `ujcms-cms/src/main/` |
 | `console/` | `ujcms-ui-console/` |
 | `theme/` | `ujcms-starter/src/main/webapp/themes/1/default/` |
@@ -42,32 +41,15 @@ changes are in the VCS log.
 ### Modified copies with the upstream header and a change note
 
 These files are in substance the upstream file. Each starts with the upstream notice, followed by a note that names
-the upstream file. MyBatis Generator classes are given relative to `org.mybatis.generator`.
+the upstream file.
 
 | File | Upstream | Licence | Changes |
 |---|---|---|---|
-| `generator/MyBatisGenerator.java` | MyBatis Generator 1.4.2, `api.MyBatisGenerator` | Apache-2.0 | |
-| `generator/XmlFileMergerJaxp.java` | MyBatis Generator 1.4.2, `internal.XmlFileMergerJaxp` | Apache-2.0 | |
-| `generator/JavaMapperGenerator.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.SimpleJavaClientGenerator` | Apache-2.0 | |
-| `generator/XmlMapperGenerator.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.SimpleXMLMapperGenerator` | Apache-2.0 | |
-| `generator/mapper/MapperDeleteMethod.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.elements.DeleteByPrimaryKeyMethodGenerator` | Apache-2.0 | |
-| `generator/mapper/MapperInsertMethod.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.elements.InsertMethodGenerator` | Apache-2.0 | |
-| `generator/mapper/MapperSelectAllMethod.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.elements.SelectAllMethodGenerator` | Apache-2.0 | |
-| `generator/mapper/MapperSelectMethod.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.elements.SelectByPrimaryKeyMethodGenerator` | Apache-2.0 | |
-| `generator/mapper/MapperUpdateMethod.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.elements.UpdateByPrimaryKeyWithoutBLOBsMethodGenerator` | Apache-2.0 | |
-| `generator/mapper/MapperUpdateBaseMethod.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.javamapper.elements.UpdateByPrimaryKeyWithoutBLOBsMethodGenerator` | Apache-2.0 | |
-| `generator/xml/XmlBaseResultMapElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.ResultMapWithoutBLOBsElementGenerator` | Apache-2.0 | |
-| `generator/xml/XmlResultMapElement.java` | MyBatis Generator 1.4.2, package `codegen.mybatis3.xmlmapper.elements` (the exact class is not confirmed, so the file names the package) | Apache-2.0 | |
-| `generator/xml/XmlBlobResultMapElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.ResultMapWithBLOBsElementGenerator` | Apache-2.0 | |
-| `generator/xml/XmlColumnListElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.BaseColumnListElementGenerator` | Apache-2.0 | |
-| `generator/xml/XmlInsertElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.InsertElementGenerator` | Apache-2.0 | |
-| `generator/xml/XmlSelectAllElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.SimpleSelectAllElementGenerator` | Apache-2.0 | |
-| `generator/xml/XmlSelectElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.SimpleSelectByPrimaryKeyElementGenerator` | Apache-2.0 | |
-| `generator/xml/XmlUpdateElement.java` | MyBatis Generator 1.4.2, `codegen.mybatis3.xmlmapper.elements.UpdateByPrimaryKeyWithoutBLOBsElementGenerator` | Apache-2.0 | |
 | `common/security/Pbkdf2WithHmacSm3PasswordEncoder.java` | Spring Security 5.7.11, `org.springframework.security.crypto.password.Pbkdf2PasswordEncoder` | Apache-2.0 | HMAC-SM3 as the pseudo-random function; the hash is Base64-encoded by default |
 | `common/security/AbstractLoginConfigurer.java` | Spring Security, `org.springframework.security.config.annotation.web.configurers.AbstractAuthenticationFilterConfigurer` | Apache-2.0 | |
 | `common/security/jwt/HmacSm3JwsSigner.java` | Nimbus JOSE + JWT, `com.nimbusds.jose.crypto.MACSigner` and `com.nimbusds.jose.crypto.impl.MACProvider` | Apache-2.0 | signs with HMAC-SM3 |
 | `common/security/jwt/HmacSm3JwsVerifier.java` | Nimbus JOSE + JWT, `com.nimbusds.jose.crypto.MACVerifier` and `com.nimbusds.jose.crypto.impl.MACProvider` | Apache-2.0 | verifies HMAC-SM3 signatures |
+| `common/db/CachingJavassistProxyFactory.java` | MyBatis 3.5.19, `org.apache.ibatis.executor.loader.javassist.JavassistProxyFactory` | Apache-2.0 | the lazy-loading proxy class is created once per entity type and cached; deserialization proxies are delegated to MyBatis |
 | `common/lucene/StringNormsField.java` | Apache Lucene 8.11.4, `org.apache.lucene.document.StringField` | Apache-2.0 | norms are kept |
 | `common/freemarker/SimpleTemplateExceptionHandler.java` | Apache FreeMarker 2.3.34, `freemarker.template.TemplateExceptionHandler` (`HTML_DEBUG_HANDLER`) | Apache-2.0 | prints the escaped message without the stack trace |
 | `cms/resources/db/changelog/liquibase.quartz.init.xml` | Quartz Scheduler, `quartz/src/main/resources/org/quartz/impl/jdbcjobstore/liquibase.quartz.init.xml` | Apache-2.0 | the postgresql entry of the `blob_type` property also lists kingbase8, kingbase, opengauss and highgo |
@@ -86,10 +68,6 @@ concerned.
 
 | File | Upstream | Licence | Portion |
 |---|---|---|---|
-| `generator/IntrospectedTableSimpleImpl.java` | MyBatis Generator 1.4.2, `IntrospectedTableMyBatis3SimpleImpl` and `IntrospectedTableMyBatis3Impl` | Apache-2.0 | portions of the class, modified |
-| `generator/Java8TypeResolver.java` | MyBatis Generator 1.4.2, `JavaTypeResolverDefaultImpl` | Apache-2.0 | portions of the class, modified |
-| `generator/model/SuperBaseModel.java` | MyBatis Generator 1.4.2, `SimpleModelGenerator` | Apache-2.0 | portions of the class, modified |
-| `generator/plugin/JavaAnnotationPlugin.java` | MyBatis Generator 1.4.2, `org.mybatis.generator.plugins.MapperAnnotationPlugin` | Apache-2.0 | method `clientGenerated`, modified |
 | `common/db/identifier/SnowflakeSequence.java` | MyBatis-Plus, `Sequence.java` | Apache-2.0 | some names, argument checks and bit arithmetic; the class was rewritten on that basis |
 | `common/freemarker/FormatMethod.java` | Thymeleaf (thymeleaf-extras-java8time), `TemporalObjects#zonedTime` | Apache-2.0 | method `zonedTime`; `OffsetDateTime` is converted with `atZoneSameInstant` |
 | `common/web/DirectoryRedirectInterceptor.java` | Apache Tomcat, `DefaultServlet#doDirectoryRedirect` | Apache-2.0 | the directory redirect, adapted |

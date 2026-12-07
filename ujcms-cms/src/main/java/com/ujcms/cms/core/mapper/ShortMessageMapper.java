@@ -80,6 +80,16 @@ public interface ShortMessageMapper {
     int updateStatusIfUnused(@Param("id") Long id, @Param("status") short status);
 
     /**
+     * 把接收号码或邮箱等于 {@code receiver} 的发送记录改为脱敏后的值。会员注销账号时用：保留发送时间、IP 和用途供审计，
+     * 记录不再指向原号码或邮箱
+     *
+     * @param receiver 原接收号码或邮箱
+     * @param masked   脱敏后的值
+     * @return 更新条数
+     */
+    int maskReceiver(@Param("receiver") String receiver, @Param("masked") String masked);
+
+    /**
      * 尝试次数达到上限时作废验证码。尝试次数以数据库当前值为准。
      *
      * @param id          主键ID

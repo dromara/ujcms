@@ -1,5 +1,6 @@
 package com.ujcms.cms.ext.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.ujcms.cms.ext.domain.generated.GeneratedSurvey;
 import com.ujcms.common.db.order.OrderEntity;
@@ -14,10 +15,11 @@ import java.util.List;
  *
  * @author PONY
  */
+@JsonIgnoreProperties("handler")
 public class Survey extends GeneratedSurvey implements OrderEntity {
 
     /**
-     * 状态
+     * 状态(0:正常,1:未启用,2:未开始,3:已结束)。按是否启用和开始、结束日期实时计算
      */
     public short getStatus() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -32,6 +34,9 @@ public class Survey extends GeneratedSurvey implements OrderEntity {
         }
     }
 
+    /**
+     * 问卷条目（题目）列表，按排列顺序，每项带自己的选项 `options`。只在问卷详情中返回，问卷列表、分页中没有此字段
+     */
     @JsonView(Views.Whole.class)
     private List<SurveyItem> items = new ArrayList<>();
 

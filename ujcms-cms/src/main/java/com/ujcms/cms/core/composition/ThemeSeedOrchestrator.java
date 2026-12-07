@@ -66,6 +66,16 @@ public class ThemeSeedOrchestrator {
     }
 
     /**
+     * 全部种子文件（内容 + 区域）的 Schema 校验，不读写数据库。安装、更新在提交之前调用（激活、换包之前），
+     * 不合规即回滚——否则种子导入中途抛错，主题已经装好、激活或换了包。返回逐文件错误；全部合规返回空表。
+     */
+    public List<String> validateSeeds(File themeDir) {
+        List<String> errors = new ArrayList<>(contentSeedImporter.validateFiles(themeDir));
+        errors.addAll(seedImporter.validateFiles(themeDir));
+        return errors;
+    }
+
+    /**
      * 种子导入干跑计划（只读，§6.2 {@code seed/preview}）：内容 + 构成的逐类别对比 +
      * 内容资源总字节数 + 别名冲突明细。
      */

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toFrontUrl } from '@/composables/usePreviewBridge';
 import { computed, h, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { Plus, Delete, Refresh, Upload, Picture, View, ArrowDown, Box } from '@element-plus/icons-vue';
@@ -45,7 +46,18 @@ import {
   type SeedPlan,
   type SeedRemoveResult,
 } from '@/api/theme';
-import { defaultActivateTarget, localized, notifySeedFailures, openThemePreviewAt, resolveThemePagePath, seedPlanSummary, seedDiffTotal, themePreviewUrl } from './themeUi';
+import {
+  defaultActivateTarget,
+  formatThemeWarnings,
+  localized,
+  notifySeedFailures,
+  openThemePreviewAt,
+  reportThemeInstall,
+  resolveThemePagePath,
+  seedPlanSummary,
+  seedDiffTotal,
+  themePreviewUrl,
+} from './themeUi';
 
 defineOptions({
   name: 'ThemeGallery',
@@ -62,7 +74,7 @@ const sites = ref<any[]>([]);
 // 都会重建，不记住就会悄悄回到当前站点，运营者可能把主题激活到错误的站点上
 const { siteId: selectedSiteId, tab: activeTab } = useRouteState({
   siteId: stringParam(() => currentSiteStore.currentSiteId ?? sites.value[0]?.id),
-  tab: enumParam('installed', isShowPerm('theme:package') ? ['installed', 'package', 'market'] : ['installed', 'market']),
+  tab: enumParam('installed', isShowPerm('theme:package') && !perm('theme:package') ? ['installed', 'package', 'market'] : ['installed', 'market']),
 });
 const themes = ref<ThemeInfo[]>([]);
 const limits = ref<ThemeLimits>({ maxSizeMb: 50 });
@@ -154,7 +166,7 @@ const openThemePreview = async (theme: ThemeInfo, page?: ThemePageInfo) => {
   }
   try {
     // site.dy = 部署路径 + 子目录（不含域名）：生产期同源拼装，开发期前置后端源（newTabPreviewBase）
-    await openThemePreviewAt(theme.themeName, path ?? (site.dy || '/'));
+    await openThemePreviewAt(theme.themeName, path ?? (site.dy || '/'), site.dynamicFullUrl);
   } catch {
     ElMessage.error(t('theme.preview.tokenError'));
   }
@@ -213,7 +225,8 @@ const handleInstallSelect = (uploadFile: any): void => {
   }
   installFile.value = file;
   if (!installForm.value.themeName) {
-    installForm.value.themeName = file.name.replace(/\.zip$/i, '');
+    // 控制台导出的文件名是“主题名-版本号.zip”：去掉版本号后缀，免得装成 acme-1.0.0 这样带版本的主题名
+    installForm.value.themeName = file.name.replace(/\.zip$/i, '').replace(/-v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/, '');
   }
 };
 
@@ -224,11 +237,17 @@ const postMultipart = async (url: string, formData: FormData): Promise<any | und
     body: formData,
   });
   if (!response.ok) {
+    // 413 多半来自网站前面的代理（Nginx 默认 client_max_body_size 1 MB），请求没到程序，返回的是 HTML 错误页
+    if (response.status === 413) {
+      ElMessage.error(t('theme.error.proxyTooLarge'));
+      return undefined;
+    }
     const body = await response.text();
     try {
       handleError(JSON.parse(body));
     } catch {
-      ElMessage.error(body || `${response.status} ${response.statusText}`);
+      // 不是 JSON 的错误体（代理的 HTML 错误页等）不原样显示
+      ElMessage.error(`${response.status} ${response.statusText}`);
     }
     return undefined;
   }
@@ -258,16 +277,8 @@ const handleInstallConfirm = async () => {
     formData.append('seedScope', installForm.value.seedScope);
     const report = (await postMultipart(themeInstallUrl, formData)) as ThemeInstallReport | undefined;
     if (report === undefined) return;
-    if (report.warnings?.length) {
-      ElMessage.warning(report.warnings.join('; '));
-    }
-    // 包 SHA-256（design-review P3-1 / H3）：供与发布方公示值带外比对，无签名机制；手动关闭以便抄录
-    if (report.sha256) {
-      ElNotification({ title: t('theme.install.sha256'), message: report.sha256, type: 'info', duration: 0 });
-    }
-    // 种子导入失败明细（§8.1/D22）：常驻警示，含可操作补救指引（如专题模型缺失 → 建模后重导）。
-    // EP 同刻多条通知按进入动画期的 offsetHeight 计算堆叠位（近 0）会互相遮挡——延后一拍弹出
-    setTimeout(() => notifySeedFailures(report.seed, t), 400);
+    // 校验警告、包 SHA-256（design-review P3-1 / H3）、种子导入失败明细（§8.1/D22）
+    reportThemeInstall(report, t);
     ElMessage.success(t('success'));
     await fetchThemes();
     installVisible.value = false;
@@ -341,7 +352,7 @@ const handleRegister = async (theme: ThemeInfo) => {
   try {
     const report = await registerThemeDir(selectedSiteId.value, theme.themeName);
     if (report.warnings?.length) {
-      ElMessage.warning(report.warnings.join('; '));
+      ElMessage.warning(formatThemeWarnings(report.warnings, t));
     }
     ElMessage.success(
       t(report.alreadyRegistered ? 'theme.register.already' : 'theme.register.done', {
@@ -488,7 +499,7 @@ const confirmUninstall = async () => {
 };
 
 // ----- 沙箱预览（sandbox-preview-site §7，T2 theme:sandbox）：为候选主题一键创建带完整演示
-// 数据的独立子站点，浏览评估后整体清理或采用。端点以 ujcms-site-id 头解析源站点——画廊选中
+// 数据的独立子站点，浏览评估后整体清理。端点以 ujcms-site-id 头解析源站点——画廊选中
 // 站点与当前站点一致时才展示沙箱面（与页面级预览/模板深链同口径）。社区版展示商业版标识，
 // 点击进功能介绍页；T1 商业版按惯例隐藏。 -----
 const sandboxLocked = computed<boolean>(() => isCommercialLocked('theme:sandbox'));
@@ -518,7 +529,7 @@ const sandboxAge = (created: string): string =>
 const sandboxCreatedText = (created: string): string => dayjs(created).format('YYYY-MM-DD HH:mm');
 
 const openSandboxUrl = (url?: string | null) => {
-  if (url) window.open(url, '_blank');
+  if (url) window.open(toFrontUrl(url), '_blank');
 };
 
 const sandboxCreateVisible = ref<boolean>(false);
@@ -554,7 +565,8 @@ const openSandboxCreate = async (theme: ThemeInfo) => {
   sandboxTarget.value = theme;
   sandboxImpact.value = undefined;
   sandboxCreateVisible.value = true;
-  if (selectedSiteId.value == null || !theme.seedAvailable) return;
+  // 干跑要 theme:activate 权限；没有时不请求（否则弹出 403 对话框），对话框里省略计数
+  if (selectedSiteId.value == null || !theme.seedAvailable || perm('theme:activate')) return;
   sandboxImpactLoading.value = true;
   try {
     // 激活对话框同款干跑：declaredContent 声明计数（无 theme:activate 权限时静默省略计数）
@@ -575,7 +587,7 @@ const runSandboxCreate = async (theme: ThemeInfo) => {
   try {
     const result = await createThemeSandbox(theme.themeName);
     if (result.warnings?.length) {
-      ElMessage.warning(result.warnings.join('; '));
+      ElMessage.warning(formatThemeWarnings(result.warnings, t));
     }
     ElNotification({
       title: t('theme.sandbox.create.success'),
@@ -816,7 +828,7 @@ const promptSandboxCleanup = async (theme: ThemeInfo) => {
 
       <!-- 主题包库（install-flow §6 P3 / D26）：全局包面并入主题页作页签（本站已装 → 服务器包库 → 远程市场），
            theme:package 控页签可见性；装包成功后刷新已装列表 -->
-      <el-tab-pane v-if="isShowPerm('theme:package')" :label="$t('theme.tab.package')" name="package" lazy>
+      <el-tab-pane v-if="isShowPerm('theme:package') && !perm('theme:package')" :label="$t('theme.tab.package')" name="package" lazy>
         <theme-package-list :site-id="selectedSiteId" @installed="fetchThemes" />
       </el-tab-pane>
 

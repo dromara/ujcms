@@ -37,6 +37,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.MessageSource;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -44,6 +46,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.util.Locale;
 
 /**
  * 系统核心引导（install-flow §4 P2 / D8）：空库首次启动时，经 Mapper 以固定 ID 写入
@@ -54,7 +57,7 @@ import javax.sql.DataSource;
  * 站点 1 骨架与树、系统模型（1 全局 / 2 用户 / 13 站点）、系统字典类型与系统字典、
  * 留言/绩效类型。演示口味的行（内容模型、演示字典、表单类型、全局焦点区块）已迁入
  * 默认主题种子，由种子导入以来源三元组创建（C1/C2/D14）；{@code ujcms_seq} 化石行
- * 不再写入——{@code SeqService} 按需自建，且现存消费方（访问日志）并无固定 ID 行可撞。
+ * 不再写入——{@code SeqService} 按需自建，而且现在没有表用它生成主键（访问统计各表也用雪花 ID）。
  *
  * <p>引导结束于 SQL 阶段原本结束之处（P1 接缝不变）：{@code coreReady} 状态 + 安装令牌。
  * 演示种子的导入属安装引擎的主题步骤（{@link InstallService#installTheme}），由控制台
@@ -102,6 +105,8 @@ public class SystemCoreBootstrap implements InitializingBean {
     private final LuceneGenerator luceneGenerator;
     private final InstallService installService;
     private final ThemePackageService themePackageService;
+    private final MessageSource messageSource;
+    private final PasswordEncoder passwordEncoder;
     private final Props props;
 
     public SystemCoreBootstrap(DataSource dataSource, PlatformTransactionManager transactionManager,
@@ -111,7 +116,8 @@ public class SystemCoreBootstrap implements InitializingBean {
                                SiteMapper siteMapper, SiteTreeMapper siteTreeMapper, DictTypeMapper dictTypeMapper,
                                DictMapper dictMapper, MessageBoardTypeMapper messageBoardTypeMapper,
                                PerformanceTypeMapper performanceTypeMapper, LuceneGenerator luceneGenerator,
-                               InstallService installService, ThemePackageService themePackageService, Props props) {
+                               InstallService installService, ThemePackageService themePackageService,
+                               MessageSource messageSource, PasswordEncoder passwordEncoder, Props props) {
         this.dataSource = dataSource;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.configMapper = configMapper;
@@ -132,6 +138,8 @@ public class SystemCoreBootstrap implements InitializingBean {
         this.luceneGenerator = luceneGenerator;
         this.installService = installService;
         this.themePackageService = themePackageService;
+        this.messageSource = messageSource;
+        this.passwordEncoder = passwordEncoder;
         this.props = props;
     }
 
@@ -265,7 +273,8 @@ public class SystemCoreBootstrap implements InitializingBean {
         admin.setGroupId(8L);
         admin.setOrgId(1L);
         admin.setUsername("admin");
-        admin.setPassword(ADMIN_PASSWORD_HASH);
+        // 按当前配置的口令胡椒值计算：部署前改过 ujcms.password-pepper 时，引导口令同样能登录
+        admin.setPassword(passwordEncoder.encode(BOOTSTRAP_ADMIN_PASSWORD));
         admin.setRank((short) 0);
         admin.setType(User.TYPE_NORMAL);
         admin.setStatus(User.STATUS_ENABLED);
@@ -298,7 +307,6 @@ public class SystemCoreBootstrap implements InitializingBean {
         site.setTheme("default");
         site.setMobileTheme("default");
         site.setPageSize((short) 10);
-        site.setStaticFile("/index.html");
         site.setEditorSettings(SITE_EDITOR_SETTINGS);
         site.setWatermarkSettings(SITE_WATERMARK_SETTINGS);
         site.setHtmlSettings(SITE_HTML_SETTINGS);
@@ -420,15 +428,15 @@ public class SystemCoreBootstrap implements InitializingBean {
     }
 
     private void initLucene() {
-        luceneGenerator.reindex(INIT_SITE_ID, INIT_USER_ID, "init database");
+        // 任务名与“生成管理”里手动生成全部索引的同名（中文为首选语言，与安装时的初始数据一致）
+        String name = messageSource.getMessage("task.fulltext.all", null, "生成全部索引", Locale.SIMPLIFIED_CHINESE);
+        luceneGenerator.reindex(INIT_SITE_ID, INIT_USER_ID, name);
     }
 
     /**
-     * 引导管理员口令（{@code password}）的 PBKDF2 摘要——与原引导脚本一致；
-     * {@code pwd_must_change_} 置位，安装步骤设置真实凭据时清除
+     * 引导管理员口令（众所周知的初始口令）。{@code pwd_must_change_} 置位，安装步骤设置真实凭据时清除
      */
-    private static final String ADMIN_PASSWORD_HASH =
-            "{pbkdf2}0Knzbc+J3Fkl5/mlJBrwLFOUwOvoBANcrfCgVvrjCSIBjnazXupYVw==";
+    private static final String BOOTSTRAP_ADMIN_PASSWORD = "password";
 
     // ----- 设置列 JSON 常量：与原引导脚本落库字节一致（实体以原始 JSON 字符串持有设置列）；docTypes 自 DOC 导入内置 WPS 文字起多了 wps -----
 

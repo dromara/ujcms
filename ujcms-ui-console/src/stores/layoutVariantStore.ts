@@ -21,7 +21,9 @@ interface VariantRow {
  * switcher and TemplateSelect's option annotation.
  *
  * The variant catalog is read-only, served straight from the composition
- * snapshot. It changes on theme switch; invalidate on explicit site switch.
+ * snapshot. It changes on a manifest rescan, a theme activation or an install, so TemplateSelect and the builder
+ * fetch it fresh on every mount; the store only shares the last result between components (optionsFor) and
+ * collapses concurrent requests.
  */
 export const useLayoutVariantStore = defineStore('ujcmsLayoutVariantStore', {
   state: () => ({
@@ -32,8 +34,10 @@ export const useLayoutVariantStore = defineStore('ujcmsLayoutVariantStore', {
     optionsFor(surface: Surface): VariantRow[] {
       return this.optionsByKey[surface] ?? [];
     },
-    async fetchBySurface(surface: Surface): Promise<VariantRow[]> {
-      if (this.optionsByKey[surface]) return this.optionsByKey[surface] as VariantRow[];
+    // fresh：不用已缓存的结果，重新请求（同一时刻的并发请求仍只发一次）。变体标签与模板绑定随主题清单重扫、
+    // 主题启用、安装而变，这些入口分散在多个界面；表单、构建器打开时各取一次最新的，不靠逐处失效缓存
+    async fetchBySurface(surface: Surface, fresh = false): Promise<VariantRow[]> {
+      if (!fresh && this.optionsByKey[surface]) return this.optionsByKey[surface] as VariantRow[];
       let pending = this.inflight[surface];
       if (!pending) {
         pending = (async () => {
@@ -47,13 +51,6 @@ export const useLayoutVariantStore = defineStore('ujcmsLayoutVariantStore', {
         return await pending;
       } finally {
         this.inflight[surface] = undefined;
-      }
-    },
-    invalidateSurface(surface?: Surface) {
-      if (surface) {
-        this.optionsByKey[surface] = undefined;
-      } else {
-        this.optionsByKey = {} as Record<string, VariantRow[] | undefined>;
       }
     },
   },

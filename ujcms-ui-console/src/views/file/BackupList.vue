@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { Plus, Delete, Collection, ScaleToOriginal } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
 import dayjs from 'dayjs';
-import { perm, currentUser } from '@/stores/useCurrentUser';
+import { perm } from '@/stores/useCurrentUser';
 import { enumParam, useRouteState } from '@/composables/useRouteState';
 import {
   queryBackupTemplatesList,
@@ -20,6 +20,7 @@ import {
   mergeIncrementalUploads,
   deleteIncrementalUploads,
   queryBackupDatabaseList,
+  queryBackupDatabaseSupported,
   backupBackupDatabase,
   restoreBackupDatabase,
   deleteBackupDatabase,
@@ -63,8 +64,9 @@ const tabs = (Object.keys(kinds) as Tab[]).filter((key) => !perm(`${kinds[key].c
 // 当前页签存于 query.tab（docs/spec/console-view-state）：刷新或页签往返时停留在原备份种类，也可深链
 const { tab } = useRouteState({ tab: enumParam(tabs[0] ?? 'templates', tabs) });
 const kind = computed<Kind>(() => kinds[tab.value]);
-// 数据库备份只支持部分数据库；其余种类不受影响
-const unsupported = computed<boolean>(() => tab.value === 'database' && currentUser.databaseType == null);
+// 数据库备份只支持部分数据库（由服务端判定）；其余种类不受影响。进入数据备份页签时问一次
+const databaseSupported = ref<boolean>(true);
+const unsupported = computed<boolean>(() => tab.value === 'database' && !databaseSupported.value);
 
 const data = ref<any[]>([]);
 const selection = ref<any[]>([]);
@@ -73,6 +75,9 @@ const fetchData = async () => {
   if (tabs.length <= 0) return;
   loading.value = true;
   try {
+    if (tab.value === 'database') {
+      databaseSupported.value = await queryBackupDatabaseSupported();
+    }
     data.value = await kind.value.query();
   } finally {
     loading.value = false;

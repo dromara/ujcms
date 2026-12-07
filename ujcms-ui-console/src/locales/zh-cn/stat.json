@@ -11,6 +11,7 @@
   "visit.pv": "浏览量(PV)",
   "visit.uv": "访客数(UV)",
   "visit.ip": "IP数",
+  "visit.noData": "暂无数据",
   "visit.bounceRate": "跳出率",
   "visit.averageDuration": "平均访问时长",
   "visit.averagePv": "平均访问页数",
@@ -21,6 +22,7 @@
   "visitVisitor.oldVisitor": "老访客",
   "visitVisitor.pv": "浏览量",
   "visitVisitor.uv": "访客数",
+  "visitVisitor.visits": "访问次数",
 
   "visitSource.name": "来源",
   "visitSource.type.DIRECT": "直接访问",
@@ -30,6 +32,8 @@
   "visitDevice.name": "设备",
   "visitOs.name": "操作系统",
   "visitBrowser.name": "浏览器",
+  "visitRegion.LAN": "内网",
+  "visitRegion.UNKNOWN": "未知",
 
   "articleStat.user": "用户",
   "articleStat.org": "组织",

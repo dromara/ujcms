@@ -63,6 +63,11 @@ public class CaptchaToken {
     /**
      * 该类型的浏览器载荷，序列化时平铺到顶层
      */
+    @Schema(description = "题目数据，按类型不同。响应中没有 `payload` 这一层，其中的字段直接平铺在顶层："
+            + "`char` 有 `image`（Base64 编码的 PNG 图片）；"
+            + "`slider` 有 `image`（背景图）、`piece`（拼图块，均为 Base64 编码的 PNG）、`width`、`height`、`pieceWidth`、"
+            + "`pieceHeight`（像素）和 `y`（拼图块的纵坐标）；"
+            + "`pow` 有 `salt`、`difficulty`；第三方厂商为其公开标识，如 `captchaId`、`appId`、`siteKey`")
     @JsonAnyGetter
     public Map<String, Object> getPayload() {
         return payload;

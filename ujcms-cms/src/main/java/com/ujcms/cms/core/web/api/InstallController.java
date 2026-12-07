@@ -1,10 +1,13 @@
 package com.ujcms.cms.core.web.api;
 
+import com.ujcms.cms.core.component.PasswordService;
 import com.ujcms.cms.core.composition.ThemeSeedOrchestrator.SeedRunResult;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.ThemePackage;
 import com.ujcms.cms.core.marketplace.MarketplaceClient;
+import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.InstallService;
+import com.ujcms.cms.core.service.InstallService.TemplateStorageMismatch;
 import com.ujcms.cms.core.service.InstallService.InstallState;
 import com.ujcms.cms.core.service.SiteService;
 import com.ujcms.cms.core.service.ThemeInstallService;
@@ -13,6 +16,7 @@ import com.ujcms.cms.core.support.Props;
 import com.ujcms.common.security.Secures;
 import com.ujcms.common.web.exception.Http401Exception;
 import com.ujcms.common.web.exception.Http404Exception;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -42,8 +46,11 @@ import static com.ujcms.cms.core.support.UrlConstants.API;
  * <p>响应一律为 {@code *Result} record（响应白名单约定）；密码经客户端 SM2 加密传输，
  * 与登录同路径（D2）。
  *
+ * <p>只供控制台安装向导使用，不进对外接口文档（{@code @Hidden}）。
+ *
  * @author PONY
  */
+@Hidden
 @Tag(name = "安装接口")
 @RestController
 @RequestMapping(API + "/install")
@@ -58,11 +65,13 @@ public class InstallController {
     private final ThemeInstallService themeInstallService;
     private final ThemePackageService themePackageService;
     private final MarketplaceClient marketplaceClient;
+    private final ConfigService configService;
     private final Props props;
 
     public InstallController(InstallService installService, SiteService siteService,
                              ThemeInstallService themeInstallService, ThemePackageService themePackageService,
-                             MarketplaceClient marketplaceClient, Props props) {
+                             MarketplaceClient marketplaceClient, ConfigService configService, Props props) {
+        this.configService = configService;
         this.installService = installService;
         this.siteService = siteService;
         this.themeInstallService = themeInstallService;
@@ -82,12 +91,13 @@ public class InstallController {
     public StateResult state(HttpServletRequest request) {
         InstallState state = installService.getState();
         if (state == InstallState.INSTALLED) {
-            return new StateResult(state.name(), true, null, null, null, null);
+            return new StateResult(state.name(), true, null, null, null, null, false);
         }
         Site site = siteService.select(InstallService.INIT_SITE_ID);
         String siteName = site != null ? site.getName() : null;
         return new StateResult(state.name(), false, siteName, prefill(request),
-                installService.checkTemplateStorage(), installService.getTokenFilePath());
+                installService.checkTemplateStorage(), installService.getTokenFilePath(),
+                StringUtils.isNotBlank(props.getInstall().getToken()));
     }
 
     /**
@@ -97,7 +107,7 @@ public class InstallController {
     public TokenResult verifyToken(@RequestHeader(value = TOKEN_HEADER, required = false) @Nullable String token) {
         guardState();
         guardToken(token);
-        return new TokenResult(true);
+        return new TokenResult(true, installService.getSaved());
     }
 
     /**
@@ -125,6 +135,9 @@ public class InstallController {
         String password = StringUtils.isNotBlank(params.password)
                 ? Secures.sm2Decrypt(params.password, props.getClientSm2PrivateKey())
                 : null;
+        if (password != null) {
+            PasswordService.validatePolicy(password, configService.getUnique().getSecurity());
+        }
         installService.configureAdmin(params.username, password, params.mustChangePassword);
         return new StepResult(true);
     }
@@ -242,6 +255,11 @@ public class InstallController {
                 host = forwardedHost;
             }
             port = portText != null ? parsePort(portText) : parsePort(request.getHeader("X-Forwarded-Port"));
+        } else if (StringUtils.isNotBlank(request.getHeader("X-Forwarded-Proto"))) {
+            // 代理只给了协议（如 AWS ALB 给 Proto、Port，不给 Host）：端口取 X-Forwarded-Port，没有就不填，
+            // 不用后端自己的端口——https 配上 80 存进去就成了 https://host:80/
+            host = request.getServerName();
+            port = parsePort(request.getHeader("X-Forwarded-Port"));
         } else {
             host = request.getServerName();
             port = request.getServerPort();
@@ -271,16 +289,22 @@ public class InstallController {
         @Nullable
         @Pattern(regexp = "https?")
         public String protocol;
+        /**
+         * 与站点的域名列同长（{@code Site.domain}）
+         */
         @Nullable
-        @Length(max = 100)
+        @Length(max = 50)
         public String domain;
         @Nullable
         public Integer port;
     }
 
     public static class AdminParams {
+        /**
+         * 与用户名的实体规则同长（{@code GeneratedUser.username}），也是登录页输入框的上限：再长就登录不了
+         */
         @Nullable
-        @Length(max = 50)
+        @Length(max = 30)
         public String username;
         /**
          * 客户端 SM2 加密密文
@@ -310,11 +334,13 @@ public class InstallController {
 
     /**
      * 安装状态。{@code installed=true} 后其余字段为 null（端点即将关闭，仅供控制台路由）。
-     * {@code tokenFile}：令牌文件绝对路径（D49），预设令牌或写入失败时为 null。
+     * {@code tokenFile}：令牌文件绝对路径（D49），预设令牌或写入失败时为 null；
+     * {@code tokenPreset}：令牌由部署时的 {@code ujcms.install.token} 预设（不打印、不写文件）。
      */
     public record StateResult(String state, boolean installed, @Nullable String siteName,
-                              @Nullable Prefill prefill, @Nullable String templateStorageWarning,
-                              @Nullable String tokenFile) {
+                              @Nullable Prefill prefill,
+                              @Nullable TemplateStorageMismatch templateStorageWarning,
+                              @Nullable String tokenFile, boolean tokenPreset) {
     }
 
     /**
@@ -323,7 +349,10 @@ public class InstallController {
     public record Prefill(String protocol, String domain, @Nullable Integer port) {
     }
 
-    public record TokenResult(boolean valid) {
+    /**
+     * @param saved 中断后续装时已保存的站点地址和管理员用户名，向导用它们预填，不按请求和初值覆盖
+     */
+    public record TokenResult(boolean valid, InstallService.Saved saved) {
     }
 
     public record StepResult(boolean ok) {
@@ -357,6 +386,6 @@ public class InstallController {
     }
 
     public record CompleteResult(boolean installed, boolean alreadyInstalled, List<String> seeders,
-                                 @Nullable String warning) {
+                                 @Nullable TemplateStorageMismatch warning) {
     }
 }

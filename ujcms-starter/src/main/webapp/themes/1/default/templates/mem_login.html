@@ -5,13 +5,20 @@
 <script src="${assets}/vendor/sm-crypto/dist/sm2.js?v=${v}" defer></script>
 <script src="${assets}/js/auth.js?v=${v}" defer></script>
 [/#assign]
-[@layout title='登录 - ' + site.title extraHead=extraHead]
+[@layout title='登录 - ' + site.title extraHead=extraHead noindex=true]
 [@authShell heading='欢迎回来' intro='登录后可以发表评论、收藏文章、关注作者，并接收站内通知。' tab='login']
 
-    [#if Params.error??]
+    [#-- loginMessage：登录没有完成的确切原因（账号没有登记手机号码或动态口令、验证超时），密码正确之后才会有；
+         密码不对只有地址上的 error 参数，不区分原因 --]
+    [#if loginMessage?? || Params.error??]
       <div role="alert" class="mb-4 px-4 py-3 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-sm flex items-start gap-2">
         <span class="size-4 inline-block mt-0.5 shrink-0">[@icon 'info-outline'/]</span>
-        <span>用户名或密码错误</span>
+        <span>${loginMessage!'用户名或密码错误'}</span>
+      </div>
+    [#elseif Params.changed??]
+      <div role="status" class="mb-4 px-4 py-3 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm flex items-start gap-2">
+        <span class="size-4 inline-block mt-0.5 shrink-0">[@icon 'check-circle-outline'/]</span>
+        <span>密码已修改，请用新密码登录</span>
       </div>
     [#elseif Params.logout??]
       <div role="status" class="mb-4 px-4 py-3 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm flex items-start gap-2">
@@ -43,6 +50,7 @@
             try {
               if (this.cap) await this.cap.answer();
               ev.target.querySelector('input[name=password]').value = await window.sm2Encrypt(this.password);
+              await window.refreshFormCsrf(ev.target);
               ev.target.submit();
             } catch (e) {
               window.displayAlert(e.message || '登录失败');
@@ -55,7 +63,7 @@
         class="space-y-4"
       >
         <div>
-          <label for="username" class="block text-sm font-medium text-slate-700 mb-1.5">用户名 / 邮箱 / 手机号</label>
+          <label for="username" class="block text-sm font-medium text-slate-700 mb-1.5">用户名</label>
           <input id="username" name="username" type="text" autocomplete="username" required autofocus
                  x-model="username"
                  class="block w-full rounded-md border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors">

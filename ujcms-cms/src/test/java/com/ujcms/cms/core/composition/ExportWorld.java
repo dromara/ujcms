@@ -317,6 +317,9 @@ final class ExportWorld {
         ChannelService channelService = mock(ChannelService.class);
         ChannelMapper channelMapper = mock(ChannelMapper.class);
         ChannelExtMapper channelExtMapper = mock(ChannelExtMapper.class);
+        // 新建栏目的默认授权（导入与控制台新建同样授权）
+        when(channelService.defaultGrants(any(), any())).thenReturn(
+                new ChannelService.Grants(List.of(), List.of(), List.of(), List.of()));
         doAnswer(inv -> {
             Channel bean = inv.getArgument(0);
             bean.setId(idSeq.incrementAndGet());
@@ -841,7 +844,7 @@ final class ExportWorld {
         regionImporter = new ThemeSeedImporter(placementMapper, pageRegionMapper, channelMapper,
                 articleMapper, blockMapper, voteMapper, placementService, mock(RegionService.class),
                 settingsService, manifestService, mock(SettingsResolver.class), schemas,
-                new SnowflakeSequence(0, 0), assetCopier);
+                new SnowflakeSequence(0, 0), assetCopier, fieldTypeRegistry());
         ThemeContentSeedExporter contentExporter = new ThemeContentSeedExporter(articleService,
                 topicService, modelService, blockService, articleMapper, topicMapper, articleTopicMapper,
                 blockMapper, blockItemMapper, voteMapper, surveyMapper, formTypeMapper,
@@ -960,7 +963,7 @@ final class ExportWorld {
                 .build();
     }
 
-    private static FieldTypeRegistry fieldTypeRegistry() {
+    static FieldTypeRegistry fieldTypeRegistry() {
         List<com.ujcms.cms.core.composition.fields.FieldType> types =
                 new ArrayList<>(List.copyOf(matrixTypes()));
         types.add(new BlockRefFieldType());

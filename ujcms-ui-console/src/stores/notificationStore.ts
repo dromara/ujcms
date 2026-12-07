@@ -1,3 +1,4 @@
+import { inBackground } from '@/utils/request';
 import { defineStore } from 'pinia';
 import { queryNotificationUnreadCount } from '@/api/interaction';
 
@@ -22,7 +23,7 @@ export const useNotificationStore = defineStore('ujcmsNotificationStore', {
         return;
       }
       this.fetchUnreadCount();
-      this.pollingTimer = setInterval(() => this.fetchUnreadCount(), 60000);
+      this.pollingTimer = setInterval(() => inBackground(() => this.fetchUnreadCount()), 60000);
     },
     stopPolling() {
       if (this.pollingTimer != null) {

@@ -25,7 +25,7 @@ public class ChannelBufferService {
     }
 
     @Nullable
-    public ChannelBuffer select(Integer id) {
+    public ChannelBuffer select(Long id) {
         return mapper.select(id);
     }
 }

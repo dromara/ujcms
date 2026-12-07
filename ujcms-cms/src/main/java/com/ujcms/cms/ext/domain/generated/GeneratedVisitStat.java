@@ -100,4 +100,11 @@ public class GeneratedVisitStat implements Serializable {
     @NotNull
     @Schema(description="统计类型(1:新老客户,2:来源,3:国家,4:省份,5:设备,6:操作系统,7:浏览器,8:来源类型)")
     private Short type = 1;
+
+    /**
+     * 访问次数
+     */
+    @NotNull
+    @Schema(description="访问次数")
+    private Long visitCount = 0L;
 }

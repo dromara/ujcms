@@ -36,21 +36,32 @@ const fetchGroup = async () => {
 const fetchChannelData = async () => {
   channelData.value = toTree(await queryChannelList());
 };
+// 已保存的勾选放进 values.accessPermissions：保存时没碰过栏目树（或树隐藏着）也按它提交，不会清空本站原有的浏览权限
+const applyAccessPermissions = () => {
+  const tree = accessPermissionTree.value;
+  if (tree == null) return;
+  tree.setCheckedKeys([]);
+  (values.value.accessPermissions ?? []).forEach((key: string) => {
+    tree.setChecked(key, true, false);
+  });
+};
 const fetchAccessPermissions = async () => {
   if (beanId?.value != null) {
-    const accessPermissions = await groupAccessPermissions(beanId.value);
-    accessPermissionTree.value?.setCheckedKeys([]);
-    accessPermissions.forEach((key: string) => {
-      accessPermissionTree.value?.setChecked(key, true, false);
-    });
+    values.value.accessPermissions = await groupAccessPermissions(beanId.value);
+    applyAccessPermissions();
   }
 };
 
-watch(visible, () => {
+watch(visible, async () => {
   if (visible.value) {
-    fetchGroup();
-    fetchAccessPermissions();
+    // 先取用户组再取勾选：用户组详情里的 accessPermissions 总是空的，后到会把取回的勾选覆盖掉
+    await fetchGroup();
+    await fetchAccessPermissions();
   }
+});
+// 关闭“全部浏览权限”后栏目树重新出现，按当前的勾选还原
+watch(accessPermissionTree, (tree) => {
+  if (tree != null) applyAccessPermissions();
 });
 onMounted(() => {
   fetchChannelData();
@@ -71,6 +82,8 @@ const checkTree = (checked: boolean, tree: any, data: any[], key?: string) => {
 const handleSubmit = () => {
   form.value.validate(async (valid: boolean) => {
     if (!valid) return;
+    // 栏目树显示着时以树上的勾选为准（还原勾选用的 setChecked 不触发 @check）；树隐藏时提交取回的勾选
+    handleAccessPermission();
     buttonLoading.value = true;
     try {
       await updateGroupPermission(values.value);

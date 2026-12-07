@@ -1,5 +1,24 @@
 # UJCMS 发版说明
 
+## ujcms-13.3.0
+
+* feat(security): 登录改为服务端会话，控制台使用 HttpOnly Cookie，应用登录使用可撤销令牌；可查看、结束在线登录，敏感操作须重新确认密码；`jwt.secret` 须不少于 32 位
+* feat(security): 新增动态口令（TOTP）两步登录（高级版）；控制台可部署在独立地址（`ujcms.security.console-origin`）
+* feat(auth): 新增控制台单点登录入口（`ujcms.external-login.*`）
+* feat(security): 数据加密密钥支持更换，并可用新密钥重新加密已有数据
+* feat(security): 主题源文件禁止直接访问，仅 `assets` 等公开目录可访问
+* fix(security)!: 移除 `ujcms.jsp-allowed`，`.jsp`、`.jspx` 地址一律返回 403
+* feat(api): 公共接口支持按需开启跨域（`ujcms.api-cors-allowed-origins`），并发布接口参考文档
+* feat(article): 保存文章时检测他人修改，确认后才覆盖
+* feat(cache): Redis 不可用时自动改用本机缓存，恢复后切回（高级版）
+* feat(deploy): Docker 镜像新增健康检查
+* feat(console): 新增演示模式，可一键登录只读演示账号
+* fix(security): 完成安全评审整改，加固权限范围、登录与密码、预览、上传与远程抓取，日志与接口不再输出隐私数据；升级内置依赖的安全版本
+* fix: 修复静态页生成、访问统计、文章、用户、主题、备份、全文检索、互动功能及各商业功能的多项问题
+* perf: 优化文章列表、缓存与全文检索性能
+* refactor(deps): 社区版只内置 MySQL、MariaDB 驱动，PostgreSQL、达梦、瀚高驱动随商业版提供
+* build: Node.js 最低版本提高到 22.13
+
 ## ujcms-13.2.3
 
 * feat(marketplace): 应用市场支持在控制台内直接购买付费主题，可选择支付方式并扫码或跳转支付，自动跟踪订单状态，支持取消订单与超时失效；连接应用市场改为优先展示微信扫码，账号信息在无邮箱时显示脱敏手机号

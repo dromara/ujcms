@@ -32,7 +32,7 @@ const refresh = async (name: string | number | undefined): Promise<void> => {
   try {
     await fetchCurrentUser();
   } catch {
-    // 401 已由请求拦截器移除令牌并弹出重新登录框；不再跳转，避免与登录重定向叠加
+    // 401 已由请求拦截器弹出重新登录框；不再跳转，避免与登录重定向叠加
     return;
   }
   router.replace('/refresh');

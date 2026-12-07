@@ -54,15 +54,8 @@
             return;
           }
           await window.fetchCsrf();
-          [#--
-            VoteController.VoteParams.getOptionIds 期望 `options` 是单个 String
-            （Jackson 将 JSON 数组反序列化为 ArrayList，控制器会拒绝）。这与
-            FreeMarker 旧版 jquery.serializeJSON 的行为一致：多个同名 checkbox
-            经 deepSet 后仅保留最后一个，服务端每次只收到一个字符串。此处完全
-            照搬——取 DOM 顺序中最后一个被选中的选项。
-          --]
-          const lastOption = opts[opts.length - 1];
-          const res = await window.request('POST', '${api}/vote/cast', { id: '${vote.id?c}', options: lastOption });
+          [#-- 多选投票提交全部勾选的选项（JSON 数组）；单选只有一项 --]
+          const res = await window.request('POST', '${api}/vote/cast', { id: '${vote.id?c}', options: opts });
           if (res && res.status === 0) {
             window.displaySuccess('投票成功');
             ev.target.reset();

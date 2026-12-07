@@ -11,6 +11,7 @@ import java.time.temporal.ChronoField;
 import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import static java.time.temporal.ChronoField.DAY_OF_MONTH;
 
@@ -136,16 +137,31 @@ public class VisitStat extends GeneratedVisitStat implements StatDateString {
     public static final String SOURCE_SEARCH = "SEARCH";
 
     /**
-     * 搜索引擎域名
+     * 搜索引擎域名。来源主机名等于其中之一，或是其中之一的子域名（如 cn.bing.com、m.so.com），即为搜索引擎
      */
-    public static final List<String> SEARCH_ENGINE_LIST = Collections.unmodifiableList(Arrays.asList(
-            "baidu.com", "www.baidu.com", "m.baidu.com",
-            "bing.com", "www.bing.com", "m.bing.com",
-            "sogou.com", "www.sogou.com", "m.sogou.com",
-            "360.cn", "www.360.cn", "m.360.cn",
-            "google.com", "www.google.com", "m.google.com",
-            "google.com.hk", "www.google.com.hk", "m.google.com.hk"));
+    public static final List<String> SEARCH_ENGINE_DOMAINS = List.of(
+            "baidu.com", "bing.com", "sogou.com", "so.com", "sm.cn", "duckduckgo.com");
+    /**
+     * Google 各地区域名，如 google.com、google.com.hk、google.co.jp、google.de 及其子域名
+     */
+    private static final Pattern GOOGLE_HOST = Pattern.compile("(^|.*\\.)google\\.(com?\\.)?[a-z]{2,3}$");
 
+    /**
+     * 来源主机名是否为搜索引擎
+     *
+     * @param host 来源主机名（小写）
+     */
+    public static boolean isSearchEngine(@Nullable String host) {
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        for (String domain : SEARCH_ENGINE_DOMAINS) {
+            if (host.equals(domain) || host.endsWith("." + domain)) {
+                return true;
+            }
+        }
+        return GOOGLE_HOST.matcher(host).matches();
+    }
 
     /**
      * 数据最多保留天数（三年）

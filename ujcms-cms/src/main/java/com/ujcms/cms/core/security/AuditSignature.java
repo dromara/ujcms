@@ -14,7 +14,9 @@ import java.time.OffsetDateTime;
  * 开启 {@code ujcms.security.audit-integrity} 后，操作日志 / 登录日志写入时对该行的关键字段
  * 计算 HMAC-SM3 签名存入 {@code sign_}；校验端重算比对，发现被篡改 / 未签名的行。密钥经
  * {@link CryptoKeyProvider} 派生（领域 {@code "audit"}，即 {@code SM3(dataSecretKey + ":audit")}），
- * 不引入新配置；与 {@code data-secret-key} 同生命周期——轮换该密钥会使历史签名失效。
+ * 不引入新配置；与 {@code data-secret-key} 同生命周期。更换密钥后已有的行不重签（审计表可能已收回 UPDATE 权限，
+ * 重签还会把更换之前被改过的行洗成合法的）：校验时当前密钥与 {@code ujcms.data-secret-key-previous} 里的旧密钥
+ * 都认，所以旧密钥要在后者里留到用它签名的日志清理完为止。
  * <p>
  * 规范串<strong>包含 {@code created_}</strong>（以秒级 UTC 时间戳计入；写入时由服务层在 Java 设值后再签名），
  * 使创建时刻可独立校验，而非仅依赖 Snowflake {@code id_} 推断。采用绝对时刻（epoch 秒）而非墙钟字符串，
@@ -46,11 +48,11 @@ public class AuditSignature {
 
     /** 校验签名是否匹配。未签名（{@code sign_} 为空）返回 {@code false}（由调用方区分“未签名”与“被篡改”）。 */
     public boolean verify(OperationLog log) {
-        return log.getSign() != null && log.getSign().equals(sign(log));
+        return log.getSign() != null && cryptoKeyProvider.verifyHmacSm3Hex(DOMAIN, canonical(log), log.getSign());
     }
 
     public boolean verify(LoginLog log) {
-        return log.getSign() != null && log.getSign().equals(sign(log));
+        return log.getSign() != null && cryptoKeyProvider.verifyHmacSm3Hex(DOMAIN, canonical(log), log.getSign());
     }
 
     private String canonical(OperationLog l) {

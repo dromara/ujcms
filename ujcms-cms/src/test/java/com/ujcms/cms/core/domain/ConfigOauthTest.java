@@ -77,22 +77,40 @@ class ConfigOauthTest {
     }
 
     @Test
-    void blankSecretsKeepTheStoredOnes() {
+    void blankSecretsKeepTheStoredOnesOfTheSameApp() {
         Config.Oauth stored = new Config.Oauth();
         stored.setWeixin(client(true, "wx-app-id", "wx-secret"));
         stored.setQq(client(true, "qq-id", "qq-key"));
 
         Config.Oauth submitted = new Config.Oauth();
-        // 留空：沿用已存密钥
-        submitted.setWeixin(client(true, "wx-app-id-2", ""));
+        // 留空、应用ID 没变（首尾空白不算）：沿用已存密钥
+        submitted.setWeixin(client(false, " wx-app-id ", ""));
         // 重新录入：以新值为准
         submitted.setQq(client(true, "qq-id", "qq-key-2"));
         stored.fillStoredSecrets(submitted);
 
         assertEquals("wx-secret", submitted.getWeixin().getClientSecret());
-        assertEquals("wx-app-id-2", submitted.getWeixin().getClientId());
         assertEquals("qq-key-2", submitted.getQq().getClientSecret());
         assertEquals("", submitted.getWeibo().getClientSecret());
+    }
+
+    @Test
+    void aStoredSecretIsNotCarriedToAnotherAppAndABlankAppIdClearsIt() {
+        // 已存的密钥曾经无论怎样保存都清不掉（停用、留空都沿用），只能用另一个值覆盖
+        Config.Oauth stored = new Config.Oauth();
+        stored.setWeixin(client(true, "wx-app-id", "wx-secret"));
+        stored.setQq(client(true, "qq-id", "qq-key"));
+
+        Config.Oauth submitted = new Config.Oauth();
+        // 应用ID 改了：密钥属于原来那个应用，不沿用
+        submitted.setWeixin(client(true, "wx-app-id-2", ""));
+        // 应用ID 留空：清除
+        submitted.setQq(client(false, "", ""));
+        stored.fillStoredSecrets(submitted);
+
+        assertEquals("", submitted.getWeixin().getClientSecret());
+        assertEquals("", submitted.getQq().getClientSecret());
+        assertEquals("wx-secret", stored.getWeixin().getClientSecret(), "库中的对象不被改动");
     }
 
     @Test

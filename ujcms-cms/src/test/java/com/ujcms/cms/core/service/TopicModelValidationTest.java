@@ -33,7 +33,8 @@ class TopicModelValidationTest {
     void setUp() {
         modelService = mock(ModelService.class);
         service = new TopicService(mock(TopicMapper.class), mock(TopicTreeMapper.class), mock(ArticleTopicMapper.class),
-                modelService, mock(HtmlSanitizeService.class), mock(SnowflakeSequence.class), mock(SlugGenerator.class));
+                modelService, mock(HtmlSanitizeService.class), mock(SnowflakeSequence.class), mock(SlugGenerator.class),
+                mock(AttachmentService.class));
     }
 
     private static Model model(long id, @Nullable Long siteId, short scope, String type) {

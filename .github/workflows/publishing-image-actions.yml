@@ -70,10 +70,27 @@ jobs:
           pnpm --dir ujcms-ui-console install --frozen-lockfile
           pnpm --dir ujcms-ui-console build:starter
 
-      - name: Build with Maven
+      # 发布门禁一：运行全部单元测试，有失败即中止，不构建镜像。测试不需要数据库等外部服务
+      - name: Run unit tests
         run: |
           sed -i '/<!-- aliyun-repos begin -->/,/<!-- aliyun-repos end -->/d' pom.xml
-          mvn --batch-mode clean package -Dmaven.test.skip=true -Dmaven.javadoc.skip=true
+          mvn --batch-mode clean test -Dmaven.javadoc.skip=true
+
+      - name: Build with Maven
+        run: mvn --batch-mode clean package -Dmaven.test.skip=true -Dmaven.javadoc.skip=true
+
+      # 发布门禁二：依赖漏洞扫描，与 CNB 流水线的 .vuln_scan 相同。Java 依赖以 SBOM（随镜像分发的 bom.json）为准，控制台以 pnpm 锁文件为准；
+      # 先列出全部级别的结果备查，再判定：有修复版本的 HIGH、CRITICAL 漏洞不在 .trivyignore.yaml 中的，扫描失败、不构建镜像。
+      # 镜像固定到摘要；不用 trivy-action（2026 年其标签被投毒过）
+      - name: Scan dependencies for vulnerabilities
+        run: |
+          trivy() { docker run --rm -v "$PWD:/src" -w /src -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb "$@"; }
+          SBOM=ujcms-starter/target/classes/META-INF/sbom/application.cdx.json
+          GATE="--ignorefile .trivyignore.yaml --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1"
+          trivy sbom --scanners vuln --quiet "$SBOM"
+          trivy fs --scanners vuln --quiet ujcms-ui-console/pnpm-lock.yaml
+          trivy sbom --scanners vuln --quiet $GATE "$SBOM"
+          trivy fs --scanners vuln --quiet $GATE ujcms-ui-console/pnpm-lock.yaml
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v4

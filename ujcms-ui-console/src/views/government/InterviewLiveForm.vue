@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { inBackground } from '@/utils/request';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import dayjs from 'dayjs';
-import { ArrowLeft, Edit, Link, Refresh } from '@element-plus/icons-vue';
+import { ArrowLeft, Edit, Link, Plus, Refresh } from '@element-plus/icons-vue';
 import { perm } from '@/stores/useCurrentUser';
 import { useCurrentSiteStore } from '@/stores/currentSiteStore';
 import {
@@ -21,6 +22,7 @@ import {
 } from '@/api/interaction';
 import LabelTip from '@/components/LabelTip.vue';
 import InterviewSpeakerPicker from './InterviewSpeakerPicker.vue';
+import InterviewQuestionForm from './InterviewQuestionForm.vue';
 import { parseGuests, type SpeakerOption } from './interviewGuests';
 
 defineOptions({
@@ -93,6 +95,18 @@ const questionPageSize = ref<number>(10);
 const questionTotal = ref<number>(0);
 const pendingCount = ref<number>(0);
 const reviewVisible = ref<boolean>(false);
+// 提问的查看、修改与线下录入（InterviewQuestionForm）
+const questionFormVisible = ref<boolean>(false);
+const questionFormId = ref<string>();
+const questionFormIds = computed<string[]>(() => questions.value.map((row: any) => row.id));
+const handleQuestionAdd = () => {
+  questionFormId.value = undefined;
+  questionFormVisible.value = true;
+};
+const handleQuestionEdit = (row: any) => {
+  questionFormId.value = row.id;
+  questionFormVisible.value = true;
+};
 const reviewForm = ref<any>();
 const reviewValues = ref<any>({});
 const reviewSubmitting = ref<boolean>(false);
@@ -153,10 +167,14 @@ const stopTimer = () => {
 const resetTimer = () => {
   stopTimer();
   if (props.modelValue && bean.value.status === 1) {
-    timer = setInterval(() => {
-      refreshQuestions();
-      if (editingId.value == null) fetchMessages();
-    }, 10000);
+    timer = setInterval(
+      () =>
+        inBackground(() => {
+          refreshQuestions();
+          if (editingId.value == null) fetchMessages();
+        }),
+      10000,
+    );
   }
 };
 onBeforeUnmount(stopTimer);
@@ -303,11 +321,16 @@ const handleQuestionDelete = async (ids: string[]) => {
   await refreshQuestions();
   ElMessage.success(t('success'));
 };
+// 提问人姓名脱敏：只留第一个字，与前台提问列表一致（InterviewQuestion.getMaskedName）——实录公开发布，不能带出全名
+const maskName = (name?: string): string => {
+  const first = Array.from(name?.trim() ?? '')[0];
+  return first ? `${first}**` : '**';
+};
 // 主持人在实录中转述网友提问：把提问填入发言框（发言人切回主持人），由操作人员确认后发布
 const handleQuote = (row: any) => {
   const host = bean.value.host?.trim();
   if (host) messageValues.value.speaker = host;
-  messageValues.value.text = t('interviewQuestion.quote.text', { name: row.name, text: row.text });
+  messageValues.value.text = t('interviewQuestion.quote.text', { name: maskName(row.name), text: row.text });
   focusText();
 };
 
@@ -438,6 +461,16 @@ defineExpose({ refresh: refreshAll });
           <span class="font-bold">{{ $t('interview.tab.question') }}</span>
           <el-tag v-if="pendingCount > 0" type="danger" size="small" round disable-transitions>{{ $t('interviewQuestion.status.0') }} {{ pendingCount }}</el-tag>
           <span class="flex-1"></span>
+          <el-tooltip :content="$t('interviewQuestion.op.add')" placement="top" :trigger-keys="[]">
+            <el-button
+              :icon="Plus"
+              circle
+              size="small"
+              :disabled="perm('interviewQuestion:create')"
+              :aria-label="$t('interviewQuestion.op.add')"
+              @click="handleQuestionAdd"
+            ></el-button>
+          </el-tooltip>
           <el-button :icon="Refresh" circle size="small" :loading="questionLoading" @click="() => refreshQuestions()"></el-button>
         </div>
         <div class="px-3 pt-2">
@@ -476,7 +509,7 @@ defineExpose({ refresh: refreshAll });
                   <el-tag v-else-if="row.status === 1" type="success" size="small" disable-transitions>{{ $t('interviewQuestion.status.1') }}</el-tag>
                   <el-tag v-else-if="row.status === 2" type="danger" size="small" disable-transitions>{{ $t('interviewQuestion.status.2') }}</el-tag>
                 </div>
-                <div class="mt-1 whitespace-pre-line break-words leading-relaxed">{{ row.text }}</div>
+                <div class="mt-1 text-sm whitespace-pre-line break-words leading-relaxed">{{ row.text }}</div>
                 <div v-if="row.answer" class="mt-1 text-sm text-primary whitespace-pre-line break-words">{{ $t('interviewQuestion.answer') }}{{ $t('punct.colon') }}{{ row.answer }}</div>
                 <div class="mt-1 flex flex-wrap gap-x-1">
                   <el-button v-if="row.status !== 1" type="primary" :disabled="perm('interviewQuestion:review')" size="small" link @click="() => handleApprove([row.id])">
@@ -490,6 +523,9 @@ defineExpose({ refresh: refreshAll });
                   </el-button>
                   <el-button type="primary" :disabled="perm('interviewMessage:create')" size="small" link @click="() => handleQuote(row)">
                     {{ $t('interviewQuestion.op.quote') }}
+                  </el-button>
+                  <el-button type="primary" :disabled="perm('interviewQuestion:update')" size="small" link @click="() => handleQuestionEdit(row)">
+                    {{ $t('edit') }}
                   </el-button>
                   <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleQuestionDelete([row.id])">
                     <template #reference>
@@ -533,6 +569,14 @@ defineExpose({ refresh: refreshAll });
         <el-button type="primary" :loading="reviewSubmitting" @click="() => handleReviewSubmit()">{{ $t('submit') }}</el-button>
       </template>
     </el-dialog>
+    <interview-question-form
+      v-if="bean.id"
+      v-model="questionFormVisible"
+      :bean-id="questionFormId"
+      :bean-ids="questionFormIds"
+      :interview-id="bean.id"
+      @finished="() => refreshQuestions()"
+    />
   </el-dialog>
 </template>
 

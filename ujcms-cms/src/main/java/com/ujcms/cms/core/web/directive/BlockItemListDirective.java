@@ -1,6 +1,6 @@
 package com.ujcms.cms.core.web.directive;
 
-import com.ujcms.cms.core.domain.Article;
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.BlockItem;
 import com.ujcms.cms.core.service.BlockItemService;
 import com.ujcms.cms.core.service.args.BlockItemArgs;
@@ -54,8 +54,11 @@ public class BlockItemListDirective implements TemplateDirectiveModel {
      */
     public static final String IS_ACTIVE = "isActive";
 
-    public static List<BlockItem> query(Map<String, ?> params, Long defaultSiteId, BlockItemService service) {
+    public static List<BlockItem> query(Map<String, ?> params, Long defaultSiteId, BlockItemService service,
+                                        BrowsePermission browsePermission) {
         BlockItemArgs args = BlockItemArgs.of();
+        // 关联了文章的区块项，访问者须能浏览文章所在的栏目（与文章列表同一口径）
+        args.browsableBy(browsePermission.browseGroupId()).publishedArticlesOnly();
         Long siteId = Directives.getLong(params, SITE_ID);
 
         // 不获取所有站点，则给默认站点ID
@@ -94,14 +97,16 @@ public class BlockItemListDirective implements TemplateDirectiveModel {
         Freemarkers.requireLoopVars(loopVars);
         Freemarkers.requireBody(body);
 
-        List<Article> list = query(params, Frontends.getSiteId(env), service);
+        List<BlockItem> list = query(params, Frontends.getSiteId(env), service, browsePermission);
         loopVars[0] = env.getObjectWrapper().wrap(list);
         body.render(env.getOut());
     }
 
     private final BlockItemService service;
+    private final BrowsePermission browsePermission;
 
-    public BlockItemListDirective(BlockItemService service) {
+    public BlockItemListDirective(BlockItemService service, BrowsePermission browsePermission) {
         this.service = service;
+        this.browsePermission = browsePermission;
     }
 }

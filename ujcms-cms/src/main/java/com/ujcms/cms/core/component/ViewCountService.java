@@ -15,6 +15,9 @@ import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSession;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.jspecify.annotations.Nullable;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -37,6 +40,7 @@ import static java.time.temporal.ChronoField.MINUTE_OF_HOUR;
  */
 @Component
 public class ViewCountService {
+    private static final Logger logger = LoggerFactory.getLogger(ViewCountService.class);
     private final ArticleService articleService;
     private final ChannelService channelService;
     private final TopicService topicService;
@@ -140,8 +144,10 @@ public class ViewCountService {
     }
 
     public void flushSiteViews() {
-        Map<Long, AtomicInteger> map = getPreviousSiteViewsMap();
-        Map<Long, AtomicInteger> selfMap = getPreviousSiteSelfViewsMap();
+        flushSiteViews(getPreviousSiteViewsMap(), getPreviousSiteSelfViewsMap());
+    }
+
+    private void flushSiteViews(Map<Long, AtomicInteger> map, Map<Long, AtomicInteger> selfMap) {
         try (SqlSession session = sqlSessionTemplate.getSqlSessionFactory().openSession(ExecutorType.BATCH, false)) {
             SiteBufferMapper mapper = session.getMapper(SiteBufferMapper.class);
             batchOperator(session, map.keySet(), FOREACH_SIZE, mapper::updateBatch, key -> {
@@ -158,8 +164,10 @@ public class ViewCountService {
     }
 
     public void flushChannelViews() {
-        Map<Long, AtomicInteger> map = getPreviousChannelViewsMap();
-        Map<Long, AtomicInteger> selfMap = getPreviousChannelSelfViewsMap();
+        flushChannelViews(getPreviousChannelViewsMap(), getPreviousChannelSelfViewsMap());
+    }
+
+    private void flushChannelViews(Map<Long, AtomicInteger> map, Map<Long, AtomicInteger> selfMap) {
         try (SqlSession session = sqlSessionTemplate.getSqlSessionFactory().openSession(ExecutorType.BATCH, false)) {
             ChannelBufferMapper mapper = session.getMapper(ChannelBufferMapper.class);
             batchOperator(session, map.keySet(), FOREACH_SIZE, mapper::updateBatch, key -> {
@@ -180,8 +188,10 @@ public class ViewCountService {
      * 的 {@code views_} / {@code self_views_}（量级远低于栏目，无需缓冲层）。
      */
     public void flushTopicViews() {
-        Map<Long, AtomicInteger> map = getPreviousTopicViewsMap();
-        Map<Long, AtomicInteger> selfMap = getPreviousTopicSelfViewsMap();
+        flushTopicViews(getPreviousTopicViewsMap(), getPreviousTopicSelfViewsMap());
+    }
+
+    private void flushTopicViews(Map<Long, AtomicInteger> map, Map<Long, AtomicInteger> selfMap) {
         try (SqlSession session = sqlSessionTemplate.getSqlSessionFactory().openSession(ExecutorType.BATCH, false)) {
             TopicMapper mapper = session.getMapper(TopicMapper.class);
             batchOperator(session, map.keySet(), FOREACH_SIZE, mapper::updateViewsBatch, key -> {
@@ -198,7 +208,10 @@ public class ViewCountService {
     }
 
     public void flushArticleViews() {
-        Cache<Long, AtomicInteger> cache = getPreviousArticleViewsCache();
+        flushArticleViews(getPreviousArticleViewsCache());
+    }
+
+    private void flushArticleViews(Cache<Long, AtomicInteger> cache) {
         Map<Long, AtomicInteger> map = cache.asMap();
         try (SqlSession session = sqlSessionTemplate.getSqlSessionFactory().openSession(ExecutorType.BATCH, false)) {
             ArticleBufferMapper mapper = session.getMapper(ArticleBufferMapper.class);
@@ -211,6 +224,38 @@ public class ViewCountService {
         } finally {
             map.clear();
             cache.invalidateAll();
+        }
+    }
+
+    /**
+     * 应用关闭时写回内存中的浏览次数：上一分钟和当前分钟的都写，否则重启会丢失最近一两分钟的浏览次数。
+     * 此时 Web 服务器已停止接收请求，数据源尚未关闭（本组件依赖数据源，先于它销毁）
+     */
+    @PreDestroy
+    public void flushAllViewsOnShutdown() {
+        runQuietly(() -> {
+            flushSiteViews(SITE_ODD_VIEWS_MAP, SITE_SELF_ODD_VIEWS_MAP);
+            flushSiteViews(SITE_EVEN_VIEWS_MAP, SITE_SELF_EVEN_VIEWS_MAP);
+        });
+        runQuietly(() -> {
+            flushChannelViews(CHANNEL_ODD_VIEWS_MAP, CHANNEL_SELF_ODD_VIEWS_MAP);
+            flushChannelViews(CHANNEL_EVEN_VIEWS_MAP, CHANNEL_SELF_EVEN_VIEWS_MAP);
+        });
+        runQuietly(() -> {
+            flushTopicViews(TOPIC_ODD_VIEWS_MAP, TOPIC_SELF_ODD_VIEWS_MAP);
+            flushTopicViews(TOPIC_EVEN_VIEWS_MAP, TOPIC_SELF_EVEN_VIEWS_MAP);
+        });
+        runQuietly(() -> {
+            flushArticleViews(ARTICLE_ODD_VIEWS_CACHE);
+            flushArticleViews(ARTICLE_EVEN_VIEWS_CACHE);
+        });
+    }
+
+    private static void runQuietly(Runnable runnable) {
+        try {
+            runnable.run();
+        } catch (RuntimeException e) {
+            logger.error("应用关闭时写回浏览次数失败", e);
         }
     }
 

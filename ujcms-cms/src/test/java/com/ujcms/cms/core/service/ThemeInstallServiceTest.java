@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -223,6 +224,19 @@ class ThemeInstallServiceTest {
     }
 
     @Test
+    void nonLocalTemplateStorageIsRefusedBeforeAnyFileWork() {
+        // 模板存储点是 FTP / 对象存储时，安装、更新、卸载、复制都拒绝（D091）：主题只能按本机目录读写
+        Config.Storage ftp = new Config.Storage(Config.Storage.TYPE_FTP, "/themes", "/themes");
+        when(configService.getUnique().getTemplateStorage()).thenReturn(ftp);
+        ThemeInstallException e = assertThrows(ThemeInstallException.class,
+                () -> service.uninstall(1L, "acme", ThemeInstallService.UninstallDataPolicy.KEEP));
+        assertEquals("theme.install.error.storageNotLocal", e.getCode());
+        assertThrows(ThemeInstallException.class, () -> service.copyThemeInstance(1L, 2L, "acme"));
+        assertThrows(ThemeInstallException.class, () -> service.install(java.nio.file.Path.of("x.zip"), 1L, "acme",
+                null, ThemeInstallService.SeedScope.NONE));
+    }
+
+    @Test
     void installThemeExtractsFiles() throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("templates/index.html", bytes("hi"));
@@ -237,6 +251,19 @@ class ThemeInstallServiceTest {
         assertEquals(1, report.getTemplateFileCount());
         assertTrue(Files.exists(templatesRoot.resolve("1/acme/templates/index.html")));
         assertTrue(Files.exists(templatesRoot.resolve("1/acme/snippets/header.html")));
+    }
+
+    @Test
+    void installRemovesExtractedFilesWhenVersionPersistenceFails() throws IOException {
+        String version = "v".repeat(50);
+        byte[] zip = zipOf(Map.of(
+                "templates/index.html", bytes("hi"),
+                "theme.manifest.json", bytes("{\"themeName\":\"acme\",\"version\":\"" + version + "\"}")));
+        doThrow(new IllegalStateException("version write failed"))
+                .when(themeSettingsService).recordVersion(1L, "acme", version);
+
+        assertThrows(IllegalStateException.class, () -> service.install(multipart(zip), 1L, "acme", null));
+        assertFalse(Files.exists(templatesRoot.resolve("1/acme")));
     }
 
     @Test
@@ -276,6 +303,39 @@ class ThemeInstallServiceTest {
             assertTrue(entries.map(p -> p.getFileName().toString())
                     .noneMatch(com.ujcms.cms.core.composition.ThemeDirScanner::isTransientDir));
         }
+    }
+
+    @Test
+    void installWithInvalidSeedRollsBackBeforeActivation() throws IOException {
+        // 种子文件在提交前校验（D093）：不合规即删除解包目录，不激活、不导种子，提示带出错的文件
+        when(seedOrchestrator.validateSeeds(any())).thenReturn(List.of("seed/regions/home.regions.json: bad"));
+        byte[] zip = zipOf(Map.of(
+                "templates/index.html", bytes("hi"),
+                "theme.manifest.json", bytes("{\"name\":\"Acme\",\"version\":\"1.0.0\"}")));
+
+        ThemeInstallException e = assertThrows(ThemeInstallException.class,
+                () -> service.install(multipart(zip), 1L, "acme", null));
+        assertEquals("theme.install.error.seedInvalid", e.getCode());
+        assertTrue(e.getDetail().contains("seed/regions/home.regions.json"));
+        assertFalse(Files.exists(templatesRoot.resolve("1/acme")));
+        verify(seedOrchestrator, org.mockito.Mockito.never()).importSeed(any(), any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void updateWithInvalidSeedKeepsOldVersion() throws IOException {
+        service.install(multipart(zipOf(Map.of(
+                "templates/index.html", bytes("v1"),
+                "theme.manifest.json", bytes("{\"name\":\"Acme\",\"version\":\"1.0.0\"}")))),
+                1L, "acme", null);
+        when(seedOrchestrator.validateSeeds(any())).thenReturn(List.of("seed/content/channels.channels.json: bad"));
+
+        ThemeInstallException e = assertThrows(ThemeInstallException.class, () -> service.update(multipart(zipOf(Map.of(
+                "templates/index.html", bytes("v2"),
+                "theme.manifest.json", bytes("{\"name\":\"Acme\",\"version\":\"2.0.0\"}")))),
+                1L, "acme", ThemeInstallService.SeedScope.NONE));
+        assertEquals("theme.install.error.seedInvalid", e.getCode());
+        assertEquals("v1", Files.readString(templatesRoot.resolve("1/acme/templates/index.html")));
     }
 
     @Test
@@ -791,7 +851,8 @@ class ThemeInstallServiceTest {
                 "ghosttheme", null,
                 com.ujcms.cms.core.service.ThemeInstallService.SeedScope.COMPOSITION);
 
-        assertTrue(report.getWarnings().stream().anyMatch(w -> w.contains("home#ghost#shared")));
+        assertTrue(report.getWarnings().stream().anyMatch(w -> w.startsWith(ThemeInstallReport.WARNING_UNDECLARED_SLOTS + "|")
+                && w.contains("home#ghost#shared")));
     }
 
     @Test

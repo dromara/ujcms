@@ -1,13 +1,19 @@
 [#include '../layout/theme.html'/]
+[#include '../snippets/jsonld.html'/]
+[#assign pageViewCounted = true/]
 [#escape x as (x)!?html]
 [#assign extraHead]
+[#-- AIGC 隐式标识（显式标识见正文上方的标签） --]
+[#if article.aiGenerated]<meta name="AIGC" content="true">[/#if]
 <link rel="stylesheet" href="${assets}/js/photoswipe/photoswipe.css">
 <style>
   .article-body img { max-width: 100%; height: auto; cursor: zoom-in; }
 </style>
 <meta property="og:title" content="${article.title}">
-[#if article.image?has_content]<meta property="og:image" content="${article.image}">[/#if]
+[#if article.image?has_content]<meta property="og:image" content="${site.seedAssetUrl(article.image)}">[/#if]
 <meta property="og:type" content="article">
+[@articleJsonLd article/]
+[@breadcrumbJsonLd channel/]
 [/#assign]
 
 [#assign extraScripts]
@@ -68,7 +74,7 @@
   <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
     <div class="bg-white rounded border border-slate-200 p-3 flex items-center justify-center min-h-55">
       [#if article.image?has_content]
-        <img src="${article.image}" alt="${article.title}" class="max-w-full max-h-65 object-contain gallery-img">
+        <img src="${site.seedAssetUrl(article.image)}" alt="${article.title}" class="max-w-full max-h-65 object-contain gallery-img">
       [#else]
         <div class="text-slate-400 text-sm">暂无图片</div>
       [/#if]
@@ -78,6 +84,7 @@
       <h1 class="text-2xl font-bold font-display">${article.title}</h1>
 
       <div class="flex flex-wrap items-center gap-3 pb-3 border-b border-slate-200 text-sm text-slate-500">
+        [#if article.aiGenerated]<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 text-xs">本文含人工智能生成内容</span>[/#if]
         <span>${format(article.publishDate,'yyyy-MM-dd HH:mm')}</span>
         [#if article.source?has_content]<span>${article.source}</span>[/#if]
         <span class="inline-flex items-center gap-1">

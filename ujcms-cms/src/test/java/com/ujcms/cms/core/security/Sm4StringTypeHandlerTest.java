@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,7 +65,26 @@ class Sm4StringTypeHandlerTest {
     void wrongKeyFailsLoud() {
         String enc = Sm4StringTypeHandler.encrypt("{\"x\":\"y\"}");
         StaticProps.setDataSecretKey("fedcba9876543210");
-        assertThrows(IllegalStateException.class, () -> Sm4StringTypeHandler.decrypt(enc),
+        SecretDecryptException e = assertThrows(SecretDecryptException.class, () -> Sm4StringTypeHandler.decrypt(enc),
                 "密钥变更后旧密文应解密失败并抛出明确异常");
+        // 提示里写的是真实存在的配置项（曾写成不存在的 ujcms.config-secret-key）
+        assertTrue(e.getMessage().contains("ujcms.data-secret-key-previous"), e.getMessage());
+        assertFalse(e.getMessage().contains("config-secret-key"), e.getMessage());
+    }
+
+    @Test
+    void previousKeysDecryptOldCiphertextAndNewWritesUseTheCurrentKey() {
+        String oldCipher = Sm4StringTypeHandler.encrypt("{\"x\":\"y\"}");
+        StaticProps.setDataSecretKey("fedcba9876543210");
+        StaticProps.setPreviousDataSecretKeys(List.of("another-old-key!", "0123456789abcdef"));
+        try {
+            assertEquals("{\"x\":\"y\"}", Sm4StringTypeHandler.decrypt(oldCipher), "旧密钥在 previous 里，旧密文照常读取");
+            String newCipher = Sm4StringTypeHandler.encrypt("{\"x\":\"y\"}");
+            StaticProps.setPreviousDataSecretKeys(List.of());
+            assertEquals("{\"x\":\"y\"}", Sm4StringTypeHandler.decrypt(newCipher), "写入用的是当前密钥");
+            assertThrows(SecretDecryptException.class, () -> Sm4StringTypeHandler.decrypt(oldCipher));
+        } finally {
+            StaticProps.setPreviousDataSecretKeys(List.of());
+        }
     }
 }

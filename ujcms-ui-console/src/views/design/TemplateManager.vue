@@ -211,7 +211,7 @@ const handlePreview = async (row: any) => {
               </el-option>
             </el-select>
           </template>
-          <el-button v-if="perm('webFileTemplate:list')" class="!ml-auto" @click="() => openTemplateErrors()">{{ $t('webFile.errors.recent') }}</el-button>
+          <el-button v-if="!perm('webFileTemplate:list')" class="!ml-auto" @click="() => openTemplateErrors()">{{ $t('webFile.errors.recent') }}</el-button>
           <el-checkbox v-if="currentUser.globalPermission" v-model="rawMode" :label="$t('webFile.template.rawMode')" :border="true" />
         </div>
         <web-file-list

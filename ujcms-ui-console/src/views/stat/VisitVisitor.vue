@@ -50,6 +50,9 @@ const fetchVisitorStat = async (range: string) => {
   oldVisitor.value.pvCount = Number(oldVisitor.value.pvCount);
   newVisitor.value.uvCount = Number(newVisitor.value.uvCount);
   oldVisitor.value.uvCount = Number(oldVisitor.value.uvCount);
+  // 跳出率、平均访问时长、平均访问页数以访问次数（会话数）为分母：访客数在统计周期内去重，一个访客可以有多次访问
+  newVisitor.value.visitCount = Number(newVisitor.value.visitCount);
+  oldVisitor.value.visitCount = Number(oldVisitor.value.visitCount);
   const totalUvCount = newVisitor.value.uvCount + oldVisitor.value.uvCount;
   if (totalUvCount > 0) {
     newVisitor.value.proportion = (newVisitor.value.uvCount * 100) / totalUvCount;
@@ -76,7 +79,7 @@ onMounted(async () => {
         </el-radio-group>
       </div>
       <div class="flex p-3 mt-3 justify-evenly app-block">
-        <div class="h-64 w-60 text-primary">
+        <div class="h-72 w-60 text-primary">
           <div class="mt-2 text-center">{{ $t('visitVisitor.newVisitor') }}</div>
           <div class="flex items-center justify-center mt-2">
             <el-icon class="text-5xl"><UserFilled /></el-icon>
@@ -95,29 +98,33 @@ onMounted(async () => {
               <el-col :span="12">{{ newVisitor.uvCount }}</el-col>
             </el-row>
             <el-row :gutter="24">
+              <el-col :span="12" class="text-right">{{ $t('visitVisitor.visits') }}</el-col>
+              <el-col :span="12">{{ newVisitor.visitCount }}</el-col>
+            </el-row>
+            <el-row :gutter="24">
               <el-col :span="12" class="text-right">{{ $t('visit.bounceRate') }}</el-col>
               <el-col :span="12">
-                <span v-if="newVisitor.uvCount > 0">{{ $n((newVisitor.bounceCount * 100) / newVisitor.uvCount, 'decimal') }}%</span>
+                <span v-if="newVisitor.visitCount > 0">{{ $n((newVisitor.bounceCount * 100) / newVisitor.visitCount, 'decimal') }}%</span>
                 <span v-else>-</span>
               </el-col>
             </el-row>
             <el-row :gutter="24">
               <el-col :span="12" class="text-right">{{ $t('visit.averageDuration') }}</el-col>
               <el-col :span="12">
-                <span v-if="newVisitor.uvCount > 0">{{ dayjs.duration(newVisitor.duration / newVisitor.uvCount, 'seconds').format('HH:mm:ss') }}</span>
+                <span v-if="newVisitor.visitCount > 0">{{ dayjs.duration(newVisitor.duration / newVisitor.visitCount, 'seconds').format('HH:mm:ss') }}</span>
                 <span v-else>-</span>
               </el-col>
             </el-row>
             <el-row :gutter="24">
               <el-col :span="12" class="text-right">{{ $t('visit.averagePv') }}</el-col>
               <el-col :span="12">
-                <span v-if="newVisitor.uvCount > 0">{{ $n(newVisitor.pvCount / newVisitor.uvCount, 'decimal') }}</span>
+                <span v-if="newVisitor.visitCount > 0">{{ $n(newVisitor.pvCount / newVisitor.visitCount, 'decimal') }}</span>
                 <span v-else>-</span>
               </el-col>
             </el-row>
           </div>
         </div>
-        <div class="h-64 w-60 text-gray-secondary">
+        <div class="h-72 w-60 text-gray-secondary">
           <div class="mt-2 text-center">{{ $t('visitVisitor.oldVisitor') }}</div>
           <div class="flex items-center justify-center mt-2">
             <el-icon class="text-5xl"><UserFilled /></el-icon>
@@ -136,23 +143,27 @@ onMounted(async () => {
               <el-col :span="12">{{ oldVisitor.uvCount }}</el-col>
             </el-row>
             <el-row :gutter="24">
+              <el-col :span="12" class="text-right">{{ $t('visitVisitor.visits') }}</el-col>
+              <el-col :span="12">{{ oldVisitor.visitCount }}</el-col>
+            </el-row>
+            <el-row :gutter="24">
               <el-col :span="12" class="text-right">{{ $t('visit.bounceRate') }}</el-col>
               <el-col :span="12">
-                <span v-if="oldVisitor.uvCount > 0">{{ $n((oldVisitor.bounceCount * 100) / oldVisitor.uvCount, 'decimal') }}%</span>
+                <span v-if="oldVisitor.visitCount > 0">{{ $n((oldVisitor.bounceCount * 100) / oldVisitor.visitCount, 'decimal') }}%</span>
                 <span v-else>-</span>
               </el-col>
             </el-row>
             <el-row :gutter="24">
               <el-col :span="12" class="text-right">{{ $t('visit.averageDuration') }}</el-col>
               <el-col :span="12">
-                <span v-if="newVisitor.uvCount > 0">{{ dayjs.duration(oldVisitor.duration / oldVisitor.uvCount, 'seconds').format('HH:mm:ss') }}</span>
+                <span v-if="oldVisitor.visitCount > 0">{{ dayjs.duration(oldVisitor.duration / oldVisitor.visitCount, 'seconds').format('HH:mm:ss') }}</span>
                 <span v-else>-</span>
               </el-col>
             </el-row>
             <el-row :gutter="24">
               <el-col :span="12" class="text-right">{{ $t('visit.averagePv') }}</el-col>
               <el-col :span="12">
-                <span v-if="oldVisitor.uvCount > 0">{{ $n(oldVisitor.pvCount / oldVisitor.uvCount, 'decimal') }}</span>
+                <span v-if="oldVisitor.visitCount > 0">{{ $n(oldVisitor.pvCount / oldVisitor.visitCount, 'decimal') }}</span>
                 <span v-else>-</span>
               </el-col>
             </el-row>

@@ -3,13 +3,9 @@ package com.ujcms.common.file;
 import com.ujcms.common.ip.IpAddresses;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.file.Files;
@@ -18,7 +14,6 @@ import java.util.Optional;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
-import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.jspecify.annotations.Nullable;
@@ -45,6 +40,23 @@ public class FilesEx {
     private static final String HTTPS = "https";
     private static final int HTTP_PORT = 80;
     private static final int HTTPS_PORT = 443;
+
+    /**
+     * 抓取远程文件的连接超时（毫秒）
+     */
+    public static final int FETCH_CONNECT_TIMEOUT_MILLIS = 5_000;
+    /**
+     * 抓取远程文件的读取超时（毫秒）：两次收到数据之间最长等待的时间
+     */
+    public static final int FETCH_READ_TIMEOUT_MILLIS = 15_000;
+    /**
+     * 抓取远程文件的总时长上限（毫秒）：对方一点一点地发送数据时，读取超时管不住，靠它结束
+     */
+    public static final long FETCH_TOTAL_TIMEOUT_MILLIS = 60_000;
+    /**
+     * 抓取远程文件默认的大小上限（字节）：20 MB。调用方没有给出上限（0 或负数）时使用
+     */
+    public static final long FETCH_MAX_BYTES = 20L * 1024 * 1024;
 
     /**
      * 正规化 文件名。并且去除可以返回上级的 `..` 字符。
@@ -155,19 +167,27 @@ public class FilesEx {
     @Nullable
     public static File getFileFromUrl(URL url, String contentType) throws IOException {
         File temp = Files.createTempFile(null, null).toFile();
-        if (getFileFromUrl(url, temp, contentType)) {
-            return temp;
+        boolean fetched = false;
+        try {
+            fetched = getFileFromUrl(url, temp, contentType);
+        } finally {
+            // 未下载（地址不允许、响应非 200 或类型不符）或中途出错（超时、超过大小上限）：删除临时文件，
+            // 返回 null 或抛出异常，不留下 0 字节或残缺的文件
+            if (!fetched) {
+                FileUtils.deleteQuietly(temp);
+            }
         }
-        // 未下载（地址不允许、响应非 200 或类型不符）：删除空临时文件，返回 null 而不是 0 字节文件
-        FileUtils.deleteQuietly(temp);
-        return null;
+        return fetched ? temp : null;
     }
 
     /**
      * 远程地址是否允许抓取：仅 http/https；仅默认、80、443 端口；主机不得指向内网/保留地址（防止服务端请求伪造，
      * 解析域名全部地址、任一命中即拒绝，IPv4 与 IPv6 内网段均覆盖）。无法解析的主机名视为不允许。
+     * <p>
+     * 这里的内网判定是提前给出明确结果用的；建立连接时 {@link RemoteFetch} 还会对实际连接的地址再判定一次，
+     * 两次解析之间结果变化（DNS rebinding）由后者把关。
      */
-    static boolean isAllowedUrl(URL url) {
+    public static boolean isAllowedUrl(URL url) {
         String protocol = url.getProtocol();
         if (!HTTP.equals(protocol) && !HTTPS.equals(protocol)) {
             return false;
@@ -189,29 +209,70 @@ public class FilesEx {
      * @param url         要获取的URL地址
      * @param file        要保存的文件
      * @param contentType url 响应的 Content Type 需包含该字符串。为 null 则不限制。
-     * @return 是否已下载并写入文件；地址不允许（见 {@link #isAllowedUrl}）、响应非 200 或 Content Type 不符时返回 {@code false}
-     * @throws IOException IO 异常
+     * @return 是否已下载并写入文件；地址不允许（见 {@link #isAllowedUrl}，连接时解析出内网地址也算）、响应非 200
+     * 或 Content Type 不符时返回 {@code false}
+     * @throws IOException IO 异常；超时抛 {@link java.net.SocketTimeoutException}，超过 {@link #FETCH_MAX_BYTES}
+     *                     或总时长上限抛 {@link FetchLimitException}，此时文件里可能已有部分内容
      */
     public static boolean getFileFromUrl(URL url, File file, @Nullable String contentType) throws IOException {
         if (!isAllowedUrl(url)) {
             return false;
         }
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        // 不跟随重定向，防止跳转到内网地址；按连接设置，不改动 JVM 全局默认值
-        conn.setInstanceFollowRedirects(false);
-        if (conn.getResponseCode() != HttpServletResponse.SC_OK) {
+        try (RemoteFetch remote = RemoteFetch.open(url)) {
+            if (remote.getStatus() != HttpServletResponse.SC_OK) {
+                return false;
+            }
+            // ContentType 需包含自定字符串
+            String responseType = remote.getContentType();
+            if (StringUtils.isNotBlank(contentType) && (responseType == null || !responseType.contains(contentType))) {
+                return false;
+            }
+            remote.copyTo(file, FETCH_MAX_BYTES);
+            return true;
+        } catch (RemoteFetch.InternalAddressException e) {
+            // 检查之后域名改为解析到内网地址：与检查时就不允许一样对待
             return false;
         }
-        // ContentType 需包含自定字符串
-        String responseType = conn.getContentType();
-        if (StringUtils.isNotBlank(contentType) && (responseType == null || !responseType.contains(contentType))) {
-            return false;
+    }
+
+    /**
+     * 抓取远程文件超过了大小上限或总时长上限
+     */
+    public static class FetchLimitException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * 超过的是哪一项上限
+         */
+        public enum Reason {
+            /**
+             * 大小上限，{@link #getLimit()} 的单位为字节
+             */
+            SIZE,
+            /**
+             * 总时长上限，{@link #getLimit()} 的单位为毫秒
+             */
+            TIME
         }
-        try (InputStream input = conn.getInputStream();
-             OutputStream output = new FileOutputStream(file)) {
-            IOUtils.copyLarge(input, output);
+
+        private final Reason reason;
+        private final long limit;
+
+        public FetchLimitException(Reason reason, long limit) {
+            super(reason == Reason.SIZE
+                    ? "Remote file exceeds the size limit of " + limit + " bytes"
+                    : "Remote file took longer than " + limit + " ms to download");
+            this.reason = reason;
+            this.limit = limit;
         }
-        return true;
+
+        public Reason getReason() {
+            return reason;
+        }
+
+        public long getLimit() {
+            return limit;
+        }
     }
 
     /**

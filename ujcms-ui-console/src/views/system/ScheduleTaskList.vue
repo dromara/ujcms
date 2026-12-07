@@ -90,10 +90,14 @@ const handleDelete = async (ids: string[]) => {
   fetchData();
   ElMessage.success(t('success'));
 };
+// 执行失败时服务端给出原因（全局错误提示），列表照样刷新，显示“失败”
 const handleRun = async (ids: string[]) => {
-  await runScheduleTask(ids);
-  fetchData();
-  ElMessage.success(t('success'));
+  try {
+    await runScheduleTask(ids);
+    ElMessage.success(t('success'));
+  } finally {
+    fetchData();
+  }
 };
 const errorVisible = ref<boolean>(false);
 const errorInfo = ref<string>();
@@ -128,7 +132,7 @@ const handleShowError = (bean: any) => {
         row-key="id"
         :data="data"
         @selection-change="(rows) => (selection = rows)"
-        @row-dblclick="(row) => handleEdit(row.id)"
+        @row-dblclick="(row) => !perm('scheduleTask:update') && handleEdit(row.id)"
         @sort-change="handleSort"
       >
         <column-list name="scheduleTask">
@@ -166,7 +170,7 @@ const handleShowError = (bean: any) => {
               <el-tag v-else type="info" size="small">{{ $t(`scheduleTask.status.${row.lastStatus}`) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('table.action')" width="230">
+          <el-table-column :label="$t('table.action')" width="230" fixed="right">
             <template #default="{ row }">
               <el-popconfirm :title="$t('scheduleTask.confirmRun')" @confirm="() => handleRun([row.id])">
                 <template #reference>

@@ -43,7 +43,9 @@
           captcha: answer.captcha, captchaToken: answer.captchaToken,
           receiver: this.receiver, usage: this.usage,
         });
-        if (this.onSuccess) this.onSuccess(res && res.shortMessageId);
+        // 发送失败（人机验证不对、发送太频繁、服务未开启等）也是 HTTP 200，靠逻辑状态区分；验证码编号在 result 里
+        if (!res || res.status !== 0) throw new Error((res && res.message) || '发送失败');
+        if (this.onSuccess) this.onSuccess(res.result && res.result.shortMessageId);
         this.close();
       } catch (e) {
         this.error = e.message || '发送失败';
@@ -120,7 +122,9 @@
           captcha: answer.captcha, captchaToken: answer.captchaToken,
           receiver: this.receiver, usage: this.usage,
         });
-        if (this.onSuccess) this.onSuccess(res && res.shortMessageId);
+        // 发送失败（人机验证不对、发送太频繁、服务未开启等）也是 HTTP 200，靠逻辑状态区分；验证码编号在 result 里
+        if (!res || res.status !== 0) throw new Error((res && res.message) || '发送失败');
+        if (this.onSuccess) this.onSuccess(res.result && res.result.shortMessageId);
         this.close();
       } catch (e) {
         this.error = e.message || '发送失败';

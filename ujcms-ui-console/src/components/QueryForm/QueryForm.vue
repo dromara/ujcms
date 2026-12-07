@@ -37,7 +37,8 @@ watch(
     const [first] = data.value;
     if (names.value.length > 0) {
       const sourceNames = data.value.map((item: any) => item.name);
-      names.value.filter((name: string) => sourceNames.includes(name));
+      // 换了数据源（如栏目换了文章模型）后，去掉已不存在的查询条件行
+      names.value = names.value.filter((name: string) => sourceNames.includes(name));
       Object.keys(params.value).forEach((key) => {
         if (!sourceNames.includes(key) && sourceNames.findIndex((item) => item.split(',').includes(key)) === -1) {
           delete params.value[key];

@@ -106,7 +106,7 @@ public class GeneratedArticleExt implements Serializable {
      */
     @Length(max = 50)
     @Nullable
-    @Schema(description="来源")
+    @Schema(description="文章来源，即转载自哪里，如“新华社”")
     private String source;
 
     /**

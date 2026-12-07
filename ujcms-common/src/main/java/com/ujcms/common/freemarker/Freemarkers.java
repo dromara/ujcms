@@ -214,7 +214,7 @@ public class Freemarkers {
                 list.add(NumberUtils.parseNumber(s, targetClass));
             }
         } catch (NumberFormatException e) {
-            throw new TemplateModelException(String.format(NOT_MATCH, "Number Array", model));
+            throw new TemplateModelException(String.format(NOT_MATCH, "Number Array", model), e);
         }
         return list;
     }

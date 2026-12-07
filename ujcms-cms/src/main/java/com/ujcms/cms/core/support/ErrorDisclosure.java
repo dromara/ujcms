@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * <p>
  * 后台操作员（{@link User#isAdminType()}）可见细节——模板错误在页内内联呈现，错误页与 JSON 错误响应保留
  * {@code message}；匿名访客与前台会员只见通用错误页和错误编号。身份来源：前台会话登录、控制台「预览」携带的
- * {@code _ptoken} 预览身份，或控制台 API 的 Bearer 令牌——预览令牌和会话都是已有机制，不新增任何开关。
+ * {@code _ptoken} 预览身份，或接口请求所凭的控制台登录会话——预览令牌和会话都是已有机制，不新增任何开关。
  * <p>
  * 身份优先取 {@link Contexts#findCurrentUser()}（前台 / 后台拦截器已解析）；错误页的 ERROR 转发不经这些拦截器，
  * 退而按 SecurityContext 的用户名查库（安全过滤链对 ERROR 转发同样生效，预览令牌与会话在其中再次建立上下文）。

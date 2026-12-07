@@ -3,6 +3,7 @@ package com.ujcms.cms.core.mapper;
 import com.ujcms.cms.core.domain.OperationLog;
 import com.ujcms.common.query.QueryInfo;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Mapper;
@@ -65,7 +66,8 @@ public interface OperationLogMapper {
      * @param siteId 站点ID
      * @return 被删除的数据条数
      */
-    int deleteBySiteId(@Param("siteId") Long siteId);
+    int deleteBySiteId(@Param("siteId") Long siteId,
+                       @Param("createdBefore") @Nullable OffsetDateTime createdBefore);
 
     /**
      * 根据用户ID删除数据
@@ -73,5 +75,6 @@ public interface OperationLogMapper {
      * @param userId 用户ID
      * @return 被删除的数据条数
      */
-    int deleteByUserId(@Param("userId") Long userId);
+    int deleteByUserId(@Param("userId") Long userId,
+                       @Param("createdBefore") @Nullable OffsetDateTime createdBefore);
 }

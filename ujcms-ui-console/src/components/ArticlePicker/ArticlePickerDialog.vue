@@ -51,7 +51,6 @@ const total = ref<number>(0);
 
 const selected = computed(() => new Set(props.selectedIds));
 const full = computed(() => props.maxSelect != null && props.selectedIds.length >= props.maxSelect);
-const rows = computed(() => data.value.filter((row) => !props.excludeIds.includes(row.id)));
 
 const readStoredChannel = (): string | undefined => {
   try {
@@ -80,6 +79,8 @@ const fetchData = async () => {
     const params: Record<string, any> = { page: page.value, pageSize: pageSize.value };
     const statusList = status.value != null ? [status.value] : props.statuses;
     params.Q_In_status_Short = statusList.join(',');
+    // 排除的文章（如正在编辑的这篇）在服务器端排除：只在表格里滤掉的话，总数和每页条数都对不上
+    if (props.excludeIds.length > 0) params.Q_NotIn_id_Long = props.excludeIds.join(',');
     const q = keyword.value.trim();
     if (q !== '') {
       if (scope.value === 'titleText') {
@@ -177,7 +178,7 @@ const rowClassName = ({ row }: { row: any }) => (selected.value.has(row.id) ? 'a
         @change="handleSearch"
       />
     </div>
-    <el-table v-loading="loading" :data="rows" max-height="440" :row-class-name="rowClassName" @row-dblclick="(row: any) => handlePick(row)">
+    <el-table v-loading="loading" :data="data" max-height="440" :row-class-name="rowClassName" @row-dblclick="(row: any) => handlePick(row)">
       <el-table-column property="title" :label="$t('article.title')" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">
           <a :href="row.dynamicFullUrl ?? row.url" target="_blank" rel="noopener" class="hover:underline" @click.stop>{{ row.title }}</a>

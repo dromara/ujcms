@@ -258,6 +258,30 @@ class ThemeSeedExportServiceTest {
         assertFalse(manifest.path("seed").path("content").path("articles").asBoolean());
     }
 
+    @Test
+    void dataOnlyZipKeepsRootNoticesAndTheManifestLicence() throws IOException {
+        stubExport(stubBundle());
+        Files.writeString(themeDir.resolve("LICENSE"), "MIT License\n");
+        Files.writeString(themeDir.resolve("SEED-MEDIA.md"), "# media provenance\n");
+        Files.writeString(themeDir.resolve("theme.manifest.json"), """
+                { "name": "Demo Live", "themeName": "demo", "version": "1.2.0",
+                  "license": "MIT", "author": { "name": "UJCMS" } }
+                """);
+        ThemeSeedExportService.ZipPackage zip = service.exportZip(SITE, THEME,
+                SeedExportRequest.defaults(), true, false, false, null);
+
+        ThemeInstallReport report = new ThemeInstallValidator(Constants.MAPPER)
+                .validate(new ByteArrayInputStream(zip.bytes()), zip.bytes().length, CAP);
+        assertTrue(report.getMetadata().isDataOnly());
+        Map<String, byte[]> entries = readZip(zip.bytes());
+        // 与 CLI --data-only 一样：根目录的许可证与媒体来源说明随包，渲染器文件不随包
+        assertEquals(List.of("LICENSE", "SEED-MEDIA.md", "seed/content/channels.channels.json",
+                "seed/regions/home.regions.json", "theme.manifest.json"), new ArrayList<>(entries.keySet()));
+        JsonNode manifest = Constants.MAPPER.readTree(entries.get("theme.manifest.json"));
+        assertEquals("MIT", manifest.path("license").asText());
+        assertEquals("UJCMS", manifest.path("author").path("name").asText());
+    }
+
     // ----- themeZip -----
 
     @Test

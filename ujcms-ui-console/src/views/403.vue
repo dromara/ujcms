@@ -2,7 +2,7 @@
 import { defineComponent, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { logout } from '@/stores/useCurrentUser';
+import { signOut } from '@/stores/useCurrentUser';
 
 export default defineComponent({
   name: 'ErrorPage403',
@@ -10,9 +10,10 @@ export default defineComponent({
     const { t } = useI18n();
     const router = useRouter();
     const message = ref(t('error.forbidden'));
-    const handleLogout = () => {
-      logout();
-      router.push('/login');
+    const handleLogout = async () => {
+      if (!(await signOut())) {
+        router.push('/login');
+      }
     };
     return { message, handleLogout };
   },

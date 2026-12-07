@@ -9,6 +9,7 @@ import com.ujcms.cms.core.service.TemplateHistoryService.CapturedFile;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.cms.core.support.TemplateErrorRecorder;
+import com.ujcms.cms.core.web.support.RecentLogin;
 import com.ujcms.common.file.FileHandler;
 import com.ujcms.common.file.FilesEx;
 import com.ujcms.common.file.WebFile;
@@ -25,7 +26,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -105,6 +105,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
     }
 
     @PostMapping
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:create','*')")
     @OperationLog(module = "webFileTemplate", operation = "create", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> create(@RequestBody @Valid WebFileParams params) {
@@ -128,6 +129,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
     }
 
     @PostMapping("copy")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:copy','*')")
     @OperationLog(module = "webFileTemplate", operation = "copy", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> copy(@RequestBody @Valid AbstractWebFileController.WebFileBatchParams params) {
@@ -136,6 +138,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
     }
 
     @PostMapping("move")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:move','*')")
     @OperationLog(module = "webFileTemplate", operation = "move", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> move(@RequestBody @Valid AbstractWebFileController.WebFileBatchParams params) {
@@ -144,6 +147,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
     }
 
     @PostMapping("upload")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:upload','*')")
     @OperationLog(module = "webFileTemplate", operation = "upload", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> upload(@RequestParam(value = "file") MultipartFile file, String parentId) {
@@ -168,6 +172,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
     }
 
     @PostMapping("upload-zip")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:uploadZip','*')")
     @OperationLog(module = "webFileTemplate", operation = "uploadZip", type = OperationType.CREATE)
     public ResponseEntity<Responses.Body> uploadZip(@RequestParam(value = "file") MultipartFile file, String parentId) {
@@ -175,15 +180,20 @@ public class WebFileTemplateController extends AbstractWebFileController {
         return super.uploadZip(file, parentId, site.getConfig().getTemplateStorage());
     }
 
+    /**
+     * 打包下载模板源文件。记入操作日志：谁把模板、主题源码从服务器上取走了，审计要查得到（主题导出、文章导出同样记录）
+     */
     @PostMapping("download-zip")
     @PreAuthorize("hasAnyAuthority('webFileTemplate:downloadZip','*')")
+    @OperationLog(module = "webFileTemplate", operation = "downloadZip", type = OperationType.OTHER)
     public void downloadZip(@RequestBody WebFileDownloadParams params,
-                            HttpServletRequest request, HttpServletResponse response) throws IOException {
+                            HttpServletResponse response) throws IOException {
         Site site = Contexts.getCurrentSite();
-        super.downloadZip(params, site.getConfig().getTemplateStorage(), request, response);
+        super.downloadZip(params, site.getConfig().getTemplateStorage(), response);
     }
 
     @PutMapping
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:update','*')")
     @OperationLog(module = "webFileTemplate", operation = "update", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> update(@RequestBody @Valid WebFileParams params) {
@@ -202,6 +212,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
     }
 
     @PutMapping("rename")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:update','*')")
     @OperationLog(module = "webFileTemplate", operation = "rename", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> rename(@RequestBody @Valid WebFileParams params) {
@@ -268,6 +279,7 @@ public class WebFileTemplateController extends AbstractWebFileController {
      * 静态页须重新生成才可见。
      */
     @PostMapping("history/restore")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('webFileTemplate:update','*')")
     @OperationLog(module = "webFileTemplate", operation = "restoreHistory", type = OperationType.UPDATE)
     public ResponseEntity<Responses.Body> restoreHistory(@RequestBody @Valid RestoreParams params) {

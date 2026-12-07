@@ -50,10 +50,11 @@ public class TopicService implements ModelDeleteListener, SiteDeleteListener {
     private final SnowflakeSequence snowflakeSequence;
     private final SlugGenerator slugGenerator;
     private final TreeService<Topic> treeService;
+    private final AttachmentService attachmentService;
 
     public TopicService(TopicMapper mapper, TopicTreeMapper treeMapper, ArticleTopicMapper articleTopicMapper,
                         ModelService modelService, HtmlSanitizeService sanitizeService, SnowflakeSequence snowflakeSequence,
-                        SlugGenerator slugGenerator) {
+                        SlugGenerator slugGenerator, AttachmentService attachmentService) {
         this.mapper = mapper;
         this.treeMapper = treeMapper;
         this.articleTopicMapper = articleTopicMapper;
@@ -62,6 +63,7 @@ public class TopicService implements ModelDeleteListener, SiteDeleteListener {
         this.snowflakeSequence = snowflakeSequence;
         this.slugGenerator = slugGenerator;
         this.treeService = new TreeService<>(mapper, treeMapper);
+        this.attachmentService = attachmentService;
     }
 
     /**
@@ -98,6 +100,7 @@ public class TopicService implements ModelDeleteListener, SiteDeleteListener {
                 new IllegalArgumentException(Model.NOT_FOUND + bean.getTopicModelId()));
         bean.disassembleCustoms(model, sanitizeService);
         treeService.insert(bean, bean.getSiteId());
+        attachmentService.insertRefer(GeneratedTopic.TABLE_NAME, bean.getId(), bean.getAttachmentUrls(model));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -107,6 +110,7 @@ public class TopicService implements ModelDeleteListener, SiteDeleteListener {
                 new IllegalArgumentException(Model.NOT_FOUND + bean.getTopicModelId()));
         bean.disassembleCustoms(model, sanitizeService);
         mapper.update(bean);
+        attachmentService.updateRefer(GeneratedTopic.TABLE_NAME, bean.getId(), bean.getAttachmentUrls(model));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -119,6 +123,7 @@ public class TopicService implements ModelDeleteListener, SiteDeleteListener {
         // 与专题关联的文章引用，由 ujcms_article_topic 上 fk_article_topic_topic 的 ON DELETE CASCADE
         // 自动清理；这里显式调用一次以兼容部分国产库未严格执行级联删除的场景，并让单元测试无需依赖 FK。
         articleTopicMapper.deleteByTopicId(bean.getId());
+        attachmentService.deleteRefer(GeneratedTopic.TABLE_NAME, bean.getId());
         return treeService.delete(bean.getId(), bean.getOrder(), bean.getSiteId());
     }
 

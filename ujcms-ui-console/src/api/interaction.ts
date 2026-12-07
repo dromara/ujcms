@@ -23,13 +23,13 @@ export const sendSystemNotification = async (data: Record<string, any>): Promise
 export const queryNotificationUserList = async (q: string): Promise<any> => (await axios.get('/backend/ext/notification/user', { params: { q } })).data;
 // 当前登录用户本人的通知收件箱：复用会员接口 /api/notification（同一 JWT 安全链，只返回本人数据；后台没有浏览他人收件箱的接口）
 export const queryNotificationPage = async (params?: Record<string, any>): Promise<any> => (await axios.get('/notification/page', { params })).data;
-export const queryNotificationUnreadCount = async (): Promise<any> => (await axios.get('/notification/unread-count')).data;
+export const queryNotificationUnreadCount = async (): Promise<any> => (await axios.get('/notification/unread-count', { background: true })).data;
 export const readNotifications = async (ids: string[]): Promise<any> => (await axios.post('/notification/read?_method=put', { ids })).data;
 export const readAllNotifications = async (): Promise<any> => (await axios.post('/notification/read-all?_method=put')).data;
 export const deleteReadNotifications = async (): Promise<any> => (await axios.post('/notification/read?_method=delete')).data;
 
 export const queryConversationPage = async (params?: Record<string, any>): Promise<any> => (await axios.get('/backend/ext/message/conversation', { params })).data;
-export const queryConversationUnreadCount = async (): Promise<any> => (await axios.get('/backend/ext/message/conversation/unread-count')).data;
+export const queryConversationUnreadCount = async (): Promise<any> => (await axios.get('/backend/ext/message/conversation/unread-count', { background: true })).data;
 export const queryMessagePage = async (params?: Record<string, any>): Promise<any> => (await axios.get('/backend/ext/message', { params })).data;
 export const sendMessage = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/ext/message', data)).data;
 export const bulkSendMessage = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/ext/message/bulk', data)).data;
@@ -147,13 +147,14 @@ export const collectionSetupDetailUrls = async (
   userAgent: string,
   charset: string,
   listAreaPattern: string,
+  listAreaReg: boolean,
   itemUrlPattern: string,
   itemUrlReg: boolean,
   itemUrlJs: boolean,
 ): Promise<any> =>
   (
     await axios.get(`/backend/ext/collection/setup/detail-urls`, {
-      params: { listUrls, pageBegin, pageEnd, userAgent, charset, listAreaPattern, itemUrlPattern, itemUrlReg, itemUrlJs },
+      params: { listUrls, pageBegin, pageEnd, userAgent, charset, listAreaPattern, listAreaReg, itemUrlPattern, itemUrlReg, itemUrlJs },
     })
   ).data;
 export const collectionSetupFetchContent = async (url: string, userAgent: string, charset: string): Promise<any> =>

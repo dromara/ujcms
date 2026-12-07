@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.web.directive;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.service.ArticleRelatedService;
 import com.ujcms.cms.core.service.ArticleRelatedService.RelatedResult;
@@ -15,6 +16,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -31,7 +33,8 @@ class ArticleRelatedListDirectiveTest {
 
     private String render(String template) throws Exception {
         Configuration cfg = new Configuration(Configuration.VERSION_2_3_31);
-        cfg.setSharedVariable("ArticleRelatedList", new ArticleRelatedListDirective(articleService, relatedService));
+        cfg.setSharedVariable("ArticleRelatedList", new ArticleRelatedListDirective(articleService, relatedService,
+                mock(BrowsePermission.class)));
         StringTemplateLoader loader = new StringTemplateLoader();
         loader.putTemplate("t", template);
         cfg.setTemplateLoader(loader);
@@ -52,7 +55,7 @@ class ArticleRelatedListDirectiveTest {
     void rendersManualCountAndDefaults() throws Exception {
         Article seed = article(1L);
         when(articleService.select(1L)).thenReturn(seed);
-        when(relatedService.listForRender(eq(seed), eq(5), eq(true), isNull()))
+        when(relatedService.listForRender(eq(seed), eq(5), eq(true), isNull(), any()))
                 .thenReturn(new RelatedResult(List.of(article(2L), article(3L)), 1));
         String out = render("<@ArticleRelatedList id='1'; list, manualCount>"
                 + "<#list list as a>${a.title}<#if a_index lt manualCount>*</#if>,</#list>"
@@ -64,12 +67,24 @@ class ArticleRelatedListDirectiveTest {
     void passesLimitFillAndChannel() throws Exception {
         Article seed = article(1L);
         when(articleService.select(1L)).thenReturn(seed);
-        when(relatedService.listForRender(eq(seed), eq(3), eq(false), eq(9L)))
+        when(relatedService.listForRender(eq(seed), eq(3), eq(false), eq(9L), any()))
                 .thenReturn(new RelatedResult(List.of(article(2L)), 1));
         String out = render("<@ArticleRelatedList id='1' limit='3' isFill='false' channelId='9'; list>"
                 + "<#list list as a>${a.title}</#list></@ArticleRelatedList>");
         assertEquals("T2", out);
-        verify(relatedService).listForRender(seed, 3, false, 9L);
+        verify(relatedService).listForRender(eq(seed), eq(3), eq(false), eq(9L), any());
+    }
+
+    @Test
+    void aLimitOutsideTheRangeIsClamped() throws Exception {
+        // 模板算出来的负数、0 都按 1 处理，不再抛异常（D153）
+        Article seed = article(1L);
+        when(articleService.select(1L)).thenReturn(seed);
+        when(relatedService.listForRender(eq(seed), eq(1), eq(true), isNull(), any()))
+                .thenReturn(new RelatedResult(List.of(article(2L)), 1));
+        assertEquals("T2", render("<@ArticleRelatedList id='1' limit='-3'; list>"
+                + "<#list list as a>${a.title}</#list></@ArticleRelatedList>"));
+        verify(relatedService).listForRender(eq(seed), eq(1), eq(true), isNull(), any());
     }
 
     @Test

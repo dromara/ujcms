@@ -58,7 +58,8 @@
         order by count_ desc
     </select>
     <select id="userLeaderBoard" resultMap="ResultMap">
-        select t.id_, t.username_ AS name_, count(article_.id_) AS count_
+        <!-- 排行是公开的：显示昵称，没有昵称时才显示用户名 -->
+        select t.id_, coalesce(nullif(t.nickname_, ''), t.username_) AS name_, count(article_.id_) AS count_
         from ujcms_user t
         <if test="orgId != null">
         join ujcms_org_tree org_tree_ on t.org_id_ = org_tree_.descendant_id_
@@ -81,7 +82,7 @@
                 </foreach>
             </if>
         </where>
-        group by t.id_, t.username_
+        group by t.id_, t.username_, t.nickname_
         order by count_ desc
     </select>
 </mapper>

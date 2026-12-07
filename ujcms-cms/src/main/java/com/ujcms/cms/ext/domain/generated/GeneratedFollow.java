@@ -41,7 +41,7 @@ public class GeneratedFollow implements Serializable {
      * 关注用户ID
      */
     @NotNull
-    @Schema(description="关注用户ID")
+    @Schema(description="关注者的用户ID，即这条关注是谁的")
     private Long userId = 0L;
 
     /**
@@ -69,7 +69,7 @@ public class GeneratedFollow implements Serializable {
      * 被关注用户ID(type=3)
      */
     @Nullable
-    @Schema(description="被关注用户ID(type=3)")
+    @Schema(description="被关注的用户ID，只在关注用户（type=3）时有值")
     private Long toUserId;
 
     /**

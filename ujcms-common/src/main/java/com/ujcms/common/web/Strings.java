@@ -88,7 +88,10 @@ public class Strings {
             end = matcher.start();
             sb.append(text.subSequence(start, end));
             for (int i = 1, len = matcher.groupCount(); i <= len; i++) {
-                sb.append(text.subSequence(matcher.start(i), matcher.end(i)));
+                // 没有参与这次匹配的分组（start 为 -1）不保留任何内容
+                if (matcher.start(i) >= 0) {
+                    sb.append(text.subSequence(matcher.start(i), matcher.end(i)));
+                }
             }
             start = matcher.end();
         }

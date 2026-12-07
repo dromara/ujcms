@@ -2,7 +2,9 @@ package com.ujcms.cms.ext.service;
 
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
+import com.ujcms.cms.core.service.AttachmentService;
 import com.ujcms.cms.ext.domain.LinkGroup;
+import com.ujcms.cms.ext.domain.generated.GeneratedLink;
 import com.ujcms.cms.ext.domain.generated.GeneratedLinkGroup;
 import com.ujcms.cms.ext.mapper.LinkGroupMapper;
 import com.ujcms.cms.ext.mapper.LinkMapper;
@@ -28,12 +30,14 @@ public class LinkGroupService implements SiteDeleteListener {
     private final LinkMapper linkMapper;
     private final LinkGroupMapper mapper;
     private final SnowflakeSequence snowflakeSequence;
+    private final AttachmentService attachmentService;
 
     public LinkGroupService(LinkMapper linkMapper, LinkGroupMapper mapper,
-                            SnowflakeSequence snowflakeSequence) {
+                            SnowflakeSequence snowflakeSequence, AttachmentService attachmentService) {
         this.linkMapper = linkMapper;
         this.mapper = mapper;
         this.snowflakeSequence = snowflakeSequence;
+        this.attachmentService = attachmentService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -58,7 +62,10 @@ public class LinkGroupService implements SiteDeleteListener {
      */
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
-        linkMapper.deleteByGroupId(id);
+        if (linkMapper.deleteByGroupId(id) > 0) {
+            // 链接成批删除，不经 LinkService 逐条删除引用（链接的 Logo）
+            attachmentService.deleteOrphanRefers(GeneratedLink.TABLE_NAME);
+        }
         return mapper.delete(id);
     }
 

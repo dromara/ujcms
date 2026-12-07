@@ -14,7 +14,6 @@ import com.github.pagehelper.Page;
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
 import com.ujcms.cms.core.listener.UserDeleteListener;
-import com.ujcms.cms.core.service.SeqService;
 import com.ujcms.cms.ext.domain.VisitLog;
 import com.ujcms.cms.ext.domain.VisitPage;
 import com.ujcms.cms.ext.domain.VisitStat;
@@ -33,17 +32,9 @@ import com.ujcms.common.query.QueryParser;
 @Service
 public class VisitLogService implements SiteDeleteListener, UserDeleteListener {
     private final VisitLogMapper mapper;
-    private final SeqService seqService;
 
-    public VisitLogService(VisitLogMapper mapper, SeqService seqService) {
+    public VisitLogService(VisitLogMapper mapper) {
         this.mapper = mapper;
-        this.seqService = seqService;
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public void insert(VisitLog bean) {
-        bean.setId(seqService.getNextLongVal(GeneratedVisitLog.TABLE_NAME));
-        mapper.insert(bean);
     }
 
     @Transactional(rollbackFor = Exception.class)

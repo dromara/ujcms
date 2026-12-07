@@ -2,7 +2,7 @@
 [#escape x as (x)!?html]
 [#assign channelSlug = 'mailbox'/]
 [#assign mbUrl = dy + '/mailbox'/]
-[@layout title='我要写信 - ' + site.title]
+[@layout title='我要写信 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -25,7 +25,7 @@
     submitting: false, error: '',
     done: false, resultId: '', resultCode: '',
     initCaptcha() {
-      // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
+      // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
       this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', scope: 'mailbox', popup: true });
     },
     async submit() {

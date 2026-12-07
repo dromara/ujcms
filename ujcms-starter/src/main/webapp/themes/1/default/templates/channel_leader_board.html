@@ -1,11 +1,14 @@
 [#include '../layout/theme.html'/]
+[#include '../snippets/jsonld.html'/]
+[#assign pageViewCounted = true/]
 [#escape x as (x)!?html]
-[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'']
+[#assign extraHead][@breadcrumbJsonLd channel/][/#assign]
+[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'' extraHead=extraHead]
 <div class="max-w-6xl mx-auto px-4 mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
 
   <section class="space-y-3">
     <h2 class="text-lg font-semibold border-b border-slate-200 pb-2">栏目排行</h2>
-    [@LeaderBoardList type='channel' period='none' isPublished='false' limit='10'; channelLeaders]
+    [@LeaderBoardList type='channel' period='none' limit='10'; channelLeaders]
     <ul class="divide-y divide-slate-100">
       [#list channelLeaders as bean]
         <li class="py-2 flex items-center justify-between text-sm">
@@ -31,7 +34,7 @@
 
   <section class="space-y-3">
     <h2 class="text-lg font-semibold border-b border-slate-200 pb-2">组织排行</h2>
-    [@LeaderBoardList type='org' period='none' isPublished='false' limit='10'; orgLeaders]
+    [@LeaderBoardList type='org' period='none' limit='10'; orgLeaders]
     <ul class="divide-y divide-slate-100">
       [#list orgLeaders as bean]
         <li class="py-2 flex items-center justify-between text-sm">
@@ -43,7 +46,7 @@
     [/@LeaderBoardList]
 
     <h2 class="text-lg font-semibold border-b border-slate-200 pb-2 mt-6">用户排行</h2>
-    [@LeaderBoardList type='user' period='none' isPublished='false' limit='10'; userLeaders]
+    [@LeaderBoardList type='user' period='none' limit='10'; userLeaders]
     <ul class="divide-y divide-slate-100">
       [#list userLeaders as bean]
         <li class="py-2 flex items-center justify-between text-sm">

@@ -1,6 +1,8 @@
 package com.ujcms.cms.core.domain.generated;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.io.Serial;
 import java.io.Serializable;
@@ -112,6 +114,8 @@ public class GeneratedSite implements Serializable {
      * 每页条数
      */
     @NotNull
+    @Min(1)
+    @Max(200)
     @Schema(description="每页条数")
     private Short pageSize = 20;
 
@@ -256,6 +260,27 @@ public class GeneratedSite implements Serializable {
     private String censusSettings;
 
     /**
+     * AI设置
+     */
+    @Nullable
+    @Schema(description="AI设置")
+    private String aiSettings;
+
+    /**
+     * GEO设置
+     */
+    @Nullable
+    @Schema(description="GEO设置")
+    private String geoSettings;
+
+    /**
+     * 固定链接设置
+     */
+    @Nullable
+    @Schema(description="固定链接设置")
+    private String permalinkSettings;
+
+    /**
      * 状态(0:正常,1:关闭)
      */
     @NotNull
@@ -284,10 +309,10 @@ public class GeneratedSite implements Serializable {
     private Long views = 0L;
 
     /**
-     * 首页浏览次数
+     * 站点自身的浏览次数：“站点浏览计数”接口每调用一次加 1。默认主题在首页，以及搜索、标签等不属于栏目、文章、专题的页面调用它
      */
     @NotNull
-    @Schema(description="首页浏览次数")
+    @Schema(description="站点自身的浏览次数：“站点浏览计数”接口每调用一次加 1。默认主题在首页，以及搜索、标签等不属于栏目、文章、专题的页面调用它")
     private Long selfViews = 0L;
 
     /**

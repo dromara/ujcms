@@ -62,11 +62,13 @@ public class SurveyService implements SiteDeleteListener {
             order += 1;
             if (option.getId() > 0) {
                 // 更新
-                Long origItemId = Optional.ofNullable(optionMapper.select(option.getId())).
-                        map(SurveyOption::getItemId).orElse(null);
-                if (!Objects.equals(origItemId, item.getId())) {
+                SurveyOption stored = optionMapper.select(option.getId());
+                Long origItemId = Optional.ofNullable(stored).map(SurveyOption::getItemId).orElse(null);
+                if (stored == null || !Objects.equals(origItemId, item.getId())) {
                     throw new IllegalStateException("SurveyOption itemId not equals SurveyItem id.");
                 }
+                // 票数在库中现值上加操作员的改动，编辑期间新提交的答卷不被覆盖
+                option.setCount(option.countToSave(stored.getCount()));
                 optionMapper.update(option);
             } else {
                 // 新增

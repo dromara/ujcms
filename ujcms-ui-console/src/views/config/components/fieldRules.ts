@@ -25,6 +25,28 @@ export const FIELD_GROUPS: readonly FieldGroup[] = [
 
 export const isDictBacked = (field: any): boolean => DICT_BACKED_TYPES.includes(field?.type);
 
+/**
+ * 编辑表单里自定义字段的校验规则：必填，单行、多行文本按字段属性的最小、最大长度。
+ * 计数器、滑块的范围、步长、精度由控件自身约束（FieldItem）
+ */
+export function customFieldRules(field: any, t: (key: string, args?: any) => string): any[] | undefined {
+  const rules: any[] = [];
+  if (field.required) {
+    rules.push({ required: true, message: () => t('v.required') });
+  }
+  if (['text', 'textarea'].includes(field.type)) {
+    const { minlength, maxlength } = field;
+    if (minlength != null && maxlength != null) {
+      rules.push({ min: minlength, max: maxlength, message: () => t('v.rangeLength', { min: minlength, max: maxlength }) });
+    } else if (minlength != null) {
+      rules.push({ min: minlength, message: () => t('v.minLength', { minLength: minlength }) });
+    } else if (maxlength != null) {
+      rules.push({ max: maxlength, message: () => t('v.maxLength', { maxLength: maxlength }) });
+    }
+  }
+  return rules.length > 0 ? rules : undefined;
+}
+
 /** 补齐字段类型所需的属性；就地修改并返回同一对象。幂等：已有值不覆盖 */
 export function normalizeField(field: any): any {
   if (field.type === 'date' && !field.dateType) {

@@ -44,11 +44,7 @@ public class LeaderBoardListDirective implements TemplateDirectiveModel {
      */
     public static final String SITE_ID = "siteId";
     /**
-     * 是否发布。布尔型(Boolean)。`true`:已发布文章, `false`:全部文章。默认：`false`。
-     */
-    public static final String IS_PUBLISHED = "isPublished";
-    /**
-     * 期间。枚举型(String)。none:无期间，即所有, today:当天, week:本周, month:本月, quarter:本季, year:本年。默认: none。
+     * 期间。枚举型(String)。none:无期间，即所有, day:当天, week:本周（从星期日算起）, month:本月, quarter:本季, year:本年。默认: none。
      */
     public static final String PERIOD = "period";
     /**
@@ -71,8 +67,8 @@ public class LeaderBoardListDirective implements TemplateDirectiveModel {
         if (siteId == null && !getBoolean(params, IS_ALL_SITE, false)) {
             siteId = defaultSiteId;
         }
-        Collection<Short> status = Boolean.TRUE.equals(getBoolean(params, IS_PUBLISHED, false)) ?
-                Collections.singleton(Article.STATUS_PUBLISHED) : Collections.emptyList();
+        // 只统计已发布的文章：排行是公开的（标签渲染在前台页面上，接口匿名可调），草稿、待审核、已下线和回收站里的文章不能计入
+        Collection<Short> status = Collections.singleton(Article.STATUS_PUBLISHED);
         OffsetDateTime begin = Directives.getOffsetDateTime(params, BEGIN);
         OffsetDateTime end = Directives.getOffsetDateTime(params, END);
         if (begin == null && end == null) {

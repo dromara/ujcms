@@ -16,6 +16,25 @@ import { fetchChannels } from '~/api/channel';
  *  - `xl:` breakpoint hamburger toggling the collapsed channel list.
  */
 const props = defineProps<{ site: Site | null }>();
+const { user, logout } = useMember();
+const route = useRoute();
+const signingOut = ref(false);
+const ready = ref(false);
+onMounted(() => {
+  ready.value = true;
+});
+const logoutError = ref('');
+async function signOut() {
+  signingOut.value = true;
+  logoutError.value = '';
+  try {
+    await logout();
+  } catch {
+    logoutError.value = '退出失败，请重试。';
+  } finally {
+    signingOut.value = false;
+  }
+}
 
 const { data: channels } = await useAsyncData(
   () => `header-nav-channels-${props.site?.id ?? 'none'}`,
@@ -44,6 +63,19 @@ const logoSrc = computed(() => (typeof props.site?.logo === 'string' && props.si
               />
             </svg>
           </NuxtLink>
+          <template v-if="user">
+            <span class="max-w-32 truncate text-sm" :title="user.username">{{ user.nickname || user.username }}</span>
+            <button type="button" class="rounded px-3 py-2 text-sm hover:bg-slate-100 disabled:opacity-50" :disabled="signingOut || !ready" @click="signOut">退出</button>
+            <span v-if="logoutError" role="alert" class="text-sm text-red-700">{{ logoutError }}</span>
+          </template>
+          <template v-else>
+            <NuxtLink :to="{ path: '/login', query: { returnTo: safeReturnTo(route.fullPath) } }" class="rounded px-3 py-2 whitespace-nowrap hover:bg-slate-100">登录</NuxtLink>
+            <NuxtLink
+              :to="{ path: '/register', query: { returnTo: safeReturnTo(route.fullPath) } }"
+              class="rounded bg-cms-primary px-3 py-2 whitespace-nowrap text-white hover:opacity-90"
+              >注册</NuxtLink
+            >
+          </template>
         </div>
       </HeaderNav>
     </div>

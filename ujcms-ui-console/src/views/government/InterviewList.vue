@@ -150,14 +150,14 @@ const handleUnpublish = async (ids: string[]) => {
         <el-tab-pane :name="-1" :label="$t('all')"></el-tab-pane>
         <el-tab-pane v-for="s in [0, 1, 2]" :key="s" :name="s" :label="$t(`interview.status.${s}`)"></el-tab-pane>
       </el-tabs>
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('interview:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="interview">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>
           <el-table-column property="title" :label="$t('interview.title')" min-width="220" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column property="org" :label="$t('interview.org')" min-width="120" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column property="host" :label="$t('interview.host')" min-width="90" sortable="custom" show-overflow-tooltip></el-table-column>
-          <el-table-column property="beginDate" :label="$t('interview.beginDate')" min-width="130" sortable="custom" show-overflow-tooltip>
+          <el-table-column property="beginDate" :label="$t('interview.beginDate')" min-width="150" sortable="custom" show-overflow-tooltip>
             <template #default="{ row }">{{ dayjs(row.beginDate).format('YYYY-MM-DD HH:mm') }}</template>
           </el-table-column>
           <el-table-column property="status" :label="$t('interview.status')" min-width="90" sortable="custom">
@@ -178,10 +178,10 @@ const handleUnpublish = async (ids: string[]) => {
               <el-tag :type="row.questionEnabled ? 'success' : 'info'" size="small" disable-transitions>{{ $t(row.questionEnabled ? 'yes' : 'no') }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column property="created" :label="$t('interview.created')" min-width="120" sortable="custom" show-overflow-tooltip>
+          <el-table-column property="created" :label="$t('interview.created')" min-width="150" sortable="custom" show-overflow-tooltip>
             <template #default="{ row }">{{ dayjs(row.created).format('YYYY-MM-DD HH:mm') }}</template>
           </el-table-column>
-          <el-table-column :label="$t('table.action')" width="210">
+          <el-table-column :label="$t('table.action')" width="210" fixed="right">
             <template #default="{ row }">
               <el-button
                 type="primary"

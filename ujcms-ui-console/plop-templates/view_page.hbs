@@ -100,7 +100,7 @@ const handleDelete = async (ids: string[]) => {
       >
         <column-list name="{{camelCase name}}">
           <el-table-column type="selection" width="45"></el-table-column>
-          <el-table-column property="id" label="ID" width="180" sortable="custom"></el-table-column>
+          <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>
           <el-table-column property="name" :label="$t('{{camelCase name}}.name')" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column :label="$t('table.action')">
             <template #default="{row}">

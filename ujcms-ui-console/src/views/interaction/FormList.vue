@@ -4,7 +4,7 @@ import { Plus, Delete, Grid, Finished, DocumentRemove } from '@element-plus/icon
 import { useI18n } from 'vue-i18n';
 import Sortable from 'sortablejs';
 import dayjs from 'dayjs';
-import { perm } from '@/stores/useCurrentUser';
+import { perm, currentUser } from '@/stores/useCurrentUser';
 import { pageSizes, pageLayout, toParams, resetParams } from '@/utils/common';
 import { useRouteState, stringParam, numberParam } from '@/composables/useRouteState';
 import { queryFormTypeList, updateFormTypeOrder, deleteFormType, queryModelList, queryDictList } from '@/api/config';
@@ -131,8 +131,8 @@ const fetchData = async () => {
     data.value = content;
     total.value = Number(totalElements);
     // 左侧表单数随之更新（新增/彻底删除后无需重取类型列表）。只在总数确为该类型的全部表单时才可据此改数：
-    // 选中了具体类型、状态为“全部”、且不带查询条件
-    if (formType.value.id != null && status.value === -1 && Object.values(query).every((value) => value === undefined || value === '')) {
+    // 选中了具体类型、状态为“全部”、不带查询条件，且数据范围是全部（本组织、本人的范围里只看得到一部分表单）
+    if (formType.value.id != null && status.value === -1 && currentUser.dataScope === 1 && Object.values(query).every((value) => value === undefined || value === '')) {
       formType.value.formCount = total.value;
     }
   } finally {
@@ -408,7 +408,7 @@ const handleTask = (id: string) => {
             row-key="id"
             :data="data"
             @selection-change="(rows) => (selection = rows)"
-            @row-dblclick="(row) => handleEdit(row.id)"
+            @row-dblclick="(row) => !perm('form:update') && handleEdit(row.id)"
             @sort-change="handleSort"
           >
             <column-list :name="`form_${model.id}`">

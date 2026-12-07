@@ -139,12 +139,25 @@ watch(visible, async () => {
   submit.value = false;
   mode.value = 'create';
   blankCells.value = 'keep';
-  channelData.value = disableParentTree(toTree(await queryChannelList({ isArticlePermission: true, isReal: true })));
-  // 列表里选中的若是末级栏目，就作为默认栏目的初值
-  const selectable = (nodes: any[]): string[] => nodes.flatMap((node) => (node.children?.length > 0 ? selectable(node.children) : [node.id]));
+  channelData.value = disableLinkChannels(disableParentTree(toTree(await queryChannelList({ isArticlePermission: true, isReal: true }))));
+  // 列表里选中的若是可选的末级栏目，就作为默认栏目的初值
+  const selectable = (nodes: any[]): string[] => nodes.flatMap((node) => (node.children?.length > 0 ? selectable(node.children) : node.disabled ? [] : [node.id]));
   defaultChannelId.value = props.channelId != null && selectable(channelData.value).includes(props.channelId) ? props.channelId : undefined;
 });
 onBeforeUnmount(stopPolling);
+
+// “转向链接”“链接到第一个子栏目”放不了文章，服务端预检会拒绝，不让选为默认栏目
+const disableLinkChannels = (nodes: any[]): any[] => {
+  nodes.forEach((node) => {
+    if (node.type === 3 || node.type === 4) {
+      node.disabled = true;
+    }
+    if (node.children) {
+      disableLinkChannels(node.children);
+    }
+  });
+  return nodes;
+};
 
 const handleFileChange = (uploadFile: UploadFile) => {
   file.value = uploadFile.raw;
@@ -273,7 +286,7 @@ const handleBack = () => {
               <el-radio value="keep">{{ $t('article.import.blankCells.keep') }}</el-radio>
               <el-radio value="clear">{{ $t('article.import.blankCells.clear') }}</el-radio>
             </el-radio-group>
-            <div class="text-xs leading-5 text-gray-secondary">{{ $t('article.import.blankCells.tip') }}</div>
+            <div class="w-full text-xs leading-5 text-gray-secondary">{{ $t('article.import.blankCells.tip') }}</div>
           </el-form-item>
           <el-form-item v-if="!isUpdate" :label="$t('article.import.channel')">
             <el-tree-select
@@ -288,7 +301,7 @@ const handleBack = () => {
               default-expand-all
               class="w-full"
             />
-            <div class="text-xs leading-5 text-gray-secondary">{{ $t('article.import.channel.tip') }}</div>
+            <div class="w-full text-xs leading-5 text-gray-secondary">{{ $t('article.import.channel.tip') }}</div>
           </el-form-item>
           <el-form-item v-if="!isUpdate" :label="$t('article.import.duplicates')">
             <el-radio-group v-model="skipDuplicates">
@@ -301,7 +314,7 @@ const handleBack = () => {
               <el-radio :value="false">{{ $t('article.import.status.draft') }}</el-radio>
               <el-radio :value="true" :disabled="perm('article:submit')">{{ $t('article.import.status.submit') }}</el-radio>
             </el-radio-group>
-            <div class="text-xs leading-5 text-gray-secondary">{{ $t('article.import.status.tip') }}</div>
+            <div class="w-full text-xs leading-5 text-gray-secondary">{{ $t('article.import.status.tip') }}</div>
           </el-form-item>
         </el-form>
       </template>

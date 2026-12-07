@@ -209,7 +209,7 @@ const execute = async () => {
       <el-alert v-for="(text, index) in reasonRows" :key="index" :title="text" type="warning" :closable="false" class="mt-3" />
       <div v-if="selectable" class="mt-3">
         <!-- 服务商按次选择：与文章批量新增译文同一服务商空间（大模型 + 已配置的机器翻译引擎），多站点时取交集，默认全局“翻译服务商” -->
-        <el-select v-model="provider" class="w-72">
+        <el-select v-model="provider" :empty-values="[undefined, null]" class="w-72">
           <el-option :label="$t('channel.translateBatch.provider.none')" value="" />
           <el-option-group v-if="llmOptions.length > 0" :label="$t('article.i18n.batchTranslate.provider.llm')">
             <el-option v-for="item in llmOptions" :key="item.code" :label="item.name" :value="item.code" />

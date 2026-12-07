@@ -130,7 +130,7 @@ watch(visible, () => {
         <template #default="{ row }">
           <el-tag v-if="row.status === 'complete'" type="success" size="small">{{ $t(`processInstance.status.${row.status}`) }}</el-tag>
           <el-tag v-else-if="row.status === 'reject'" type="danger" size="small">{{ $t(`processInstance.status.${row.status}`) }}</el-tag>
-          <el-tag v-else-if="row.status === 'cancel'" type="info" size="small">{{ $t(`processInstance.status.${row.status}`) }}</el-tag>
+          <el-tag v-else-if="['cancel', 'delete', 'resubmit', 'stale'].includes(row.status)" type="info" size="small">{{ $t(`processInstance.status.${row.status}`) }}</el-tag>
           <el-tag v-else type="warning" size="small">{{ $t(`processInstance.status.${row.status}`) }}</el-tag>
         </template>
       </el-table-column>

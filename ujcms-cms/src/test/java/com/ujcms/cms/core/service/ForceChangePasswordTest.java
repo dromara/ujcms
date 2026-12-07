@@ -35,6 +35,10 @@ class ForceChangePasswordTest {
         // 仅 passwordEncoder / mapper / extMapper 参与本测试，其余依赖不被触达，传 null 即可
         service = new UserService(passwordEncoder, null, null, null, mapper, extMapper,
                 null, null, null, null, null, null);
+        // 改密随即结束这个账号在各处的登录（UserServiceEndAllLoginsTest），这里只关心“须改密”标记
+        service.setLoginSessionService(org.mockito.Mockito.mock(LoginSessionService.class));
+        service.setPersistentTokenRepository(org.mockito.Mockito.mock(
+                org.springframework.security.web.authentication.rememberme.PersistentTokenRepository.class));
     }
 
     @Test

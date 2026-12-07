@@ -88,7 +88,6 @@ public class GeneratorController {
         for (Site site : list) {
             Site fullSite = siteService.select(site.getId());
             if (fullSite != null) {
-                htmlService.deleteHomeHtml(fullSite);
                 htmlService.updateHomeHtml(fullSite);
             }
         }
@@ -100,7 +99,6 @@ public class GeneratorController {
     @OperationLog(module = "html", operation = "updateHome", type = OperationType.UPDATE)
     public ResponseEntity<Body> updateHomeHtml() {
         Site site = Contexts.getCurrentSite();
-        htmlService.deleteHomeHtml(site);
         htmlService.updateHomeHtml(site);
         return Responses.ok();
     }

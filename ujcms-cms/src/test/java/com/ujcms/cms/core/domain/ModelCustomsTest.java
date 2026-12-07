@@ -2,13 +2,18 @@ package com.ujcms.cms.core.domain;
 
 import org.junit.jupiter.api.Test;
 
+import com.ujcms.common.web.exception.Http400Exception;
+
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -66,5 +71,49 @@ class ModelCustomsTest {
         assertTrue(Model.MODEL_TYPES.containsAll(List.of("article", "channel", "topic", "blockItem", "form", "user",
                 "site", "global")));
         assertEquals(8, Model.MODEL_TYPES.size());
+    }
+
+    @Test
+    void numbersFollowThePrecision() {
+        Model model = model("[{\"code\":\"price\",\"name\":\"价格\",\"type\":\"number\",\"precision\":2},"
+                + "{\"code\":\"count\",\"name\":\"数量\",\"type\":\"number\"},"
+                + "{\"code\":\"level\",\"name\":\"等级\",\"type\":\"slider\",\"precision\":0}]");
+        Map<String, Object> values = new HashMap<>();
+        values.put("price", "3.456");
+        values.put("count", 3.0);
+        values.put("level", "");
+        Map<String, Object> assembled = model.sanitizeMap(values, null);
+        assertEquals(new BigDecimal("3.46"), assembled.get("price"));
+        assertEquals(3L, assembled.get("count"));
+        // 空字符串当作没有值
+        assertFalse(assembled.containsKey("level"));
+    }
+
+    @Test
+    void aDecimalInAnIntegerFieldIsAValidationError() {
+        Model model = model("[{\"code\":\"count\",\"name\":\"数量\",\"type\":\"number\"}]");
+        Http400Exception e = assertThrows(Http400Exception.class, () -> model.sanitizeMap(Map.of("count", "3.5"), null));
+        assertEquals("error.model.fieldIntegerRequired", e.getMessage());
+        e = assertThrows(Http400Exception.class, () -> model.sanitizeMap(Map.of("count", "abc"), null));
+        assertEquals("error.model.fieldNumberInvalid", e.getMessage());
+    }
+
+    @Test
+    void storedValuesStayReadableAfterThePrecisionChanges() {
+        // 先按两位小数存过，后来清空了精度：读取不报错，原样取出
+        Model model = model("[{\"code\":\"count\",\"name\":\"数量\",\"type\":\"number\"}]");
+        Map<String, Object> assembled = model.assembleMap("{\"count\":3.5}");
+        assertEquals(0, new BigDecimal("3.5").compareTo((BigDecimal) assembled.get("count")));
+        assertEquals(4L, model.assembleMap("{\"count\":4}").get("count"));
+    }
+
+    @Test
+    void storedStringKeysStayReadableAfterRebindingToANumberDictionary() {
+        // 字段从字符串键的字典改绑到数字键的字典（D031）：已存的字符串键原样取出，读取不报错；能转的照常转成数字
+        Model model = model("[{\"code\":\"color\",\"name\":\"颜色\",\"type\":\"select\",\"dataType\":\"number\"},"
+                + "{\"code\":\"tags\",\"name\":\"标签\",\"type\":\"checkbox\",\"dataType\":\"number\"}]");
+        Map<String, Object> assembled = model.assembleMap("{\"colorKey\":\"red\",\"tagsKey\":[\"7\",\"blue\"]}");
+        assertEquals("red", assembled.get("colorKey"));
+        assertEquals(java.util.List.of(7L, "blue"), assembled.get("tagsKey"));
     }
 }

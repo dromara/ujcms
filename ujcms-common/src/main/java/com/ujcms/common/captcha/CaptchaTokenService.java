@@ -204,7 +204,11 @@ public class CaptchaTokenService {
         if (count < 0 || count >= properties.getMaxAttempts()) {
             return Verdict.INCORRECT;
         }
-        // count == -1 代表已经被使用过
+        // 占用这道题：同时提交同一道题的请求只有一个能往下走（上面的次数是先读后写，挡不住同时到达的）
+        if (!cache.claim(parsed.signature)) {
+            return Verdict.INCORRECT;
+        }
+        // count == -1 代表已经被使用过（供 tryCaptcha 判断）
         cache.updateAttempts(parsed.signature, -1);
         return parsed.provider.verify(parsed.claims, parsed.answer) ? Verdict.OK : Verdict.INCORRECT;
     }

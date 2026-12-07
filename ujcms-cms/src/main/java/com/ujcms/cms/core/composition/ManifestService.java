@@ -131,6 +131,8 @@ public class ManifestService {
      * 安装期构成制品校验门槛（§12.1）。构造仅含该主题的候选快照并整体校验，
      * 在不触动当前快照的前提下判定新主题的 shapes/pages/settings 是否自洽
      * （Shape 引用可解析、字段类型已注册、模板绑定唯一等）。错误列表非空即安装应回滚。
+     * 同一主题键已在当前快照中（更新版本）时，再按重载的同一口径做兼容性分级：无迁移块覆盖的破坏性移除在换包前拒绝，
+     * 否则换包后的重载被拒，新模板已经生效而旧组件定义继续服务，直到重启。
      *
      * @param themeKey 规范化主题键（{@code {siteId}/{themeName}}）
      * @param themeDir 已解包的主题目录
@@ -140,7 +142,10 @@ public class ManifestService {
         try {
             RegistrySnapshot.Builder builder = RegistrySnapshot.builder();
             themeDirScanner.loadTheme(themeKey, themeDir, builder);
-            return snapshotValidator.validate(builder.build());
+            RegistrySnapshot candidate = builder.build();
+            List<String> errors = new ArrayList<>(snapshotValidator.validate(candidate));
+            errors.addAll(classifyAgainstCurrent(snapshotRef.get(), candidate));
+            return errors;
         } catch (CompositionLoadException e) {
             return List.of(e.getMessage());
         }

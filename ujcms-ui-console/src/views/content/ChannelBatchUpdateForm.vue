@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { batchUpdateChannel, queryChannelTemplates, queryArticleTemplates, type ChannelBatchField } from '@/api/content';
 import { queryModelList } from '@/api/config';
-import { queryProcessModelList } from '@/api/system';
+import { queryProcessDefinitionList } from '@/api/system';
 import { getModelData, mergeModelFields, arr2obj } from '@/data';
 import { currentUser } from '@/stores/useCurrentUser';
 import { findTreeItem } from '@/utils/tree';
@@ -131,7 +131,7 @@ const fetchLists = async () => {
     queryChannelTemplates(),
     queryArticleTemplates(),
     // 审核流程是商业版基础版的能力：以下的版本没有流程可选，只能清除已有的设置（与编辑表单一致）
-    currentUser.commercialTier > 0 ? queryProcessModelList({ category: 'sys_article', deployed: true }) : [],
+    currentUser.commercialTier > 0 ? queryProcessDefinitionList({ category: 'sys_article', latestVersion: true }) : [],
   ]);
   channelModelList.value = channelModels;
   articleModelList.value = articleModels;

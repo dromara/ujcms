@@ -38,7 +38,8 @@
     <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 pb-2 border-b border-slate-200">
       <span class="inline-flex items-center gap-1">
         <span class="size-3 inline-block">[@icon 'person-outline'/]</span>
-        ${messageBoard.user.username!messageBoard.nickname!'匿名网友'}
+        [#-- 匿名留言的 user 是用户 0（anonymous）：显示留言时填的称呼；会员显示昵称，没有昵称显示用户名 --]
+        [#if messageBoard.userId == 0]${messageBoard.nickname?has_content?then(messageBoard.nickname, '匿名网友')}[#else]${messageBoard.user.nickname?has_content?then(messageBoard.user.nickname, messageBoard.user.username)}[/#if]
       </span>
       <span class="inline-flex items-center gap-1">
         <span class="size-3 inline-block">[@icon 'schedule-outline'/]</span>

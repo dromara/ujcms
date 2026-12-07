@@ -9,6 +9,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -31,6 +33,7 @@ import com.ujcms.cms.core.service.args.ChannelArgs;
  */
 @Component
 public class HtmlGenerator extends AbstractGenerator {
+    private static final Logger logger = LoggerFactory.getLogger(HtmlGenerator.class);
     private final ChannelService channelService;
     private final HtmlService htmlService;
     private final SiteService siteService;
@@ -57,7 +60,6 @@ public class HtmlGenerator extends AbstractGenerator {
                 taskId -> {
                     handleArticle(taskId, site.getId(), htmlService::updateArticleHtml);
                     handleChannel(taskId, site.getId(), htmlService::updateChannelHtml);
-                    htmlService.deleteHomeHtml(site);
                     htmlService.updateHomeHtml(site);
                 });
     }
@@ -76,7 +78,6 @@ public class HtmlGenerator extends AbstractGenerator {
                     for (Site site : sites) {
                         handleArticle(taskId, site.getId(), htmlService::updateArticleHtml);
                         handleChannel(taskId, site.getId(), htmlService::updateChannelHtml);
-                        htmlService.deleteHomeHtml(site);
                         htmlService.updateHomeHtml(site);
                     }
                 });
@@ -106,8 +107,17 @@ public class HtmlGenerator extends AbstractGenerator {
             // 当前文章直接更新，以免导致404错误
             Article current = articleService.select(articleId);
             if (current != null && current.getSite().isHtmlEnabled()) {
-                htmlService.updateArticleHtml(current);
+                // 文章已经保存，模板出错不能让保存报错（新增时对话框会停在新增状态，再点保存就多出一篇）。
+                // 旧的静态页仍在（先生成后删除），出错记日志，修好模板后重新生成
+                try {
+                    htmlService.updateArticleHtml(current);
+                } catch (RuntimeException e) {
+                    logger.error("文章静态页生成失败。文章ID：{}", articleId, e);
+                }
                 // 文章所在栏目的列表页也变了——即使它没有上一篇、下一篇
+                channelIds.add(channelId);
+            } else if (current == null && isHtmlEnabled(article.getSiteId())) {
+                // 彻底删除：文章已不在，它所在栏目的列表页、首页仍链接着它，要重新生成
                 channelIds.add(channelId);
             }
             // 上一篇、下一篇文章
@@ -135,6 +145,26 @@ public class HtmlGenerator extends AbstractGenerator {
                     updateChannelsAndHome(channelIds, null);
                 }
         );
+    }
+
+    /**
+     * 撤下文章自己的静态页。站点开启了静态化而没有开启自动生成时，下线、删除也要立即撤下页面：手动生成只遍历已发布、
+     * 已归档的文章，不会删除它们的页面
+     *
+     * @param articleList 已下线或已删除的文章
+     */
+    public void removeArticleHtml(Collection<Article> articleList) {
+        for (Article article : articleList) {
+            Article current = articleService.select(article.getId());
+            if (current != null && !current.isNormal()) {
+                htmlService.updateArticleHtml(current);
+            }
+        }
+    }
+
+    private boolean isHtmlEnabled(Long siteId) {
+        Site site = siteService.select(siteId);
+        return site != null && site.isHtmlEnabled();
     }
 
     private static void collectNeighbor(@Nullable Article neighbor, Set<Long> articleIds, Set<Long> channelIds) {
@@ -169,7 +199,6 @@ public class HtmlGenerator extends AbstractGenerator {
         for (Long siteId : siteIds) {
             Site site = siteService.select(siteId);
             if (site != null) {
-                htmlService.deleteHomeHtml(site);
                 htmlService.updateHomeHtml(site);
             }
         }

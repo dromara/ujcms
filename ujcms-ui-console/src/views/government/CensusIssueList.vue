@@ -176,13 +176,13 @@ const handleDelete = async (ids: string[]) => {
           <el-table-column property="title" :label="$t('censusIssue.title')" min-width="180" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column property="word" :label="$t('censusIssue.word')" min-width="90" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="font-bold text-red-500">{{ row.word }}</span>
+              <span class="font-bold text-danger">{{ row.word }}</span>
             </template>
           </el-table-column>
           <el-table-column property="context" :label="$t('censusIssue.context')" min-width="200" show-overflow-tooltip></el-table-column>
           <el-table-column property="url" :label="$t('censusIssue.url')" min-width="220" show-overflow-tooltip>
             <template #default="{ row }">
-              <a v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" class="text-blue-500 hover:underline">{{ row.url }}</a>
+              <a v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ row.url }}</a>
             </template>
           </el-table-column>
           <el-table-column property="httpStatus" :label="$t('censusIssue.httpStatus')" min-width="100"></el-table-column>

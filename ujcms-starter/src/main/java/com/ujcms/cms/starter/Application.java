@@ -17,6 +17,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.support.SpringBootServletInitializer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.data.web.config.EnableSpringDataWebSupport;
@@ -25,7 +26,6 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.jspecify.annotations.NonNull;
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -33,30 +33,32 @@ import org.springframework.web.servlet.view.freemarker.FreeMarkerConfigurer;
 import org.springframework.web.servlet.view.freemarker.FreeMarkerViewResolver;
 
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
-import com.nimbusds.jose.KeyLengthException;
+import com.ujcms.cms.core.component.TemplateService;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.InstallService;
 import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.SiteService;
+import com.ujcms.cms.core.security.PreviewTrust;
+import com.ujcms.cms.core.service.LoginSessionService;
 import com.ujcms.cms.core.service.UserService;
-import com.ujcms.cms.core.composition.ManifestService;
 import com.ujcms.cms.core.composition.SandboxSiteRegistry;
 import com.ujcms.cms.core.composition.ThemeSettingsService;
 import com.ujcms.cms.core.support.HardenedFreeMarkerView;
+import com.ujcms.cms.core.support.HttpJsonMixins;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.cms.core.support.SecurityProperties;
 import com.ujcms.cms.core.web.support.BackendInterceptor;
+import com.ujcms.cms.core.web.support.ContextsCleanupInterceptor;
 import com.ujcms.cms.core.web.support.ExceptionResolver;
 import com.ujcms.cms.core.web.support.FrontendApiInterceptor;
 import com.ujcms.cms.core.web.support.FrontendInterceptor;
 import com.ujcms.cms.core.web.support.InstallGuardInterceptor;
+import com.ujcms.cms.core.web.support.MobileStaticPageInterceptor;
 import com.ujcms.cms.core.web.support.UrlRedirectInterceptor;
 import com.ujcms.common.freemarker.OsTemplateLoader;
 import com.ujcms.common.image.ImageHandler;
 import com.ujcms.common.image.ThumbnailatorHandler;
 import com.ujcms.common.misc.LongArrayToStringSerializer;
-import com.ujcms.common.security.jwt.HmacSm3JwsSigner;
-import com.ujcms.common.security.jwt.HmacSm3JwsVerifier;
 import com.ujcms.common.security.jwt.JwtProperties;
 import com.ujcms.common.web.DirectoryRedirectInterceptor;
 import com.ujcms.common.web.PathResolver;
@@ -125,43 +127,50 @@ public class Application extends SpringBootServletInitializer {
         return jacksonObjectMapperBuilder -> jacksonObjectMapperBuilder
                 .serializerByType(Long.class, ToStringSerializer.instance)
                 .serializerByType(Long.TYPE, ToStringSerializer.instance)
-                .serializerByType(long[].class, LongArrayToStringSerializer.INSTANCE);
+                .serializerByType(long[].class, LongArrayToStringSerializer.INSTANCE)
+                // 只对 HTTP 响应生效的注解（凭据只收不回），存库用的 Constants.MAPPER 不受影响
+                .postConfigurer(HttpJsonMixins::register);
     }
 
     @Configuration
     @EnableSpringDataWebSupport(pageSerializationMode = PageSerializationMode.VIA_DTO)
     public static class WebConfigurer implements WebMvcConfigurer {
         private final UserService userService;
+        private final LoginSessionService loginSessionService;
         private final SiteService siteService;
         private final OrgService orgService;
         private final ConfigService configService;
         private final InstallService installService;
         private final ThemeSettingsService themeSettingsService;
-        private final ManifestService manifestService;
         private final SandboxSiteRegistry sandboxSiteRegistry;
+        private final PreviewTrust previewTrust;
         private final Props props;
         private final Parser uaParser;
+        private final TemplateService templateService;
         private final ResourceLoader resourceLoader;
         private final ServletContext servletContext;
 
-        public WebConfigurer(UserService userService, SiteService siteService, OrgService orgService,
+        public WebConfigurer(UserService userService, @Lazy LoginSessionService loginSessionService,
+                             SiteService siteService, OrgService orgService,
                              ConfigService configService, InstallService installService,
                              ThemeSettingsService themeSettingsService,
-                             ManifestService manifestService,
                              ObjectProvider<SandboxSiteRegistry> sandboxSiteRegistry,
-                             Props props, Parser uaParser,
+                             Props props, Parser uaParser, TemplateService templateService,
                              ResourceLoader resourceLoader, ServletContext servletContext) {
             this.userService = userService;
+            // 延迟解析：登录会话 Service 依赖的 JwtProperties 是本配置类声明的 Bean，直接注入会成环
+            this.loginSessionService = loginSessionService;
+            this.previewTrust = new PreviewTrust(loginSessionService);
             this.siteService = siteService;
             this.orgService = orgService;
             this.configService = configService;
             this.installService = installService;
             this.themeSettingsService = themeSettingsService;
-            this.manifestService = manifestService;
             // 沙箱成员 seam（sandbox-preview-site S3）：商业 T2 装配注册实现；社区/基础版回落 NONE
             this.sandboxSiteRegistry = sandboxSiteRegistry.getIfAvailable(() -> SandboxSiteRegistry.NONE);
             this.props = props;
             this.uaParser = uaParser;
+            this.templateService = templateService;
             this.resourceLoader = resourceLoader;
             this.servletContext = servletContext;
         }
@@ -191,27 +200,11 @@ public class Application extends SpringBootServletInitializer {
         }
 
         /**
-         * JWT 签名。使用国密 HmacSM3。
-         */
-        @Bean
-        public HmacSm3JwsSigner hmacSm3JwsSigner() throws KeyLengthException {
-            return new HmacSm3JwsSigner(jwtProperties().getSecret());
-        }
-
-        /**
-         * JWT 验证。使用国密 HmacSM3。
-         */
-        @Bean
-        public HmacSm3JwsVerifier hmacSm3JwsVerifier() throws KeyLengthException {
-            return new HmacSm3JwsVerifier(jwtProperties().getSecret());
-        }
-
-        /**
          * 后台拦截器
          */
         @Bean
         public BackendInterceptor backendInterceptor() {
-            return new BackendInterceptor(userService, siteService, orgService, props);
+            return new BackendInterceptor(loginSessionService, siteService, orgService, props);
         }
 
         /**
@@ -220,7 +213,7 @@ public class Application extends SpringBootServletInitializer {
         @Bean
         public FrontendInterceptor frontendInterceptor() {
             return new FrontendInterceptor(userService, siteService, configService, themeSettingsService,
-                    manifestService, sandboxSiteRegistry, uaParser);
+                    sandboxSiteRegistry, previewTrust, templateService, uaParser);
         }
 
         /**
@@ -228,7 +221,7 @@ public class Application extends SpringBootServletInitializer {
          */
         @Bean
         public FrontendApiInterceptor frontendApiInterceptor() {
-            return new FrontendApiInterceptor(userService);
+            return new FrontendApiInterceptor(userService, previewTrust);
         }
 
         /**
@@ -249,6 +242,14 @@ public class Application extends SpringBootServletInitializer {
         }
 
         /**
+         * 手机端静态页拦截器
+         */
+        @Bean
+        public MobileStaticPageInterceptor mobileStaticPageInterceptor() {
+            return new MobileStaticPageInterceptor(siteService, configService, resourceLoader, uaParser);
+        }
+
+        /**
          * 目录重定向拦截器。支持访问
          */
         @Bean
@@ -258,6 +259,8 @@ public class Application extends SpringBootServletInitializer {
 
         @Override
         public void addInterceptors(InterceptorRegistry registry) {
+            // 线程变量清理：排在最前、不排除任何地址，带点的前台路由（站点地图等）不经过前台拦截器，靠它清掉当前站点
+            registry.addInterceptor(new ContextsCleanupInterceptor());
             // 错误页面和带点的文件请求 jquery.js bootstrap.min.css 都不经过拦截器
             registry.addInterceptor(timerInterceptor()).excludePathPatterns(ERROR_PATH_PATTERN, EXTENSION_PATH_PATTERN);
             // 后台拦截器
@@ -267,6 +270,9 @@ public class Application extends SpringBootServletInitializer {
             registry.addInterceptor(installGuardInterceptor())
                     .excludePathPatterns(API + "/**", FRONTEND_API + "/**", "/cp", "/cp/**",
                             ERROR_PATH_PATTERN, EXTENSION_PATH_PATTERN);
+            // 手机端静态页拦截器：手机访问电脑端静态页时转发到手机端静态页。要拦截 .html 文件，不排除带点的请求
+            registry.addInterceptor(mobileStaticPageInterceptor())
+                    .excludePathPatterns(API + "/**", FRONTEND_API + "/**", "/cp", "/cp/**", ERROR_PATH_PATTERN);
             // 目录重定向拦截器
             if (props.isFileToDir() || props.isDirToFile()) {
                 registry.addInterceptor(directoryRedirectInterceptor())
@@ -282,12 +288,6 @@ public class Application extends SpringBootServletInitializer {
             registry.addInterceptor(frontendApiInterceptor())
                     .addPathPatterns(API + "/**", FRONTEND_API + "/**")
                     .excludePathPatterns(BACKEND_API + "/**");
-        }
-
-        @Override
-        public void addCorsMappings(@NonNull CorsRegistry registry) {
-            // 允许 api 跨域
-            //registry.addMapping(API + "/**").allowedOrigins("*").allowedMethods("GET", "POST").allowCredentials(true)
         }
 
         @Override
@@ -321,12 +321,18 @@ public class Application extends SpringBootServletInitializer {
          * 以移除模板中实时的 {@code Application}/{@code Session}/{@code Request} 等 Servlet 作用域变量，
          * 防止后台模板编辑功能（SSTI）经其取得 ServletContext/Spring 容器引用提权为 RCE。
          * Bean 名称须为 {@code freeMarkerViewResolver}，以替换自动配置的同名 Bean。
+         * <p>
+         * 视图对象按视图名缓存（{@code spring.freemarker.cache} 默认为 false）：不缓存时每次渲染都新建视图，新建时在容器里
+         * 按类型查找 FreeMarker 配置，约占前台页面一成的 CPU。缓存的只是视图对象，模板内容仍由 FreeMarker 按修改时间重新加载；
+         * 主题模板在渲染前已由前台拦截器确认存在（不存在时 404），找不到的视图不缓存，之后新建的模板照常可用
          */
         @Bean
         public FreeMarkerViewResolver freeMarkerViewResolver(FreeMarkerProperties properties) {
             FreeMarkerViewResolver resolver = new FreeMarkerViewResolver();
             properties.applyToMvcViewResolver(resolver);
             resolver.setViewClass(HardenedFreeMarkerView.class);
+            resolver.setCache(true);
+            resolver.setCacheUnresolved(false);
             return resolver;
         }
 

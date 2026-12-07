@@ -9,7 +9,7 @@ export const useSysConfigStore = defineStore('ujcmsSysConfigStore', {
     base: {
       uploadUrlPrefix: '/uploads',
       filesExtensionBlacklist: 'exe,com,bat,jsp,jspx,asp,aspx,php',
-      uploadsExtensionBlacklist: 'exe,com,bat,jsp,jspx,asp,aspx,php,html,htm,xhtml,xml,shtml,shtm',
+      uploadsExtensionBlacklist: 'exe,com,bat,jsp,jspx,asp,aspx,php,html,htm,xhtml,xht,xml,shtml,shtm,svg,svgz,xsl,xslt,js,mjs,hta,swf',
     } as any,
     upload: {
       imageTypes: 'jpg,jpeg,png,gif',

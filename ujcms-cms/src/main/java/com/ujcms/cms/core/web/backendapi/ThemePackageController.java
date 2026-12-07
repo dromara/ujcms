@@ -22,6 +22,7 @@ import com.ujcms.cms.core.service.ThemeInstallService.ActivateTarget;
 import com.ujcms.cms.core.service.ThemeInstallService.SeedScope;
 import com.ujcms.cms.core.service.ThemePackageService;
 import com.ujcms.cms.core.support.UrlConstants;
+import com.ujcms.cms.core.web.support.SiteAccess;
 import com.ujcms.common.web.Responses;
 import com.ujcms.common.web.Responses.Body;
 import com.ujcms.common.web.exception.Http400Exception;
@@ -48,9 +49,11 @@ import org.jspecify.annotations.Nullable;
 @RequestMapping(UrlConstants.BACKEND_API + "/core/theme-package")
 public class ThemePackageController {
     private final ThemePackageService service;
+    private final SiteAccess siteAccess;
 
-    public ThemePackageController(ThemePackageService service) {
+    public ThemePackageController(ThemePackageService service, SiteAccess siteAccess) {
         this.service = service;
+        this.siteAccess = siteAccess;
     }
 
     @GetMapping
@@ -78,6 +81,8 @@ public class ThemePackageController {
     @OperationLog(module = "themePackage", operation = "install", type = OperationType.CREATE)
     public ThemeInstallReport install(@RequestBody @NotNull InstallParams params) {
         SeedScope seedScope = params.seedScope() != null ? parseSeedScope(params.seedScope()) : SeedScope.NONE;
+        // 装到哪个站点由请求体指定：须是操作者进得去的站点
+        siteAccess.requireEnterable(params.siteId());
         return service.install(params.packageId(), params.siteId(), params.themeName(),
                 params.activate(), seedScope);
     }

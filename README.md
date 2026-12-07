@@ -19,13 +19,13 @@ UJCMS 是一款基于 Java 的开源企业级网站内容管理系统（Java CMS
 
 **后端**
 
-* JDK 17 或 21
+* JDK 17、21 或 25
 * MySQL 8.0 (5.7.22+, 8.0.20+)
 * Tomcat 10.1+ (仅 WAR 部署时需要)
 
 **前端**
 
-* Node 22.12+
+* Node 22.13+
 * 可设置淘宝 npm 镜像加速：`npm config set registry https://registry.npmmirror.com/`
 * pnpm（如未安装，执行 `npm install -g pnpm`）
 
@@ -71,7 +71,7 @@ npm --prefix ujcms-starter/src/main/webapp/themes/1/default run build:vendor
 将后台前端编译到 `ujcms-starter/src/main/webapp/cp`（该目录不纳入版本库），以便直接访问（可不必启动后台前端）：
 
 ```bash
-pnpm --dir ujcms-ui-console install
+pnpm --dir ujcms-ui-console install --frozen-lockfile
 pnpm --dir ujcms-ui-console build:starter
 ```
 
@@ -83,7 +83,7 @@ pnpm --dir ujcms-ui-console build:starter
 ./mvnw clean spring-boot:run
 ```
 
-> 如使用 IntelliJ IDEA 的 `Run` 方式启动，则需要在 `Edit configurations...` 中点击 `Modify options`，勾选 `Working directory`，选择 `ujcms-starter` 项目作为工作路径，否则访问前台会出现找不到模板的错误：`No static resource 1/default/index.`。
+> 如使用 IntelliJ IDEA 的 `Run` 方式启动，则需要在 `Edit configurations...` 中点击 `Modify options`，勾选 `Working directory`，选择 `ujcms-starter` 项目作为工作路径，否则访问前台会出现找不到模板的错误：`No static resource 1/default/templates/index.`。
 
 > 如程序无法正常编译，通常是因为 maven 没有正确下载 jar 依赖包。可以尝试在 IntelliJ IDEA 的 `Maven` 窗口点击刷新按钮 `Reload All Maven Projects` 按钮，尝试重新下载 jar 依赖包，或者点击菜单 `Build` - `Rebuild Project` 重新编译项目。
 
@@ -117,7 +117,7 @@ ujcms.install.admin.username: admin
 ujcms.install.admin.password: password
 ```
 
-> 无人值守安装请勿将示例密码部署到公网环境；如已使用，请在首次登录后尽快修改，并妥善保管管理员账号。清单的完整字段（预设令牌、多站点、第三方登录、AI 服务商、Docker 环境变量等）见 [安装指南](docs/guide/install-flow.zh.md)。
+> 无人值守安装请勿将示例密码部署到公网环境；如已使用，请在首次登录后尽快修改，并妥善保管管理员账号。清单的完整字段（预设令牌、多站点、第三方登录、AI 服务商等）见[安装向导与无人值守安装](https://docs.ujcms.com/install/install-flow.html)，Docker 的环境变量写法见 [Docker 部署](https://docs.ujcms.com/install/docker.html)。
 
 使用手机访问前台或者使用浏览器模拟手机访问前台，会自适应显示手机端的界面。
 
@@ -127,7 +127,7 @@ ujcms.install.admin.password: password
 
 程序启动时出现 `LockException: Could not acquire change log lock` 或 `Waiting for changelog lock...` 错误信息。解决办法：将数据库 `databasechangeloglock` 和 `flw_ev_databasechangeloglock` 表中数据清空（**请注意**，不是 `databasechangelog` 和 `flw_ev_databasechangelog` 表），或者删除数据库所有表（也可重建数据库），再次启动程序即可。原因：程序启动时会自动创建、升级数据库表结构，如果此时强行关闭程序，再次启动可能会出现这个问题。
 
-程序启动时出现 `Specified key was too long; max key length is 767 bytes` 错误信息。解决办法：设置 MySQL 参数 `innodb_large_prefix=ON`。原因：从 MySQL 5.7.7 开始，`innodb_large_prefix` 参数默认已设置为 `ON`，但第三方面板或云服务商提供的 MySQL 可能修改默认配置。
+程序启动时出现 `Specified key was too long; max key length is 767 bytes` 错误信息。原因：第三方面板或云服务商提供的 MySQL 可能修改了默认配置。解决办法：MySQL 8.0 检查参数 `innodb_default_row_format`，应为默认的 `DYNAMIC`；MySQL 5.7 还要检查 `innodb_large_prefix` 为 `ON`（5.7.7 起默认开启）。改回后删除并重建数据库，再启动程序。MySQL 8.0 已没有 `innodb_large_prefix` 参数，在配置文件里写它会导致 MySQL 无法启动。
 
 ## 前台模板
 
@@ -144,7 +144,7 @@ ujcms.install.admin.password: password
 将后台前端编译到 `ujcms-starter/src/main/webapp/cp`：
 
 ```bash
-pnpm --dir ujcms-ui-console install
+pnpm --dir ujcms-ui-console install --frozen-lockfile
 pnpm --dir ujcms-ui-console build:starter
 ```
 
@@ -189,7 +189,7 @@ war 部署要使用解压模式，tomcat 默认就是解压模式。如 tomcat �
 将后台前端编译到 `ujcms-starter/src/main/webapp/cp`：
 
 ```bash
-pnpm --dir ujcms-ui-console install
+pnpm --dir ujcms-ui-console install --frozen-lockfile
 pnpm --dir ujcms-ui-console build:starter
 ```
 
@@ -291,14 +291,13 @@ lower_case_table_names=2
 
 ## 结构说明
 
-* ujcms-code-generator: 代码生成器
 * ujcms-common: 公共工具库
 * ujcms-cms: CMS 核心功能
 * ujcms-starter: Spring Boot 启动模块
 * ujcms-ui-console: 后台管理前端
 * ujcms-ui-ssr-vue: 前后端分离（Headless）示例站点，基于 Nuxt，仅调用公共 REST API
 
-源码注释中引用的 `docs/spec/...`、`docs/decisions/...` 是维护者的内部设计记录，用作稳定的追溯标识，不随仓库发布；阅读与构建均不依赖它们。
+源码注释中引用的 `docs/...` 路径用作稳定的追溯标识：`docs/` 目录不随仓库发布，阅读与构建均不依赖它。其中 `docs/guide/<栏目>/<名称>.zh.md` 是手册中的一篇，在文档站上是 `https://docs.ujcms.com/<栏目>/<名称>.html`；`docs/spec/...`、`docs/decisions/...` 是维护者的内部设计记录。
 
 ## 第三方软件
 
@@ -317,4 +316,4 @@ UJCMS 采用 `GPL-3.0` 与 `商业授权` 双重许可（Dual License）模式�
 
 QQ 交流群：626599871
 
-微信交流群：![UJCMS 交流群](docs/images/ujcms-group.png)
+微信交流群：![UJCMS 交流群](https://www.ujcms.com/themes/1/default/assets/img/wechat_group.png)

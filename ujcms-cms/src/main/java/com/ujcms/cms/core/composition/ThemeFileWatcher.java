@@ -252,7 +252,7 @@ public class ThemeFileWatcher implements SmartLifecycle {
 
     private void registerTree(Path start, int startDepth) throws IOException {
         WatchService service = this.watchService;
-        if (service == null) {
+        if (service == null || startDepth > MAX_REGISTER_DEPTH) {
             return;
         }
         try (Stream<Path> stream = Files.walk(start, MAX_REGISTER_DEPTH - startDepth)) {
@@ -278,7 +278,8 @@ public class ThemeFileWatcher implements SmartLifecycle {
             lifecycleLock.withSiteLocks(sites,
                     () -> manifestService.scanAll(RegistryReload.SOURCE_WATCHER, null));
         } catch (RuntimeException e) {
-            logger.warn("Theme watcher rescan failed, old snapshot stays: {}", e.getMessage());
+            // ERROR：默认配置的日志级别是 ERROR，WARN 不输出；低于高级版没有诊断页，这一行是主题作者唯一能看到原因的地方
+            logger.error("Theme watcher rescan failed, old snapshot stays: {}", e.getMessage());
         }
     }
 }

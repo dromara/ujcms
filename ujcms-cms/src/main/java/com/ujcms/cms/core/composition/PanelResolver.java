@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.composition;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.composition.sources.DataTemplateResolver;
 import com.ujcms.cms.core.composition.sources.ResolvedItem;
 import com.ujcms.cms.core.domain.Placement;
@@ -42,10 +43,12 @@ public class PanelResolver {
     private final RefResolver refResolver;
     private final PanelResolveCache resolveCache;
     private final MeterRegistry meterRegistry;
+    private final BrowsePermission browsePermission;
 
     public PanelResolver(ManifestService manifestService, SettingsResolver settingsResolver,
                          DataTemplateResolver dataTemplateResolver, ThemeSettingsService themeSettingsService,
-                         RefResolver refResolver, PanelResolveCache resolveCache, MeterRegistry meterRegistry) {
+                         RefResolver refResolver, PanelResolveCache resolveCache, MeterRegistry meterRegistry,
+                         BrowsePermission browsePermission) {
         this.manifestService = manifestService;
         this.settingsResolver = settingsResolver;
         this.dataTemplateResolver = dataTemplateResolver;
@@ -53,6 +56,7 @@ public class PanelResolver {
         this.refResolver = refResolver;
         this.resolveCache = resolveCache;
         this.meterRegistry = meterRegistry;
+        this.browsePermission = browsePermission;
     }
 
     /**
@@ -67,9 +71,10 @@ public class PanelResolver {
         if (ctx.preview()) {
             return doResolve(placement, ctx, snapshot);
         }
+        // 查询条目按访问者的浏览权限过滤（BrowsePermission），缓存按受限的用户组分开存放
         String key = PanelResolveCache.key(placement.getSiteId(), placement.getPageRef(),
                 placement.getSlotName() + "#panel:" + placement.getId(), ctx.themeKey(),
-                ctx.ctxKey(), snapshot.getContentHash());
+                ctx.ctxKey(), browsePermission.browseGroupId(), snapshot.getContentHash());
         return resolveCache.getPanel(key, () -> doResolve(placement, ctx, snapshot));
     }
 
@@ -91,6 +96,11 @@ public class PanelResolver {
                     placement.getSiteId(), ctx);
             // 读取期装饰（§9.2 步骤 5 的口径）：themeColor 按调色板解析；引用字段展开为摘要
             Map<String, Object> palette = themeSettingsService.paletteByThemeKey(ctx.themeKey());
+            // 面板设置里的 themeColor 同样补 resolvedValue（与条目字段一致），模板写 settings.x.resolvedValue 即可
+            Map<String, Object> contract = settings.contract();
+            if (palette != null && !palette.isEmpty()) {
+                contract = ThemeColorResolver.resolve(shape.getSettings(), contract, palette);
+            }
             List<Map<String, Object>> items = new ArrayList<>(entries.size());
             for (ResolvedItem entry : entries) {
                 Map<String, Object> data = entry.data();
@@ -100,7 +110,7 @@ public class PanelResolver {
                 items.add(refResolver.resolve(shape.getFields(), data));
             }
             return new ResolvedRegion.Panel(String.valueOf(placement.getId()), component, shape.getVersion(),
-                    settings.contract(), items, enabled, visibility);
+                    contract, items, enabled, visibility);
         } finally {
             // §19.2：真实解析耗时（缓存未命中 / 预览），v2 面板以固定来源标签打点
             meterRegistry.timer(METRIC_RESOLVE, "sourceKind", SOURCE_TAG)

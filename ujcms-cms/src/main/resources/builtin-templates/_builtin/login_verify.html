@@ -1,0 +1,78 @@
+[#-- 前台登录的第二因子验证页（系统内置）。主题提供 templates/mem_login_verify.html 时不用这个页面。
+     模型：loginStep.method（sms / totp）、loginStep.maskedMobile、loginStep.message。 --]
+[#include 'login_layout.html'/]
+[#assign sms = (loginStep.method!'sms') == 'sms'/]
+[@page title='登录验证']
+[#escape x as (x)!?html]
+<h1>登录验证</h1>
+[#if sms]
+<p>密码正确。为了账号安全，还要验证发到手机 <strong>${loginStep.maskedMobile!}</strong> 的短信验证码。</p>
+[#else]
+<p>密码正确。为了账号安全，请输入手机上验证器 App 当前显示的 6 位动态口令。</p>
+[/#if]
+<div id="alert" class="alert" role="alert" [#if !(loginStep.message??)]hidden[/#if]>${loginStep.message!}</div>
+<form action="${ctx}/login/verify" method="post" autocomplete="off">
+  <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
+  <label for="code">[#if sms]短信验证码[#else]动态口令[/#if]</label>
+  <div class="row">
+    <input id="code" name="code" type="text" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus>
+    [#if sms]<button id="send" type="button" class="plain">获取验证码</button>[/#if]
+  </div>
+  <button type="submit" class="submit">验证并登录</button>
+</form>
+[#if sms]
+<script nonce="${csp_nonce!''}">
+(function () {
+  var button = document.getElementById('send');
+  var alertBox = document.getElementById('alert');
+  var timer = 0;
+  function show(message, note) {
+    alertBox.textContent = message;
+    alertBox.className = note ? 'alert note' : 'alert';
+    alertBox.hidden = false;
+  }
+  function countdown(seconds) {
+    clearInterval(timer);
+    var left = seconds;
+    button.disabled = left > 0;
+    button.textContent = left > 0 ? left + ' 秒后可重发' : '获取验证码';
+    if (left <= 0) return;
+    timer = setInterval(function () {
+      left -= 1;
+      if (left <= 0) { clearInterval(timer); button.disabled = false; button.textContent = '重新获取'; return; }
+      button.textContent = left + ' 秒后可重发';
+    }, 1000);
+  }
+  function send() {
+    button.disabled = true;
+    fetch('${ctx?js_string}/login/verify/send', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-TOKEN': '${_csrf.token?js_string}', 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    }).then(function (data) {
+      if (data.status === 0) {
+        show('验证码已发送，请查看手机短信。', true);
+        countdown(Number(data.result.cooldownSeconds) || 60);
+        document.getElementById('code').focus();
+      } else if (data.status === 1021) {
+        window.location.href = '${ctx?js_string}/login';
+      } else {
+        show(data.message || '验证码发送失败');
+        button.disabled = false;
+      }
+    }).catch(function () {
+      show('验证码发送失败，请稍后再试');
+      button.disabled = false;
+    });
+  }
+  button.addEventListener('click', send);
+  // 进入页面即发送一次：60 秒内重复请求不会再发一条短信，返回的是刚才那一条
+  send();
+})();
+</script>
+[/#if]
+[/#escape]
+[/@page]

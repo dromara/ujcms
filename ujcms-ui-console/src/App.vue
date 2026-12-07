@@ -4,6 +4,7 @@ import { ElConfigProvider } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { getElementPlusLocale } from '@/i18n';
 import ReLoginDialog from '@/views/ReLoginDialog.vue';
+import ConfirmPasswordDialog from '@/views/ConfirmPasswordDialog.vue';
 
 const { locale } = useI18n({ useScope: 'global' });
 const lang = computed(() => getElementPlusLocale(locale.value as string));
@@ -18,7 +19,9 @@ const lang = computed(() => getElementPlusLocale(locale.value as string));
     <router-view v-slot="{ Component, route }">
       <component :is="Component" :key="route.name === 'Builder' ? route.fullPath : undefined" />
     </router-view>
-    <!-- 会话超时后的就地重新登录框。放在此处而非 Layout：构建器等全屏路由不经过 Layout，而令牌刷新定时器全局运行 -->
+    <!-- 会话结束后的就地重新登录框，以及敏感操作的再次验证框。放在此处而非 Layout：构建器等全屏路由不经过 Layout，
+         而接口答复 401、要求再次验证在哪个页面都可能发生 -->
     <re-login-dialog />
+    <confirm-password-dialog />
   </el-config-provider>
 </template>

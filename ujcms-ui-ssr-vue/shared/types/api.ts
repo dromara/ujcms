@@ -105,6 +105,8 @@ export interface ApiBody<TResult = unknown> {
  */
 export interface Channel {
   id: string;
+  /** 1: article list, 2: single page, 3: external link, 4: first child link. */
+  type?: number;
   siteId?: string;
   parentId?: string | null;
   name?: string;
@@ -603,8 +605,6 @@ export interface PublicUser {
   id: string;
   username: string;
   nickname?: string | null;
-  gender?: number | null;
-  birthday?: string | null;
   location?: string | null;
   bio?: string | null;
   avatar?: string | null;

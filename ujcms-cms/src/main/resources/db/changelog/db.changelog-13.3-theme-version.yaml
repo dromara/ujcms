@@ -1,0 +1,16 @@
+databaseChangeLog:
+  - changeSet:
+      id: 13.3-widen-theme-state-version
+      author: UJCMS
+      changes:
+        - modifyDataType:
+            tableName: ujcms_theme_state
+            columnName: version_
+            newDataType: VARCHAR(50)
+  - changeSet:
+      id: 13.3-restore-theme-state-version-remark-mysql
+      author: UJCMS
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: alter table ujcms_theme_state modify version_ varchar(50) null comment '主题版本(来自theme.manifest.json)'

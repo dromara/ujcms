@@ -53,6 +53,7 @@
   "marketplace.connection.reconnectRequired": "应用市场连接已失效，请重新连接账号",
   "marketplace.connection.disconnectConfirm": "断开后将远程吊销本实例的访问授权，已安装主题不受影响。确定断开？",
   "marketplace.connection.disconnected": "已断开应用市场账号",
+  "marketplace.connection.disconnectedLocally": "已在本站断开应用市场账号，但应用市场暂时连不上，市场上的授权没有撤销：请到应用市场网站的“连接的站点”里断开本站",
   "marketplace.connection.connectHint": "连接账号后可安装已购买的付费主题",
   "marketplace.owned": "已购买",
   "marketplace.updateAvailable": "可更新 v{version}",

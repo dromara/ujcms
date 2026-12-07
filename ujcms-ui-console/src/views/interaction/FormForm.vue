@@ -26,6 +26,7 @@ import ReviewFormProperties from '@/views/content/components/ReviewFormPropertie
 import ReviewDelegate from '@/views/content/components/ReviewDelegate.vue';
 import ReviewTransfer from '@/views/content/components/ReviewTransfer.vue';
 import ReviewBack from '@/views/content/components/ReviewBack.vue';
+import { customFieldRules } from '@/views/config/components/fieldRules';
 
 defineOptions({
   name: 'FormForm',
@@ -234,7 +235,7 @@ const handleExecute = async (action: string, id: string) => {
         <el-row>
           <template v-for="field in fields" :key="field.code">
             <el-col :span="field.double ? 12 : 24">
-              <el-form-item :prop="`customs.${field.code}`" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+              <el-form-item :prop="`customs.${field.code}`" :rules="customFieldRules(field, $t)">
                 <template #label><label-tip :label="field.name" /></template>
                 <field-item v-model="values.customs[field.code]" v-model:model-key="values.customs[field.code + 'Key']" :field="field"></field-item>
               </el-form-item>

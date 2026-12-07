@@ -13,7 +13,6 @@ import com.ujcms.cms.core.web.support.Redirects;
 import com.ujcms.common.file.FileHandler;
 import com.ujcms.common.web.PathResolver;
 import com.ujcms.common.web.Servlets;
-import com.ujcms.common.web.exception.Http403Exception;
 import com.ujcms.common.web.exception.Http404Exception;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -66,12 +65,13 @@ public class ArticleController {
 
     /**
      * 文章路径段（固定链接 D7，docs/spec/permalinks/plan.md）：{@code {id}}、{@code {id}-{slug}}、{@code {slug}} 三形态
-     * 均可解析，与站点当前形态无关；非规范形 301 至规范形，因此切换形态不破坏既有外链。
+     * 均可解析，与站点当前形态无关；非规范形 301 至规范形，因此切换形态不破坏既有外链。预览请求跳转时不丢预览参数，
+     * 见 {@link #canonicalUrl}。
      */
     @GetMapping({UrlConstants.ARTICLE + "/{key:[\\w-]+}", UrlConstants.ARTICLE + "/{key:[\\w-]+}/{page:[\\d]+}"})
     public Object article(Site site, @PathVariable String key, @PathVariable(required = false) Integer page,
                           @RequestParam(defaultValue = "false") boolean preview,
-                          HttpServletResponse response, Map<String, Object> modelMap) {
+                          HttpServletRequest request, HttpServletResponse response, Map<String, Object> modelMap) {
         User user = Contexts.findCurrentUser();
         Article article = validateArticle(resolveArticle(site, key), site, user, preview);
         if (StringUtils.isNotBlank(article.getLinkUrl())) {
@@ -79,7 +79,7 @@ public class ArticleController {
         }
         int validPage = Constants.validPage(page);
         if (!key.equals(article.urlKey())) {
-            return Redirects.permanent(response, article.getUrl(validPage));
+            return Redirects.permanent(response, canonicalUrl(article, validPage, preview, request));
         }
         Channel channel = channelService.select(article.getChannelId());
         modelMap.put("article", article);
@@ -99,17 +99,41 @@ public class ArticleController {
         return site.assembleTemplate(effective.template());
     }
 
+    /**
+     * 非规范形要跳转到的地址。
+     * <p>
+     * 预览请求（文章预览 {@code preview=true}、已放行的插槽预览 {@code _preview=draft}、主题预览 {@code _theme=}）跳到
+     * 规范形的<b>动态</b>地址，并带上原来的查询串：预览凭的是查询串里的标记和令牌，跳转时丢了就成了普通访问，没有发布的
+     * 文章回 404；开启静态化的站点 {@code getUrl} 给的是静态页地址，没有发布的文章没有静态页，静态页也不认这些参数。
+     * <p>
+     * 其余请求照旧跳到文章的地址（开启静态化时是静态页），不带查询串。
+     */
+    private static String canonicalUrl(Article article, int page, boolean preview, HttpServletRequest request) {
+        boolean previewing = preview || Contexts.isSlotPreview() || Contexts.findThemePreview() != null;
+        if (!previewing) {
+            return article.getUrl(page);
+        }
+        String url = article.getDynamicUrl(page);
+        // 查询串原样带上（仍是请求行里的编码形式）
+        String query = request.getQueryString();
+        return StringUtils.isBlank(query) ? url : url + "?" + query;
+    }
+
     @GetMapping({"/download-file/{id:[\\d]+}", "/download-file/{id:[\\d]+}/{index:[\\d]+}"})
     public void download(Site site, @PathVariable Long id, @PathVariable(required = false) Integer index,
                          @RequestParam long time, @NotNull String key,
                          @RequestParam(defaultValue = "false") boolean preview,
-                         HttpServletRequest request, HttpServletResponse response) throws IOException {
+                         HttpServletResponse response) throws IOException {
+        // 签名不对、地址过期，登录也不能下载：直接回答 403。抛 Http403Exception（AccessDeniedException）时，
+        // 前台的安全过滤链会把未登录的访客转到登录页，登录以后仍是 403
         if (!Utils.validateDownloadKey(key, id, time, props.getDownloadSecret())) {
-            throw new Http403Exception("Download Key Invalid");
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, "Download Key Invalid");
+            return;
         }
         int expires = 24 * 60 * 60 * 1000;
         if (System.currentTimeMillis() - time > expires) {
-            throw new Http403Exception("Download Key Expired");
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, "Download Key Expired");
+            return;
         }
         User user = Contexts.findCurrentUser();
         Article article = validateArticle(id, site, user, preview);
@@ -141,7 +165,7 @@ public class ArticleController {
         if (!fileHandler.isFile(filename)) {
             throw new Http404Exception("Article file not found: " + fileUrl);
         }
-        Servlets.setAttachmentHeader(request, response,
+        Servlets.setAttachmentHeader(response,
                 Optional.ofNullable(fileName).filter(StringUtils::isNotBlank)
                         .orElseGet(() -> FilenameUtils.getName(fileUrl)));
         try (OutputStream output = response.getOutputStream()) {

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -89,7 +90,7 @@ class ThemeSeedImporterTest {
                 mock(com.ujcms.cms.core.mapper.BlockMapper.class),
                 mock(com.ujcms.cms.ext.mapper.VoteMapper.class),
                 placementService, regionService, themeSettingsService, manifestService, settingsResolver,
-                new CompositionSchemas(), new SnowflakeSequence(0, 0), assetCopier);
+                new CompositionSchemas(), new SnowflakeSequence(0, 0), assetCopier, ExportWorld.fieldTypeRegistry());
         // savePanel 为新面板分配并回显投放ID、更新沿用既有ID（真实实现亦如此），供区域树装配
         when(placementService.savePanel(any(Placement.class), any(SlotDef.class)))
                 .thenAnswer(inv -> {
@@ -113,9 +114,36 @@ class ThemeSeedImporterTest {
                               "constraints": { "maxRows": 5, "maxPanelsPerColumn": 3 } } } }
                 """;
         String themeKey = ThemeSettingsService.themeKey(SITE, THEME);
-        return RegistrySnapshot.builder()
+        return withShapes(RegistrySnapshot.builder(), themeKey)
                 .addThemeManifest(themeKey, manifestLoader.load(manifestJson, "x"), "{}", "x")
                 .build();
+    }
+
+    /**
+     * 种子用到的两个组件及其设置声明：种子面板的设置与构建器保存走同一条校验（未声明的键、类型不符的值被拒绝），
+     * 快照里没有组件时非空设置无从校验，面板不导入。
+     */
+    private static RegistrySnapshot.Builder withShapes(RegistrySnapshot.Builder builder, String themeKey) {
+        ShapeLoader loader = new ShapeLoader(new CompositionSchemas());
+        String richHtml = """
+                { "name": "RichHtml", "version": "2.0.0",
+                  "settings": { "title": { "type": "text" }, "image": { "type": "text" },
+                                "body": { "type": "html" },
+                                "channel": { "type": "channelRef" }, "article": { "type": "articleRef" } },
+                  "data": { "from": "article", "where": { "channel": "$settings.channel" } },
+                  "item": { "headline": { "type": "text" } } }
+                """;
+        String rankedList = """
+                { "name": "RankedList", "version": "2.0.0",
+                  "settings": { "title": { "type": "text" }, "limit": { "type": "number" },
+                                "note": { "type": "text" } },
+                  "data": { "from": "article" },
+                  "item": { "headline": { "type": "text" } } }
+                """;
+        return builder
+                .addThemeShape(themeKey, loader.load(richHtml, Shape.SOURCE_THEME_PREFIX + themeKey, "x"), "{}", "x")
+                .addThemeShape(themeKey, loader.load(rankedList, Shape.SOURCE_THEME_PREFIX + themeKey, "x"), "{}",
+                        "x");
     }
 
     /** 仅含 seed/regions（home/body，v2 设置面板）的主题目录。 */
@@ -201,7 +229,7 @@ class ThemeSeedImporterTest {
                                "constraints": { "maxRows": 8, "maxPanelsPerColumn": 2 } } } }
                 """;
         String themeKey = ThemeSettingsService.themeKey(SITE, THEME);
-        return RegistrySnapshot.builder()
+        return withShapes(RegistrySnapshot.builder(), themeKey)
                 .addThemeManifest(themeKey, manifestLoader.load(manifestJson, "x"), "{}", "x")
                 .build();
     }
@@ -244,7 +272,8 @@ class ThemeSeedImporterTest {
 
     @Test
     void expandsContentRefTokensInPanelSettings(@TempDir Path tmp) throws IOException {
-        // {{channel:<alias>}} / {{article:<originId>}}（theme-marketplace §5.2）展开为字符串ID
+        // {{channel:<alias>}} / {{article:<originId>}}（theme-marketplace §5.2）展开后按字段类型规范化为数值ID，
+        // 与构建器保存的形态相同
         when(placementMapper.selectByOrigin(eq(SITE), eq(ORIGIN), any())).thenReturn(null);
         when(pageRegionMapper.selectByUnique(SITE, "home", "body", PageRegion.SCOPE_DEFAULT))
                 .thenReturn(null);
@@ -271,8 +300,8 @@ class ThemeSeedImporterTest {
         assertEquals(1, result.regionsImported());
         ArgumentCaptor<Placement> panelCaptor = ArgumentCaptor.forClass(Placement.class);
         verify(placementService).savePanel(panelCaptor.capture(), any(SlotDef.class));
-        assertEquals("42", panelCaptor.getValue().getSettings().get("channel"));
-        assertEquals("77", panelCaptor.getValue().getSettings().get("article"));
+        assertEquals(42L, panelCaptor.getValue().getSettings().get("channel"));
+        assertEquals(77L, panelCaptor.getValue().getSettings().get("article"));
     }
 
     /** 含 home/body + home/side 两区域声明的主题清单快照——令牌降级用例（区域为跳过单元）。 */
@@ -288,7 +317,7 @@ class ThemeSeedImporterTest {
                               "constraints": { "maxRows": 5, "maxPanelsPerColumn": 3 } } } }
                 """;
         String themeKey = ThemeSettingsService.themeKey(SITE, THEME);
-        return RegistrySnapshot.builder()
+        return withShapes(RegistrySnapshot.builder(), themeKey)
                 .addThemeManifest(themeKey, manifestLoader.load(manifestJson, "x"), "{}", "x")
                 .build();
     }
@@ -337,6 +366,88 @@ class ThemeSeedImporterTest {
         ArgumentCaptor<Placement> panelCaptor = ArgumentCaptor.forClass(Placement.class);
         verify(placementService, times(1)).savePanel(panelCaptor.capture(), any(SlotDef.class));
         assertEquals("home#side#s1#0#0", panelCaptor.getValue().getOriginId());
+    }
+
+    @Test
+    void seededSettingsGoThroughTheSamePipelineAsABuilderSave(@TempDir Path tmp) throws IOException {
+        // 种子面板曾绕过保存期管线直接落库：html 不清理（kind: data-only 的主题包不带模板，却能借它植入脚本），
+        // 未声明的键和类型不符的值照存——此后构建器每次保存该区域都 400，未声明的键在表单里还删不掉。
+        // 现在与构建器保存同一条管线：通不过的面板所在区域整块跳过并记明细（R2 降级），其余区域照常导入
+        when(manifestService.getSnapshot()).thenReturn(twoRegionSnapshot());
+        when(placementMapper.selectByOrigin(eq(SITE), eq(ORIGIN), any())).thenReturn(null);
+        Path dir = tmp.resolve("pipeline-theme");
+        Files.createDirectories(dir.resolve("seed/regions"));
+        Files.writeString(dir.resolve("seed/regions/home.regions.json"), """
+                { "page": "home", "regions": {
+                  "body": { "rows": [
+                    { "id": "r1", "layout": "full", "columns": [ { "panels": [
+                        { "component": "RichHtml",
+                          "settings": { "title": "好面板", "undeclared": "x", "channel": "not-an-id" } } ] } ] }
+                  ] },
+                  "side": { "rows": [
+                    { "id": "s1", "layout": "full", "columns": [ { "panels": [
+                        { "component": "RichHtml",
+                          "settings": { "body": "<p onclick=\\"x()\\">正文</p><script>alert(1)</script>" } }
+                      ] } ] }
+                  ] } } }
+                """);
+
+        SeedImportResult result = importer.importSeed(SITE, THEME, dir.toFile(), "/themes", null);
+
+        assertEquals(1, result.regionsImported());
+        assertEquals(1, result.regionsSkipped());
+        assertEquals(1, result.failures().size());
+        Failure failure = result.failures().get(0);
+        assertEquals("home#body#r1#0#0", failure.ref());
+        assertEquals(Failure.REASON_PANEL_SETTINGS_INVALID, failure.reason());
+        assertTrue(failure.detail().contains("undeclared: 设置未在组件中声明"), failure.detail());
+        assertTrue(failure.detail().contains("channel:"), failure.detail());
+        ArgumentCaptor<Placement> panelCaptor = ArgumentCaptor.forClass(Placement.class);
+        verify(placementService, times(1)).savePanel(panelCaptor.capture(), any(SlotDef.class));
+        Placement saved = panelCaptor.getValue();
+        assertEquals("home#side#s1#0#0", saved.getOriginId());
+        String body = (String) saved.getSettings().get("body");
+        assertTrue(body.contains("正文"), body);
+        assertFalse(body.contains("script"), body);
+        assertFalse(body.contains("onclick"), body);
+    }
+
+    @Test
+    void aPanelOfAnUnknownComponentIsNotImportedWithFreeFormSettings(@TempDir Path tmp) throws IOException {
+        // 组件不可解析时设置无从校验和清理：不落无法清洗的自由数据（与构建器保存同一规则）
+        ManifestLoader manifestLoader = new ManifestLoader(new CompositionSchemas());
+        String themeKey = ThemeSettingsService.themeKey(SITE, THEME);
+        when(manifestService.getSnapshot()).thenReturn(RegistrySnapshot.builder()
+                .addThemeManifest(themeKey, manifestLoader.load("""
+                        { "name": "home", "slots": {
+                            "body": { "kind": "region", "allowedShapes": ["RichHtml"],
+                                      "allowedRowLayouts": ["full", "halves"],
+                                      "constraints": { "maxRows": 5, "maxPanelsPerColumn": 3 } } } }
+                        """, "x"), "{}", "x")
+                .build());
+        when(placementMapper.selectByOrigin(eq(SITE), eq(ORIGIN), any())).thenReturn(null);
+
+        SeedImportResult result = importer.importSeed(SITE, THEME, regionThemeDir(tmp).toFile(), "/themes", null);
+
+        assertEquals(0, result.regionsImported());
+        assertEquals(1, result.regionsSkipped());
+        assertEquals(Failure.REASON_PANEL_SETTINGS_INVALID, result.failures().get(0).reason());
+        verify(placementService, never()).savePanel(any(), any());
+        verify(pageRegionMapper, never()).insert(any());
+    }
+
+    @Test
+    void validateFilesReportsInvalidRegionSeedWithRelativePath(@TempDir Path tmp) throws IOException {
+        // 安装前的种子校验（D093）：合规为空；不合规逐文件报错，路径相对主题目录，不暴露服务器上的目录
+        Path dir = regionThemeDir(tmp);
+        assertTrue(importer.validateFiles(dir.toFile()).isEmpty());
+        Files.writeString(dir.resolve("seed/regions/about.regions.json"), "{ \"regions\": {} }");
+        Files.writeString(dir.resolve("seed/regions/list.regions.json"), "{ not json");
+        List<String> errors = importer.validateFiles(dir.toFile());
+        assertEquals(2, errors.size(), errors.toString());
+        assertTrue(errors.get(0).startsWith("seed/regions/about.regions.json: "), errors.get(0));
+        assertTrue(errors.get(1).startsWith("seed/regions/list.regions.json: "), errors.get(1));
+        assertFalse(String.join("", errors).contains(tmp.toString()));
     }
 
     @Test
@@ -799,7 +910,8 @@ class ThemeSeedImporterTest {
         verify(regionService, never()).seedResetBackfill(any(), any());
         verify(regionService, never()).seedResetPublish(any(), any(), any(), any());
         assertEquals(1, result.failures().size());
-        assertTrue(result.failures().get(0).detail().contains("rebuild skipped"));
+        // 明细只带数据：不可解析的令牌与被跳过的区域（page#region）
+        assertTrue(result.failures().get(0).detail().endsWith(", home#body"), result.failures().get(0).detail());
     }
 
     // ----- fillOnly stale-ref repair (theme-marketplace D24) -----
@@ -911,7 +1023,7 @@ class ThemeSeedImporterTest {
         assertEquals(1, first.panelsImported());
         assertEquals(0, first.panelsRepaired());
         Placement seeded = panelsByOriginId.get("home#body#r1#0#0");
-        assertEquals("11", seeded.getSettings().get("channel"));
+        assertEquals(11L, seeded.getSettings().get("channel"));
         assertNotNull(seeded.getOriginHash());
 
         // 阶段 2：移除演示数据删除栏目 11；重导内容以新ID 12 重建 video（面板行原样未动）
@@ -929,7 +1041,7 @@ class ThemeSeedImporterTest {
         assertEquals(1, second.panelsRepaired());
         Placement repaired = panelsByOriginId.get("home#body#r1#0#0");
         assertEquals(seeded.getId(), repaired.getId());
-        assertEquals("12", repaired.getSettings().get("channel"));
+        assertEquals(12L, repaired.getSettings().get("channel"));
         assertEquals(SeedHash.placementHash(repaired), repaired.getOriginHash());
         verify(pageRegionMapper, times(1)).insert(any(PageRegion.class));
 
@@ -974,7 +1086,7 @@ class ThemeSeedImporterTest {
         ArgumentCaptor<Placement> captor = ArgumentCaptor.forClass(Placement.class);
         verify(placementService, times(1)).savePanel(captor.capture(), any(SlotDef.class));
         assertEquals(1L, captor.getValue().getId());
-        assertEquals("12", captor.getValue().getSettings().get("channel"));
+        assertEquals(12L, captor.getValue().getSettings().get("channel"));
         verify(pageRegionMapper, never()).insert(any());
     }
 }

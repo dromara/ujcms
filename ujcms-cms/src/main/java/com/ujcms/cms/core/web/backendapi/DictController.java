@@ -79,6 +79,11 @@ public class DictController {
         if (bean == null) {
             throw new Http404Exception(Dict.NOT_FOUND + id);
         }
+        // 与列表同一范围：所属的字典类型是本站的或全局共享的（全局共享的 siteId 为空）
+        DictType type = typeService.select(bean.getTypeId());
+        if (type != null) {
+            dataInSite(type.getSiteId(), Contexts.getCurrentSiteId());
+        }
         return bean;
     }
 

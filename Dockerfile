@@ -1,6 +1,6 @@
 # npm --prefix ujcms-starter/src/main/webapp/themes/1/default ci
 # npm --prefix ujcms-starter/src/main/webapp/themes/1/default run build:vendor
-# pnpm --dir ujcms-ui-console install
+# pnpm --dir ujcms-ui-console install --frozen-lockfile
 # pnpm --dir ujcms-ui-console build:starter
 # ./mvnw clean package -DskipTests
 # docker build -t ujcms:x.x.x .
@@ -86,6 +86,12 @@ RUN mkdir -m 1777 /ujcms/cds
 VOLUME ["/ujcms/static"]
 EXPOSE 8080
 
+# 健康检查：请求 /actuator/health，返回 {"status":"UP"} 为 healthy。镜像里没有 curl、wget，用 bash 的 /dev/tcp 发 HTTP 请求；
+# 用环境变量 SERVER_PORT、SERVER_SERVLET_CONTEXT_PATH 改了端口或部署路径时跟着改。start-period 留出首次启动建表、
+# 升级后首次启动升级表结构的时间，期间的失败不计数。数据库连不上、磁盘将满时为 unhealthy（Docker 本身不因此重启容器）
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+  CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT:-8080} && printf 'GET %s/actuator/health HTTP/1.0\\r\\n\\r\\n' \"${SERVER_SERVLET_CONTEXT_PATH:-}\" >&3 && grep -q '\"status\":\"UP\"' <&3"]
+
 # 挂载目录 /ujcms/static 里的主题（themes/**）属站点数据：换镜像时入口脚本只迁移控制台 cp/，不覆盖主题，控制台里改过的模板
 # 得以保留——新版本带来的模板改动也就到不了已安装的站点。演示 / 测试站可设环境变量 UJCMS_THEME_SYNC=true：换镜像后的首次启动，
 # 入口脚本把镜像内置的主题目录（/usr/src/ujcms/themes/<站点ID>/<主题名> 与 themes/error）和主题包（UJCMS_INSTALL_LIBRARYDIR 下的
@@ -94,8 +100,10 @@ EXPOSE 8080
 COPY --chmod=755 docker/docker-entrypoint.sh /usr/local/bin/
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-# 类路径：ujcms.jar（其清单引用 lib/ 下的依赖）加 ext/*.jar。ext/ 供部署方追加发行包没有的 JDBC 驱动（如人大金仓、
-# openGauss、海量数据库）：把 jar 挂载到 /ujcms/ext/ 即可，不必重建镜像。MySQL / MariaDB 用镜像内置的 MariaDB Connector/J。
+# 类路径：ujcms.jar（其清单引用 lib/ 下的依赖）加 ext/*.jar。ext/ 供部署方追加发行包完全没有的 JDBC 驱动：把 jar 挂载到
+# /ujcms/ext/ 即可，不必重建镜像。MySQL / MariaDB 用镜像内置的 MariaDB Connector/J；商业版镜像还内置 PostgreSQL（人大金仓也用它）、
+# 达梦、瀚高的驱动。openGauss、海量数据库的驱动与内置的 PostgreSQL 驱动类名相同，放进 ext/ 也不会被使用：
+# 要另做派生镜像，删掉 lib/postgresql-*.jar 再放入它们的驱动。
 # JVM 参数（覆盖 command 时请保留 -cp 写法）：
 #   -XX:+UseCompactObjectHeaders  紧凑对象头（JDK 25 正式特性），堆内存少 10%～20%，速度持平或略快
 #   -XX:+ExitOnOutOfMemoryError   OOM 直接退出，交给 restart 策略拉起，不留下半死的进程

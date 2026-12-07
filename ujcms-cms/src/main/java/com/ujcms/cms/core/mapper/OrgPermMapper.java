@@ -38,11 +38,13 @@ public interface OrgPermMapper {
      * 根据 组织ID 查询 权限组织ID 列表
      *
      * @param orgId         组织ID
-     * @param ancestorOrgId 祖先组织ID
+     * @param ancestorOrgId 只取该组织及其下级组织，另加前台组织。为 {@code null} 时取全部
+     * @param memberOrgId   前台组织ID
      * @return 权限组织ID 列表
      */
     List<Long> listPermOrgByOrgId(@Param("orgId") Long orgId,
-                                     @Nullable @Param("ancestorOrgId") Long ancestorOrgId);
+                                     @Nullable @Param("ancestorOrgId") Long ancestorOrgId,
+                                     @Param("memberOrgId") Long memberOrgId);
 
     /**
      * 根据组织ID删除数据
@@ -56,10 +58,12 @@ public interface OrgPermMapper {
      * 根据 组织ID、权限祖先组织ID 删除数据
      *
      * @param orgId         组织ID
-     * @param ancestorOrgId 权限祖先组织ID
+     * @param ancestorOrgId 权限祖先组织ID：只删该组织子树内的（另加前台组织）。为 {@code null} 时删除全部
+     * @param memberOrgId   前台组织ID
      * @return 删除条数
      */
     int deleteByOrgIdAndAncestorOrgId(@Param("orgId") Long orgId,
-                                      @Nullable @Param("ancestorOrgId") Long ancestorOrgId);
+                                      @Nullable @Param("ancestorOrgId") Long ancestorOrgId,
+                                      @Param("memberOrgId") Long memberOrgId);
 
 }

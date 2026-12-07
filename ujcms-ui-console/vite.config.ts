@@ -49,7 +49,10 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
   // 加载 .env 文件
   const env = loadEnv(mode, process.cwd());
   const proxy: Record<string, ProxyOptions> = {
-    [env.VITE_BASE_API]: { target: env.VITE_PROXY_API, changeOrigin: true },
+    // xfwd：把浏览器访问的主机名和端口放在 X-Forwarded-Host 里转给后端。控制台的会话 Cookie 只在同源请求上被采信，
+    // 后端要拿请求的来源（Origin）与它比对；changeOrigin 已把 Host 改成了后端的地址，没有这一项时
+    // 用局域网 IP 打开开发服务器（浏览器不发 Sec-Fetch-Site）会被当成跨源请求拒绝
+    [env.VITE_BASE_API]: { target: env.VITE_PROXY_API, changeOrigin: true, xfwd: true },
     [env.VITE_BASE_UPLOADS]: { target: env.VITE_PROXY_UPLOADS, changeOrigin: true },
     [env.VITE_BASE_THEMES]: { target: env.VITE_PROXY_THEMES, changeOrigin: true },
     // 插槽预览（Phase 7 / §7.0）：把前台页面经此前缀代理到后端，使预览 iframe 与控制台同源，

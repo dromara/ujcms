@@ -6,7 +6,7 @@
 	<parent>
 		<groupId>com.ujcms</groupId>
 		<artifactId>ujcms</artifactId>
-		<version>13.2.3</version>
+		<version>13.3.0</version>
 	</parent>
 
 	<artifactId>ujcms-cms</artifactId>
@@ -41,10 +41,6 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
 		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-oauth2-client</artifactId>
-		</dependency>
 		<!--<dependency>-->
 		<!--  <groupId>org.springframework.security</groupId>-->
 		<!--  <artifactId>spring-security-oauth2-jose</artifactId>-->
@@ -78,11 +74,6 @@
 		<dependency>
 			<groupId>com.github.pagehelper</groupId>
 			<artifactId>pagehelper-spring-boot-starter</artifactId>
-		</dependency>
-		<!-- mybatis caffeine 缓存插件 -->
-		<dependency>
-			<groupId>org.mybatis.caches</groupId>
-			<artifactId>mybatis-caffeine</artifactId>
 		</dependency>
 
 		<dependency>
@@ -149,10 +140,6 @@
 			<artifactId>commons-lang3</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.apache.commons</groupId>
-			<artifactId>commons-pool2</artifactId>
-		</dependency>
-		<dependency>
 			<groupId>org.apache.httpcomponents.client5</groupId>
 			<artifactId>httpclient5</artifactId>
 		</dependency>
@@ -180,10 +167,6 @@
 		<dependency>
 			<groupId>io.github.biezhi</groupId>
 			<artifactId>TinyPinyin</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>commons-net</groupId>
-			<artifactId>commons-net</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>commons-validator</groupId>
@@ -249,24 +232,6 @@
 		<dependency>
 			<groupId>com.github.ua-parser</groupId>
 			<artifactId>uap-java</artifactId>
-		</dependency>
-		<!-- Markdown解析组件 -->
-		<dependency>
-			<groupId>org.commonmark</groupId>
-			<artifactId>commonmark</artifactId>
-		</dependency>
-		<!-- MinIO 对象存储 -->
-		<dependency>
-			<groupId>io.minio</groupId>
-			<artifactId>minio</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.squareup.okhttp3</groupId>
-			<artifactId>okhttp</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.squareup.okhttp3</groupId>
-			<artifactId>okhttp-jvm</artifactId>
 		</dependency>
 
 		<!--<dependency>-->

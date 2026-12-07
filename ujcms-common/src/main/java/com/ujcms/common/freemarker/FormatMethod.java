@@ -4,7 +4,6 @@ import freemarker.core.Environment;
 import freemarker.template.TemplateMethodModelEx;
 import freemarker.template.TemplateModel;
 import freemarker.template.TemplateModelException;
-import org.springframework.web.servlet.support.RequestContextUtils;
 
 import java.time.*;
 import java.time.format.DateTimeFormatter;
@@ -13,7 +12,6 @@ import java.time.temporal.Temporal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * FreeMarker java8 日期格式化。解决 freemarker-java-8 不支持 Instant 的问题，
@@ -24,6 +22,9 @@ import java.util.Optional;
  * OffsetDateTime 不带 TimeZone 信息，使用标准 UTC。
  * <li>支持 ZonedDateTime。使用 ZonedDateTime 自带的 TimeZone 信息。
  * </ul>
+ * 语言（{@code SHORT}…{@code FULL} 及月份、星期的名称）取模板环境的 locale：动态页面由 Spring 按请求的语言载入模板，
+ * 即访问者的语言；静态化生成没有请求，为 FreeMarker 配置的 locale（{@code spring.freemarker.settings.locale}）。
+ * 模板里的 {@code [#setting locale="en_US"]} 同样生效。不从数据模型的 {@code Request} 取：前台渲染为防模板注入已将其置空。
  *
  * @author PONY
  */
@@ -53,9 +54,7 @@ public class FormatMethod implements TemplateMethodModelEx {
         Temporal date = Freemarkers.getTemporalRequired((TemplateModel) args.get(0), "arg0");
         String pattern = Freemarkers.getStringRequired((TemplateModel) args.get(1), "arg1");
 
-        Environment env = Environment.getCurrentEnvironment();
-        Locale locale = Optional.ofNullable(Freemarkers.findRequest(env)).map(RequestContextUtils::getLocale)
-                .orElse(Locale.CHINA);
+        Locale locale = Environment.getCurrentEnvironment().getLocale();
 
         DateTimeFormatter formatter = defaultOrPatternFormatted(pattern, locale);
         return formatter.format(zonedTime(date, ZoneId.systemDefault()));

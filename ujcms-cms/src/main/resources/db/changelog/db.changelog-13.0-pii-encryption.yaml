@@ -22,7 +22,7 @@ databaseChangeLog:
   # 引导脚本以明文写入 mobile_/email_ 属预期：历史明文在下次保存时透明转为密文（懒迁移）。
   # 升级后存量用户的 mobile_/email_ 仍是明文、盲索引列为空：按手机号/邮箱登录、找回密码、查重
   # 都走盲索引，须在升级后调用 POST /api/backend/core/user/rebuild-pii-index 一次性回填
-  # （docs/guide/pii-backfill.zh.md），回填前这些功能找不到老用户。
+  # （docs/guide/ops/pii-backfill.zh.md），回填前这些功能找不到老用户。
 
   # ---- 留言板，升级路径（表已有行）：逐列搬移 ----
   - changeSet:

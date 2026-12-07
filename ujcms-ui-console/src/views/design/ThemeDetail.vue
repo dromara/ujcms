@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toFrontUrl } from '@/composables/usePreviewBridge';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, Picture, Refresh } from '@element-plus/icons-vue';
@@ -88,7 +89,8 @@ const siteMatchesContext = computed<boolean>(() => {
 });
 
 // 当前页签存于 query.tab（docs/spec/console-view-state）；site / theme 是视图的身份键，不属于状态
-const tabParam = enumParam('overview', ['overview', 'settings', 'demo', 'export', 'pages']);
+// 没有 theme:settings 权限时没有“设置”页签，地址里带着它也回到概览
+const tabParam = enumParam('overview', ['overview', ...(perm('theme:settings') ? [] : ['settings']), 'demo', 'export', 'pages']);
 const { tab: activeTab } = useRouteState({ tab: tabParam });
 const theme = ref<ThemeInfo>();
 // 本站全部主题（激活影响预演的缺省槽位口径需要知道两槽位现状，见 defaultActivateTarget）
@@ -145,13 +147,18 @@ const fetchImpact = async () => {
   }
 };
 
+// 预演所用的激活范围，与画廊“激活”对话框的默认范围一致
+const impactTarget = computed(() => (theme.value ? defaultActivateTarget(theme.value, siteThemes.value) : 'desktop'));
 const impactOrphanCount = computed<number>(() => impact.value?.orphanedPlacements.length ?? 0);
 
 // ----- 沙箱指针（sandbox-preview-site §7）：该主题在当前站点有在册沙箱时展示「打开沙箱」指针
 // 芯片——详情页只读惯例（生命周期动作在画廊），多沙箱时指最新一个。端点以当前站点头为源。 -----
 const sandboxUrl = ref<string | null>(null);
 const fetchSandboxPointer = async () => {
-  if (!siteMatchesContext.value || perm('theme:sandbox')) return;
+  if (!siteMatchesContext.value || isCommercialLocked('theme:sandbox') || perm('theme:sandbox')) {
+    sandboxUrl.value = null;
+    return;
+  }
   try {
     const rows = (await queryThemeSandboxes()).filter((row) => row.themeName === themeName.value);
     rows.sort((a, b) => (a.created < b.created ? 1 : -1));
@@ -161,7 +168,7 @@ const fetchSandboxPointer = async () => {
   }
 };
 const openSandboxPointer = () => {
-  if (sandboxUrl.value) window.open(sandboxUrl.value, '_blank');
+  if (sandboxUrl.value) window.open(toFrontUrl(sandboxUrl.value), '_blank');
 };
 
 // ----- Settings tab（§4.2 三作用域，共享 ShapeFieldItem 渲染器；自 ThemeList 抽屉移植） -----
@@ -449,7 +456,8 @@ const exportAdopt = ref<boolean>(false);
 const exportSnapshot = ref<boolean>(false);
 const exporting = ref<boolean>(false);
 const lastRefreshReport = ref<ThemeExportRefreshReport>();
-const exportDenied = computed<boolean>(() => perm('theme:export'));
+// 导出读的是控制台当前站点的数据：主题属于另一个站点时不能导出，先在页头切换站点
+const exportDenied = computed<boolean>(() => perm('theme:export') || !siteMatchesContext.value);
 // 干跑快照报告（预览恒附）：有可写字段/丢弃键/提示才显示卡片
 const exportSnapshotInfo = computed(() => {
   const snapshot = exportPlan.value?.settingsSnapshot;
@@ -957,7 +965,7 @@ onMounted(async () => {
                     }}
                   </div>
                 </div>
-                <div class="mt-2 text-xs text-gray-placeholder">{{ $t('theme.overview.impact.tip') }}</div>
+                <div class="mt-2 text-xs text-gray-placeholder">{{ $t('theme.overview.impact.tip', { target: $t(`theme.activate.target.${impactTarget}`) }) }}</div>
               </template>
             </div>
           </div>
@@ -965,7 +973,7 @@ onMounted(async () => {
       </el-tab-pane>
 
       <!-- Settings：全局 + 页面/变体作用域（§4.2） -->
-      <el-tab-pane :label="$t('theme.tab.settings')" name="settings">
+      <el-tab-pane v-if="!perm('theme:settings')" :label="$t('theme.tab.settings')" name="settings">
         <div v-loading="settingsLoading" class="max-w-2xl">
           <el-empty v-if="settingsLoaded && !hasAnySettings" :description="$t('theme.settings.empty')" />
           <el-form v-else label-position="top">
@@ -1099,6 +1107,7 @@ onMounted(async () => {
 
         <!-- 第 1 步：选择范围（§3 选择 + 闭包，从不整站缺省） -->
         <div v-show="exportStep === 0" class="max-w-2xl">
+          <el-alert v-if="!siteMatchesContext" :title="$t('theme.export.otherSite')" type="warning" :closable="false" class="mb-3" />
           <el-alert :title="$t('theme.export.selection.tip')" type="info" :closable="false" class="mb-3" />
           <el-form label-width="120">
             <el-form-item :label="$t('theme.export.scope')">
@@ -1219,7 +1228,7 @@ onMounted(async () => {
         <div v-show="exportStep === 1" v-loading="exportPlanLoading">
           <template v-if="exportPlan">
             <el-alert v-if="exportPlan.oversize" :title="$t('theme.export.plan.oversize')" type="error" :closable="false" class="mb-3" style="max-width: 720px" />
-            <div class="mb-2 text-sm" :class="exportPlan.oversize ? 'text-red-500' : 'text-gray-500'">
+            <div class="mb-2 text-sm" :class="exportPlan.oversize ? 'text-danger' : 'text-gray-500'">
               {{ $t('theme.export.plan.totalBytes', { size: formatBytes(exportPlan.totalBytes), max: formatBytes(exportPlan.maxBytes) }) }}
               <template v-if="!exportPlan.oversize">（{{ $t('theme.export.plan.withinBudget') }}）</template>
             </div>
@@ -1242,7 +1251,7 @@ onMounted(async () => {
             <div v-if="exportPlan.largestAssets.length" class="mb-3" style="max-width: 720px">
               <div class="mb-1 text-sm font-medium">{{ $t('theme.export.plan.largestAssets') }}</div>
               <el-table :data="exportPlan.largestAssets" size="small" border>
-                <el-table-column prop="relpath" label="relpath" min-width="240" />
+                <el-table-column prop="relpath" :label="$t('theme.export.plan.relpath')" min-width="240" />
                 <el-table-column :label="$t('theme.export.plan.bytes')" width="120">
                   <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
                 </el-table-column>
@@ -1287,7 +1296,7 @@ onMounted(async () => {
                   })
                 }}
               </div>
-              <div v-if="exportSnapshotInfo.dropped.length" class="mt-1 text-xs text-orange-500">
+              <div v-if="exportSnapshotInfo.dropped.length" class="mt-1 text-xs text-warning">
                 {{ $t('theme.export.plan.snapshot.dropped', { keys: exportSnapshotInfo.dropped.join(t('punct.enum')) }) }}
               </div>
               <el-table v-if="exportSnapshotInfo.issues.length" :data="exportSnapshotInfo.issues" size="small" border class="mt-1">
@@ -1308,18 +1317,18 @@ onMounted(async () => {
         <div v-show="exportStep === 2" class="max-w-2xl">
           <el-form label-width="120">
             <el-form-item :label="$t('theme.export.mode')">
-              <el-radio-group v-model="exportMode" class="flex-col items-start" style="display: flex">
+              <el-radio-group v-model="exportMode" class="export-mode-options">
                 <el-radio value="refreshSeedDir">
                   {{ $t('theme.export.mode.refreshSeedDir') }}
-                  <span class="text-xs text-gray-400">{{ $t('theme.export.mode.refreshSeedDir.tip') }}</span>
+                  <span class="block text-xs text-gray-400">{{ $t('theme.export.mode.refreshSeedDir.tip') }}</span>
                 </el-radio>
                 <el-radio value="dataOnlyZip">
                   {{ $t('theme.export.mode.dataOnlyZip') }}
-                  <span class="text-xs text-gray-400">{{ $t('theme.export.mode.dataOnlyZip.tip') }}</span>
+                  <span class="block text-xs text-gray-400">{{ $t('theme.export.mode.dataOnlyZip.tip') }}</span>
                 </el-radio>
                 <el-radio value="themeZip">
                   {{ $t('theme.export.mode.themeZip') }}
-                  <span class="text-xs text-gray-400">{{ $t('theme.export.mode.themeZip.tip') }}</span>
+                  <span class="block text-xs text-gray-400">{{ $t('theme.export.mode.themeZip.tip') }}</span>
                 </el-radio>
               </el-radio-group>
             </el-form-item>
@@ -1494,3 +1503,16 @@ onMounted(async () => {
     </el-dialog>
   </div>
 </template>
+
+<style lang="scss" scoped>
+/* 导出方式：说明另起一行并可换行（el-radio 默认单行、定高 32px，长说明会溢出表单栏） */
+.export-mode-options {
+  @apply flex flex-col items-start;
+  :deep(.el-radio) {
+    @apply h-auto mr-0 py-1 items-start whitespace-normal;
+  }
+  :deep(.el-radio__input) {
+    @apply mt-0.5;
+  }
+}
+</style>

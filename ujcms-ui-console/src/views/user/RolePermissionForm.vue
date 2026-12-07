@@ -44,6 +44,8 @@ const permsData: any[] = getPermsTreeData();
 disablePermissionTree(permsData, currentUser.grantPermissions ?? []);
 const channelData = ref<any[]>([]);
 const orgData = ref<any[]>([]);
+// 角色已有的组织权限。没有组织列表权限时组织树为空，保存时原样提交，免得清掉
+let loadedOrgPermissions: string[] = [];
 const disabled = computed(() => (bean.value.global && !currentUser.globalPermission) || currentUser.rank > bean.value.rank);
 // 角色、各项权限、栏目和组织一起加载，到齐后先赋值，等树按新数据重建好再勾选。
 // 分头加载时权限可能先于栏目数据到达，勾选落空；树都常驻（全部权限开关只是隐藏），开关切回来还能看到原来的勾选
@@ -64,8 +66,8 @@ const fetchPermissions = async () => {
           queryRoleChannelPermissions(id),
           queryRoleOrgPermissions(id),
           queryChannelList(),
-          // 角色管理不带组织列表权限（org:list），没有就不请求，组织树为空
-          hasPermission('org:list') ? queryOrgList({ current: true }) : [],
+          // 角色管理不带组织列表权限（org:list），没有就不请求，组织树为空。前台组织不在站点组织之下，另加为一个根
+          hasPermission('org:list') ? queryOrgList({ current: true, includeMemberOrg: true }) : [],
         ]),
       () => {
         if (seq === loadSeq) emit('update:modelValue', false);
@@ -75,6 +77,7 @@ const fetchPermissions = async () => {
     if (seq !== loadSeq) return;
     bean.value = role;
     values.value = { ...role };
+    loadedOrgPermissions = orgPermissions;
     // 栏目、组织树随新数据重建，是折叠、未勾选的，开关跟着复位
     channelData.value = toTree(channels);
     orgData.value = toTree(orgs);
@@ -154,8 +157,10 @@ const handleChannelPermission = () => {
   }
 };
 const handleOrgPermission = () => {
-  if (orgPermissionTree.value != null) {
+  if (orgPermissionTree.value != null && orgData.value.length > 0) {
     values.value.orgPermissions = orgPermissionTree.value.getCheckedNodes().map((item: any) => item.id);
+  } else {
+    values.value.orgPermissions = loadedOrgPermissions;
   }
 };
 const getPermission = (checkedNodes: any[], halfCheckedNodes: any[]) =>

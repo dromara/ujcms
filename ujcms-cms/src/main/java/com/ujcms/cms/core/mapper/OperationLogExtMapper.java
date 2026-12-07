@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Param;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
+
 /**
  * 操作日志扩展 Mapper
  *
@@ -54,7 +56,8 @@ public interface OperationLogExtMapper {
      * @param siteId 站点ID
      * @return 被删除的数据条数
      */
-    int deleteBySiteId(@Param("siteId") Long siteId);
+    int deleteBySiteId(@Param("siteId") Long siteId,
+                       @Param("createdBefore") @Nullable OffsetDateTime createdBefore);
 
     /**
      * 根据用户ID删除数据
@@ -62,5 +65,6 @@ public interface OperationLogExtMapper {
      * @param userId 用户ID
      * @return 被删除的数据条数
      */
-    int deleteByUserId(@Param("userId") Long userId);
+    int deleteByUserId(@Param("userId") Long userId,
+                       @Param("createdBefore") @Nullable OffsetDateTime createdBefore);
 }

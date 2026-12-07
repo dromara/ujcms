@@ -56,7 +56,8 @@ class EnvControllerConfigTest {
         ConfigService configService = mock(ConfigService.class);
         when(configService.getUnique()).thenReturn(config);
         return new EnvController(mock(SiteService.class), configService, mock(InstallService.class),
-                new TwoFactorGuard(new SecurityProperties(), mock(UserService.class)), mock(Props.class));
+                new TwoFactorGuard(new SecurityProperties(), mock(UserService.class)),
+                com.ujcms.cms.core.security.ConsoleOrigin.parse(null), mock(Props.class));
     }
 
     private Map<String, Object> configJson(Config config) {
@@ -110,6 +111,8 @@ class EnvControllerConfigTest {
         assertEquals(64, sec.get("passwordMaxLength"));
         assertEquals(2, sec.get("passwordStrength"));
         assertEquals(true, sec.get("twoFactor"));
+        // 验证方式不是机密：登录页据此准备第二步的界面，控制台的用户管理据此显示“重置动态口令”
+        assertEquals("sms", sec.get("twoFactorMethod"));
         assertNotNull(sec.get("passwordPattern"), "passwordPattern (computed) must reach the client");
     }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, type PropType } from 'vue';
 import { queryRole, createRole, updateRole, deleteRole, roleScopeNotAllowed } from '@/api/user';
-import { currentUser } from '@/stores/useCurrentUser';
+import { currentUser, isShowTier } from '@/stores/useCurrentUser';
 import DialogForm from '@/components/DialogForm.vue';
 import LabelTip from '@/components/LabelTip.vue';
 
@@ -46,9 +46,10 @@ const values = ref<any>({});
         <template #label><label-tip message="role.rank" help /></template>
         <el-input-number v-model.number="values.rank" :min="disabled ? 0 : currentUser.rank" :max="32767" />
       </el-form-item>
-      <el-form-item v-if="currentUser.commercialTier >= 3" prop="type" :rules="[{ required: true, message: () => $t('v.required') }]">
-        <template #label><label-tip message="role.type" help /></template>
-        <el-select v-model="values.type">
+      <!-- 高级版功能：社区版带版本标记、不可选（与组织的权限设置一致），基础版、标准版不显示 -->
+      <el-form-item v-if="isShowTier(3)" prop="type" :rules="[{ required: true, message: () => $t('v.required') }]">
+        <template #label><label-tip message="role.type" help /><commercial-badge v-if="currentUser.commercialTier < 3" :tier="3" class="ml-1" /></template>
+        <el-select v-model="values.type" :disabled="currentUser.commercialTier < 3">
           <el-option v-for="item in [1, 2, 3, 4]" :key="item" :label="$t(`role.type.${item}`)" :value="item" />
         </el-select>
       </el-form-item>

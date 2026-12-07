@@ -35,6 +35,7 @@
     "items": "$settings.slides",
     "from": "blockItem",
     "where": { "blockId": "$settings.block" },
+    "missing": "empty",
     "limit": "$settings.limit"
   },
   "item": {

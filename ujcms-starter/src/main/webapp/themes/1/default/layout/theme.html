@@ -5,19 +5,26 @@
   [@region] 渲染的面板片段生效），再以 [@layout title=... extraHead=extraHead]页面主体[/@layout] 包裹。
   extraHead / extraScripts 通过 [#assign x]…[/#assign] 捕获（捕获时已按页面 [#escape] 规则转义，
   此处以 [#noescape] 原样输出，不会二次转义）。
+  noindex=true：对搜索引擎没有意义的页面（搜索结果、会员中心、登录注册、表单的填写和查询页）不让收录，链接照常跟踪。
 --]
-[#macro layout title='' keywords='' description='' canonical='' extraHead='' extraScripts='']
+[#macro layout title='' keywords='' description='' canonical='' extraHead='' extraScripts='' noindex=false]
 [#escape x as (x)!?html]
 <!doctype html>
 <html lang="${site.langTag}">
 <head>
   <meta charset="utf-8">
+  [#-- 网站图标：默认主题不带图标，这里给一个空的。不写的话浏览器每打开一页都去取 /favicon.ico，没有这个文件就是一个 404。
+       用自己的图标时，把图标放进主题的 assets 目录，这一行改为 <link rel="icon" href="${assets}/img/图标的文件名"> --]
+  <link rel="icon" href="data:,">
   <title>[#if title?has_content]${title}[#else]${site.title}[/#if]</title>
   [#if keywords?has_content]<meta name="keywords" content="${keywords}">[/#if]
   [#if description?has_content]<meta name="description" content="${description}">[/#if]
   [#if canonical?has_content]<link rel="canonical" href="${canonical}">[/#if]
+  [#if noindex]<meta name="robots" content="noindex, follow">[/#if]
+  <link rel="alternate" type="application/rss+xml" title="${site.name} RSS" href="${dy}/rss">
   [#-- 语言备选（hreflang，multilingual P3）：仅 exact 对等条目；孤立自引用无意义，>=2 条才输出。
-       x-default 取组内排序（order_）第一的成员；文章页 exact 恒 false，故不产生文章级 hreflang --]
+       x-default 取组内排序（order_）第一的成员。文章页只输出关联过的译文（翻译组里的对应文章）；
+       没关联译文时退到对方站点首页的条目不是 exact，被过滤掉 --]
   [@LangSiteList isExactOnly=true; alternates]
   [#if alternates?size gt 1]
   [#list alternates as alt]
@@ -36,9 +43,11 @@
   [#if extraHead?has_content][#noescape]${extraHead}[/#noescape][/#if]
 </head>
 <body class="bg-white text-slate-900 antialiased[#if config.greyStyle] grayscale-[0.95][/#if]">
-  [#include '../snippets/header.html'/]
+  [#-- 跳到主要内容：平时隐藏，按 Tab 键时第一个出现，键盘和读屏软件的用户不必逐个经过导航 --]
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded focus:bg-white focus:text-primary focus:shadow">跳到主要内容</a>
+  <header>[#include '../snippets/header.html'/]</header>
   [#include '../snippets/message_box.html'/]
-  <main>[#nested/]</main>
+  <main id="main">[#nested/]</main>
   [#include '../snippets/footer.html'/]
   [#include '../snippets/js.html'/]
   [#if extraScripts?has_content][#noescape]${extraScripts}[/#noescape][/#if]

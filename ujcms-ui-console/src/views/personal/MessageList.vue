@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inBackground } from '@/utils/request';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
@@ -148,7 +149,7 @@ const handleSent = () => {
 
 onMounted(() => {
   fetchConversations();
-  pollingTimer = setInterval(pollNewMessages, 30000);
+  pollingTimer = setInterval(() => inBackground(pollNewMessages), 30000);
 });
 onUnmounted(() => {
   if (pollingTimer != null) clearInterval(pollingTimer);
@@ -174,7 +175,7 @@ onUnmounted(() => {
           >
             <div class="flex items-center">
               <el-badge :value="Number(item.unread)" :hidden="Number(item.unread) <= 0" :max="99">
-                <el-avatar :size="36" :src="item.peer?.avatar">{{ (item.peer?.nickname ?? item.peer?.username ?? '?').charAt(0) }}</el-avatar>
+                <el-avatar :size="36" :src="item.peer?.smallAvatar || item.peer?.avatar">{{ (item.peer?.nickname ?? item.peer?.username ?? '?').charAt(0) }}</el-avatar>
               </el-badge>
               <div class="ml-2 min-w-0 flex-1">
                 <div class="flex items-baseline justify-between">
@@ -205,7 +206,7 @@ onUnmounted(() => {
             <div v-for="item in messages" :key="item.id" class="mb-3 flex" :class="isReceived(item) ? 'justify-start' : 'justify-end'">
               <div class="max-w-[70%]">
                 <div class="text-xs text-gray-400 mb-1" :class="isReceived(item) ? 'text-left' : 'text-right'">{{ formatTime(item.created) }}</div>
-                <div class="px-3 py-2 rounded whitespace-pre-wrap break-words" :class="isReceived(item) ? 'bg-gray-100' : 'bg-blue-100'">{{ item.text }}</div>
+                <div class="px-3 py-2 rounded whitespace-pre-wrap break-words" :class="isReceived(item) ? 'bg-gray-100' : 'bg-primary-lighter'">{{ item.text }}</div>
               </div>
             </div>
           </div>

@@ -38,8 +38,8 @@ const fetchOptions = async () => {
   }
   const masterId = current.langParentId ?? current.id;
   const sites = await querySiteList();
-  // 语言组成员：同组主站点（排除当前站点自身）
-  groupSites.value = sites.filter((site: any) => (site.langParentId ?? site.id) === masterId && site.id !== current.id);
+  // 语言组成员：同组主站点（排除当前站点自身）。关闭的站点不算：服务端也只认正常状态的成员，列出来只会让预览整体失败
+  groupSites.value = sites.filter((site: any) => (site.langParentId ?? site.id) === masterId && site.id !== current.id && site.status === 0);
   channels.value = await queryChannelList();
   channelTree.value = toTree(channels.value);
   emit('ready', groupSites.value, channels.value);

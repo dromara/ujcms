@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -323,11 +324,32 @@ class PreviewUrlResolverTest {
                 result.candidates().stream().map(PreviewUrlResolver.Candidate::entityId).toList());
         assertEquals("article_product", result.candidates().get(0).template());
         assertEquals("article_product", result.candidates().get(0).variant());
-        // 查询限定在候选栏目（ch1）内
+        // 第一次查询限定在候选栏目（ch1）内；第二次按文章自己的独立模板反查（取到的同一篇不重复列出）
+        ArgumentCaptor<ArticleArgs> captor = ArgumentCaptor.forClass(ArticleArgs.class);
+        verify(articleService, times(2)).selectList(captor.capture(), eq(0), anyInt());
+        assertEquals(List.of(1L), List.copyOf((java.util.Collection<?>)
+                captor.getAllValues().get(0).getQueryMap().get("In_channelId_Long")));
+        assertEquals(List.of("article_product"), List.copyOf((java.util.Collection<?>)
+                captor.getAllValues().get(1).getQueryMap().get("In_@articleExt-articleTemplate")));
+    }
+
+    @Test
+    void articleTemplateChosenOnlyByTheArticleItselfIsFound() {
+        // 模板只经文章的独立模板选中、没有栏目把它当文章模板（D011）：按栏目取不到，按文章自己的列反查
+        snapshot(manifest("articleSpecial", List.of("article_special"), null));
+        Channel news = channel(1L, "新闻", null);
+        when(news.getArticleTemplate()).thenReturn(null);
+        when(channelService.selectList(any(com.ujcms.cms.core.service.args.ChannelArgs.class)))
+                .thenReturn(List.of(news));
+        Article own = article(31L, "专题报道", news, "article_special");
+        when(articleService.selectList(any(ArticleArgs.class), eq(0), anyInt())).thenReturn(List.of(own));
+        PreviewUrlResolver.Result result = resolve("articleSpecial");
+        assertEquals(List.of("31"),
+                result.candidates().stream().map(PreviewUrlResolver.Candidate::entityId).toList());
         ArgumentCaptor<ArticleArgs> captor = ArgumentCaptor.forClass(ArticleArgs.class);
         verify(articleService).selectList(captor.capture(), eq(0), anyInt());
-        assertEquals(List.of(1L), List.copyOf((java.util.Collection<?>)
-                captor.getValue().getQueryMap().get("In_channelId_Long")));
+        assertEquals(List.of("article_special"), List.copyOf((java.util.Collection<?>)
+                captor.getValue().getQueryMap().get("In_@articleExt-articleTemplate")));
     }
 
     @Test
@@ -367,7 +389,11 @@ class PreviewUrlResolverTest {
         PreviewUrlResolver.Result result = resolver
                 .resolve(site, "articleProduct", null, 2L, null, 20);
         assertEquals(PreviewUrlResolver.EMPTY_NO_CONTENT, result.emptyReason());
-        verify(articleService, never()).selectList(any(ArticleArgs.class), anyInt(), anyInt());
+        // 按栏目不查；只按文章自己的独立模板在该栏目里反查一次
+        ArgumentCaptor<ArticleArgs> captor = ArgumentCaptor.forClass(ArticleArgs.class);
+        verify(articleService).selectList(captor.capture(), anyInt(), anyInt());
+        assertEquals(2L, captor.getValue().getQueryMap().get("EQ_channelId_Long"));
+        assertTrue(captor.getValue().getQueryMap().containsKey("In_@articleExt-articleTemplate"));
     }
 
     // ---- 专题解析矩阵（模板轨道） ------------------------------------------------------------------

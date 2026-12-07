@@ -3,7 +3,6 @@ package com.ujcms.cms.ext.service;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
-import com.ujcms.cms.core.service.SeqService;
 import com.ujcms.cms.ext.domain.VisitPage;
 import com.ujcms.cms.ext.domain.generated.GeneratedVisitPage;
 import com.ujcms.cms.ext.mapper.VisitPageMapper;
@@ -25,17 +24,9 @@ import java.util.Objects;
 @Service
 public class VisitPageService implements SiteDeleteListener {
     private final VisitPageMapper mapper;
-    private final SeqService seqService;
 
-    public VisitPageService(VisitPageMapper mapper, SeqService seqService) {
+    public VisitPageService(VisitPageMapper mapper) {
         this.mapper = mapper;
-        this.seqService = seqService;
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public void insert(VisitPage bean) {
-        bean.setId(seqService.getNextLongVal(GeneratedVisitPage.TABLE_NAME));
-        mapper.insert(bean);
     }
 
     @Transactional(rollbackFor = Exception.class)

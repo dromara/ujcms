@@ -1,13 +1,13 @@
 {
   "name": "Default",
   "themeName": "default",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "templateSpecVersion": "2.0",
   "author": {
     "name": "UJCMS",
     "url": "https://www.ujcms.com"
   },
-  "description": "Reference FreeMarker theme for UJCMS. Tailwind v4 + Alpine.js + inline SVG icons. Ships full demo seed data (channels/articles/topics + homepage composition).",
+  "description": "UJCMS 的参考主题：FreeMarker 模板，Tailwind v4 + Alpine.js，图标为内联 SVG。附带完整的演示数据：栏目、文章、专题和首页区块。",
   "license": "MIT",
   "homepage": "https://www.ujcms.com",
   "preview": "preview.svg",
@@ -133,7 +133,7 @@
                     "3",
                     "4"
                   ],
-                  "default": "3",
+                  "default": "4",
                   "label": {
                     "zh-CN": "每行数量",
                     "en": "Columns"

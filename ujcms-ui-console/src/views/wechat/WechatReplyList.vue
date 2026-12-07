@@ -118,7 +118,7 @@ const contentPreview = (row: any): string => {
       <column-setting name="wechatReply" />
     </div>
     <div class="mt-3 app-block">
-      <el-table id="dataTable" ref="table" v-loading="loading" row-key="id" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)">
+      <el-table id="dataTable" ref="table" v-loading="loading" row-key="id" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('wechatReply:update') && handleEdit(row.id)">
         <column-list name="wechatReply">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column width="42">
@@ -138,6 +138,8 @@ const contentPreview = (row: any): string => {
           <el-table-column property="matchType" :label="$t('wechatReply.matchType')" width="100">
             <template #default="{ row }">
               <span v-if="row.type === 1">{{ $t(`wechatReply.matchType.${row.matchType}`) }}</span>
+              <!-- 关注回复、默认回复没有匹配方式。不能留空：空插槽时表格回退显示字段原值 0 -->
+              <span v-else></span>
             </template>
           </el-table-column>
           <el-table-column property="replyType" :label="$t('wechatReply.replyType')" width="100">

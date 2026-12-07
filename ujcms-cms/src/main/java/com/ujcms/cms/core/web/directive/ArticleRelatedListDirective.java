@@ -1,9 +1,11 @@
 package com.ujcms.cms.core.web.directive;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.service.ArticleRelatedService;
 import com.ujcms.cms.core.service.ArticleRelatedService.RelatedResult;
 import com.ujcms.cms.core.service.ArticleService;
+import com.ujcms.cms.core.support.Constants;
 import com.ujcms.common.freemarker.Freemarkers;
 import freemarker.core.Environment;
 import freemarker.template.TemplateDirectiveBody;
@@ -42,10 +44,13 @@ public class ArticleRelatedListDirective implements TemplateDirectiveModel {
 
     private final ArticleService articleService;
     private final ArticleRelatedService relatedService;
+    private final BrowsePermission browsePermission;
 
-    public ArticleRelatedListDirective(ArticleService articleService, ArticleRelatedService relatedService) {
+    public ArticleRelatedListDirective(ArticleService articleService, ArticleRelatedService relatedService,
+                                       BrowsePermission browsePermission) {
         this.articleService = articleService;
         this.relatedService = relatedService;
+        this.browsePermission = browsePermission;
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -56,14 +61,16 @@ public class ArticleRelatedListDirective implements TemplateDirectiveModel {
         Freemarkers.requireBody(body);
 
         Long id = getLongRequired(params, ID);
-        int limit = getInteger(params, LIMIT, DEFAULT_LIMIT);
+        // 与其它列表标签一样限定在 1..MAX_PAGE_SIZE：模板算出来的负数会让截取列表时出错
+        int limit = Math.min(Math.max(getInteger(params, LIMIT, DEFAULT_LIMIT), 1), Constants.MAX_PAGE_SIZE);
         boolean fill = Boolean.TRUE.equals(getBoolean(params, IS_FILL, true));
         Long channelId = getLong(params, CHANNEL_ID);
 
         Article article = articleService.select(id);
         RelatedResult result = article == null
                 ? new RelatedResult(Collections.emptyList(), 0)
-                : relatedService.listForRender(article, limit, fill, channelId);
+                : relatedService.listForRender(article, limit, fill, channelId,
+                browsePermission.currentGroup());
         loopVars[0] = env.getObjectWrapper().wrap(result.list());
         if (loopVars.length > 1) {
             loopVars[1] = env.getObjectWrapper().wrap(result.manualCount());

@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.lucene;
 
+import java.util.Collection;
 import java.util.Map;
 
 import org.springframework.data.domain.Page;
@@ -27,6 +28,24 @@ public interface ArticleLucene {
      * @param entity 实体对象
      */
     void update(EsArticle entity);
+
+    /**
+     * 批量保存（重建全文索引）。默认逐篇保存；实现应合并为一次提交或一次批量请求
+     *
+     * @param entities 实体对象
+     */
+    default void saveAll(Collection<EsArticle> entities) {
+        entities.forEach(this::save);
+    }
+
+    /**
+     * 批量更新（更新栏目下文章的索引）。默认逐篇更新；实现应合并为一次提交或一次批量请求
+     *
+     * @param entities 实体对象
+     */
+    default void updateAll(Collection<EsArticle> entities) {
+        entities.forEach(this::update);
+    }
 
     /**
      * 删除 EsArticle

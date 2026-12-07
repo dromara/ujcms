@@ -15,7 +15,7 @@ import java.util.Set;
 /**
  * FreeMarker 成员访问策略。在官方 {@link DefaultMemberAccessPolicy} 的基础上，额外禁止访问一批
  * “能力型”类型（如 {@code ServletContext}、Spring {@code ApplicationContext}、{@code ClassLoader}、
- * Tomcat {@code InstanceManager} 等）的<strong>全部</strong>成员。
+ * Tomcat {@code InstanceManager} 等）的<strong>全部</strong>成员，以及 Servlet 容器自己包里的一切类型。
  *
  * <p>用于防御模板注入（SSTI）提权为远程命令执行（RCE）。后台模板编辑功能允许管理员写入任意 FreeMarker
  * 模板，攻击者可借助 {@code Application}/{@code ServletContext} 取得 Spring 容器与 Tomcat
@@ -63,15 +63,35 @@ public class SecureMemberAccessPolicy implements MemberAccessPolicy {
             "jakarta.servlet.ServletResponse",
             "jakarta.servlet.http.HttpSession",
             "org.apache.tomcat.InstanceManager",
+            // 文件系统：拿到一个 File / Path（如 ServletContext 的临时目录属性）就能列目录、删文件、改名
+            "java.io.File",
+            "java.nio.file.Path",
+            "java.nio.file.FileSystem",
+            "java.nio.file.spi.FileSystemProvider",
             // Spring 容器与资源/表达式（可经此取得任意 Bean、读取资源、执行 SpEL）
             "org.springframework.beans.factory.BeanFactory",
             "org.springframework.context.ApplicationContext",
             "org.springframework.core.io.ResourceLoader",
+            "org.springframework.core.io.Resource",
+            "org.springframework.beans.factory.config.Scope",
             "org.springframework.expression.ExpressionParser",
             "org.springframework.expression.Expression",
             // 数据源（可经此取得数据库连接）
             "javax.sql.DataSource",
             "java.sql.Connection",
+    };
+
+    /**
+     * 黑名单包：Servlet 容器自己的类型。类本身、它的任何一个父类或接口在这些包里，即禁止其全部成员。
+     * 容器的对象不止 {@code InstanceManager} 一个有能力：资源根（{@code WebResourceRoot}）能读写应用目录下的任何文件，
+     * {@code StandardContext} 能停掉应用、取到会话管理器（全部会话的 ID）、类加载器；逐个列类名列不全，按包拒绝。
+     * 模板没有理由碰容器的对象。东方通 TongWeb 由 Tomcat 衍生，包名不同，一并列入。
+     */
+    private static final String[] BLACKLISTED_PACKAGE_PREFIXES = {
+            "org.apache.catalina.",
+            "org.apache.tomcat.",
+            "org.apache.coyote.",
+            "com.tongweb.",
     };
 
     /**
@@ -145,8 +165,32 @@ public class SecureMemberAccessPolicy implements MemberAccessPolicy {
                 return DENY_ALL;
             }
         }
+        if (isInBlacklistedPackage(contextClass)) {
+            return DENY_ALL;
+        }
         // 非黑名单类型，沿用官方默认策略（仍会拦截 Runtime.exec、getClassLoader 等经典反射利用）。
         return defaultPolicy.forClass(contextClass);
+    }
+
+    /**
+     * 类本身、父类或实现的接口（逐级向上）是否在黑名单包里。别的包里继承容器类型的类（如 Spring Boot 的
+     * {@code TomcatEmbeddedContext}）、实现容器接口的代理类同样算
+     */
+    static boolean isInBlacklistedPackage(Class<?> type) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            String name = current.getName();
+            for (String prefix : BLACKLISTED_PACKAGE_PREFIXES) {
+                if (name.startsWith(prefix)) {
+                    return true;
+                }
+            }
+            for (Class<?> implemented : current.getInterfaces()) {
+                if (isInBlacklistedPackage(implemented)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override

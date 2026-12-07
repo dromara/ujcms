@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ujcms.cms.core.mapper.LoginSessionMapper"><resultMap id="BaseResultMap" type="com.ujcms.cms.core.domain.LoginSession">
+    <id column="id_" jdbcType="BIGINT" property="id" />
+    <result column="user_id_" jdbcType="BIGINT" property="userId" />
+    <result column="type_" jdbcType="SMALLINT" property="type" />
+    <result column="token_hash_" jdbcType="CHAR" property="tokenHash" />
+    <result column="salt_" jdbcType="CHAR" property="salt" />
+    <result column="generation_" jdbcType="INTEGER" property="generation" />
+    <result column="acknowledged_" jdbcType="CHAR" property="acknowledged" />
+    <result column="rotated_" jdbcType="TIMESTAMP" property="rotated" />
+    <result column="created_" jdbcType="TIMESTAMP" property="created" />
+    <result column="auth_time_" jdbcType="TIMESTAMP" property="authTime" />
+    <result column="last_access_" jdbcType="TIMESTAMP" property="lastAccess" />
+    <result column="idle_expires_" jdbcType="TIMESTAMP" property="idleExpires" />
+    <result column="idle_minutes_" jdbcType="INTEGER" property="idleMinutes" />
+    <result column="expires_" jdbcType="TIMESTAMP" property="expires" />
+    <result column="ip_" jdbcType="VARCHAR" property="ip" />
+    <result column="last_ip_" jdbcType="VARCHAR" property="lastIp" />
+    <result column="user_agent_" jdbcType="VARCHAR" property="userAgent" />
+    <result column="method_" jdbcType="VARCHAR" property="method" />
+    <result column="handoff_hash_" jdbcType="CHAR" property="handoffHash" />
+    <result column="handoff_expires_" jdbcType="TIMESTAMP" property="handoffExpires" />
+    <result column="ended_" jdbcType="TIMESTAMP" property="ended" />
+    <result column="end_reason_" jdbcType="SMALLINT" property="endReason" />
+  </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.core.domain.LoginSession" />
+    <!-- 会话列表：带上用户。每个请求按主键取会话时用 ResultMapWithBLOBs，不查用户 -->
+    <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.core.domain.LoginSession">
+        <association column="user_id_" javaType="com.ujcms.cms.core.domain.User" property="user" select="com.ujcms.cms.core.mapper.UserMapper.select" />
+    </resultMap>
+    <sql id="Live_Where">
+        t.ended_ is null
+        and t.expires_ &gt; #{now,jdbcType=TIMESTAMP}
+        and t.idle_expires_ &gt; #{now,jdbcType=TIMESTAMP}
+    </sql>
+    <sql id="selectAllSelect" />
+    <sql id="selectAllJoin" />
+    <sql id="selectAllWhere">
+        <if test="now != null">
+            and <include refid="Live_Where" />
+        </if>
+        <if test="orgId != null">
+            and t.user_id_ in (
+                select orgUser_.id_ from ujcms_user orgUser_
+                join ujcms_org_tree orgTree_ on orgTree_.descendant_id_ = orgUser_.org_id_
+                where orgTree_.ancestor_id_ = #{orgId,jdbcType=BIGINT})
+        </if>
+    </sql>
+    <select id="selectAll" resultMap="ResultMap">
+        <include refid="com.ujcms.cms.core.mapper.SeqMapper.Select_All">
+            <property name="tableName" value="ujcms_login_session" />
+        </include>
+    </select>
+    <select id="selectLiveByUserId" resultMap="ResultMapWithBLOBs">
+        select
+        <include refid="Column_List" />
+        from ujcms_login_session t
+        where t.user_id_ = #{userId,jdbcType=BIGINT}
+        <if test="type != null">
+            and t.type_ = #{type,jdbcType=SMALLINT}
+        </if>
+        and <include refid="Live_Where" />
+        order by t.created_, t.id_
+    </select>
+    <update id="touch">
+        update ujcms_login_session
+        set last_access_ = #{lastAccess,jdbcType=TIMESTAMP},
+            idle_expires_ = #{idleExpires,jdbcType=TIMESTAMP},
+            last_ip_ = #{lastIp,jdbcType=VARCHAR}
+        where id_ = #{id,jdbcType=BIGINT}
+          and ended_ is null
+    </update>
+    <update id="rotate">
+        update ujcms_login_session
+        set generation_ = generation_ + 1,
+            acknowledged_ = '0',
+            rotated_ = #{lastAccess,jdbcType=TIMESTAMP},
+            last_access_ = #{lastAccess,jdbcType=TIMESTAMP},
+            idle_expires_ = #{idleExpires,jdbcType=TIMESTAMP},
+            last_ip_ = #{lastIp,jdbcType=VARCHAR}
+        where id_ = #{id,jdbcType=BIGINT}
+          and generation_ = #{generation,jdbcType=INTEGER}
+          and ended_ is null
+    </update>
+    <update id="acknowledge">
+        update ujcms_login_session
+        set acknowledged_ = '1'
+        where id_ = #{id,jdbcType=BIGINT}
+          and generation_ = #{generation,jdbcType=INTEGER}
+          and acknowledged_ = '0'
+    </update>
+    <update id="updateAuthTime">
+        update ujcms_login_session
+        set auth_time_ = #{authTime,jdbcType=TIMESTAMP}
+        where id_ = #{id,jdbcType=BIGINT}
+          and ended_ is null
+    </update>
+    <update id="end">
+        update ujcms_login_session
+        set ended_ = #{ended,jdbcType=TIMESTAMP},
+            end_reason_ = #{endReason,jdbcType=SMALLINT}
+        where id_ = #{id,jdbcType=BIGINT}
+          and ended_ is null
+    </update>
+    <update id="endByUserId">
+        update ujcms_login_session
+        set ended_ = #{ended,jdbcType=TIMESTAMP},
+            end_reason_ = #{endReason,jdbcType=SMALLINT}
+        where user_id_ = #{userId,jdbcType=BIGINT}
+          and ended_ is null
+        <if test="exceptId != null">
+          and id_ &lt;&gt; #{exceptId,jdbcType=BIGINT}
+        </if>
+    </update>
+    <update id="updateHandoff">
+        update ujcms_login_session
+        set handoff_hash_ = #{handoffHash,jdbcType=CHAR},
+            handoff_expires_ = #{handoffExpires,jdbcType=TIMESTAMP}
+        where id_ = #{id,jdbcType=BIGINT}
+          and ended_ is null
+    </update>
+    <update id="consumeHandoff">
+        update ujcms_login_session
+        set handoff_hash_ = null,
+            handoff_expires_ = null
+        where id_ = #{id,jdbcType=BIGINT}
+          and handoff_hash_ = #{handoffHash,jdbcType=CHAR}
+          and handoff_expires_ &gt; #{now,jdbcType=TIMESTAMP}
+          and ended_ is null
+    </update>
+    <delete id="deleteEndedBefore">
+        delete
+        from ujcms_login_session
+        where (ended_ is not null and ended_ &lt; #{before,jdbcType=TIMESTAMP})
+           or expires_ &lt; #{before,jdbcType=TIMESTAMP}
+    </delete>
+    <delete id="deleteByUserId">
+        delete
+        from ujcms_login_session
+        where user_id_ = #{userId,jdbcType=BIGINT}
+    </delete>
+    <select id="select" parameterType="java.lang.Long" resultMap="ResultMapWithBLOBs">
+        select
+        <include refid="Column_List" />
+        from ujcms_login_session t
+        where t.id_ = #{id,jdbcType=BIGINT}
+    </select>
+    <delete id="delete" parameterType="java.lang.Long">
+        delete
+        from ujcms_login_session
+        where id_ = #{id,jdbcType=BIGINT}
+    </delete><update id="update" parameterType="com.ujcms.cms.core.domain.LoginSession">
+    update ujcms_login_session
+    set user_id_ = #{userId,jdbcType=BIGINT},
+      type_ = #{type,jdbcType=SMALLINT},
+      token_hash_ = #{tokenHash,jdbcType=CHAR},
+      salt_ = #{salt,jdbcType=CHAR},
+      generation_ = #{generation,jdbcType=INTEGER},
+      acknowledged_ = #{acknowledged,jdbcType=CHAR},
+      rotated_ = #{rotated,jdbcType=TIMESTAMP},
+      created_ = #{created,jdbcType=TIMESTAMP},
+      auth_time_ = #{authTime,jdbcType=TIMESTAMP},
+      last_access_ = #{lastAccess,jdbcType=TIMESTAMP},
+      idle_expires_ = #{idleExpires,jdbcType=TIMESTAMP},
+      idle_minutes_ = #{idleMinutes,jdbcType=INTEGER},
+      expires_ = #{expires,jdbcType=TIMESTAMP},
+      ip_ = #{ip,jdbcType=VARCHAR},
+      last_ip_ = #{lastIp,jdbcType=VARCHAR},
+      user_agent_ = #{userAgent,jdbcType=VARCHAR},
+      method_ = #{method,jdbcType=VARCHAR},
+      handoff_hash_ = #{handoffHash,jdbcType=CHAR},
+      handoff_expires_ = #{handoffExpires,jdbcType=TIMESTAMP},
+      ended_ = #{ended,jdbcType=TIMESTAMP},
+      end_reason_ = #{endReason,jdbcType=SMALLINT}
+    where id_ = #{id,jdbcType=BIGINT}
+  </update><update id="updateBase" parameterType="com.ujcms.cms.core.domain.LoginSession">
+    update ujcms_login_session
+    set user_id_ = #{userId,jdbcType=BIGINT},
+      type_ = #{type,jdbcType=SMALLINT},
+      token_hash_ = #{tokenHash,jdbcType=CHAR},
+      salt_ = #{salt,jdbcType=CHAR},
+      generation_ = #{generation,jdbcType=INTEGER},
+      acknowledged_ = #{acknowledged,jdbcType=CHAR},
+      rotated_ = #{rotated,jdbcType=TIMESTAMP},
+      created_ = #{created,jdbcType=TIMESTAMP},
+      auth_time_ = #{authTime,jdbcType=TIMESTAMP},
+      last_access_ = #{lastAccess,jdbcType=TIMESTAMP},
+      idle_expires_ = #{idleExpires,jdbcType=TIMESTAMP},
+      idle_minutes_ = #{idleMinutes,jdbcType=INTEGER},
+      expires_ = #{expires,jdbcType=TIMESTAMP},
+      ip_ = #{ip,jdbcType=VARCHAR},
+      last_ip_ = #{lastIp,jdbcType=VARCHAR},
+      user_agent_ = #{userAgent,jdbcType=VARCHAR},
+      method_ = #{method,jdbcType=VARCHAR},
+      handoff_hash_ = #{handoffHash,jdbcType=CHAR},
+      handoff_expires_ = #{handoffExpires,jdbcType=TIMESTAMP},
+      ended_ = #{ended,jdbcType=TIMESTAMP},
+      end_reason_ = #{endReason,jdbcType=SMALLINT}
+    where id_ = #{id,jdbcType=BIGINT}
+  </update><insert id="insert" parameterType="com.ujcms.cms.core.domain.LoginSession">
+    insert into ujcms_login_session (id_, user_id_, type_, token_hash_, salt_, generation_, acknowledged_, rotated_, created_, auth_time_, last_access_, idle_expires_, idle_minutes_, expires_, ip_, last_ip_, user_agent_, method_, handoff_hash_, handoff_expires_, ended_, end_reason_)
+    values (#{id,jdbcType=BIGINT}, #{userId,jdbcType=BIGINT}, #{type,jdbcType=SMALLINT}, #{tokenHash,jdbcType=CHAR}, #{salt,jdbcType=CHAR}, #{generation,jdbcType=INTEGER}, #{acknowledged,jdbcType=CHAR}, #{rotated,jdbcType=TIMESTAMP}, #{created,jdbcType=TIMESTAMP}, #{authTime,jdbcType=TIMESTAMP}, #{lastAccess,jdbcType=TIMESTAMP}, #{idleExpires,jdbcType=TIMESTAMP}, #{idleMinutes,jdbcType=INTEGER}, #{expires,jdbcType=TIMESTAMP}, #{ip,jdbcType=VARCHAR}, #{lastIp,jdbcType=VARCHAR}, #{userAgent,jdbcType=VARCHAR}, #{method,jdbcType=VARCHAR}, #{handoffHash,jdbcType=CHAR}, #{handoffExpires,jdbcType=TIMESTAMP}, #{ended,jdbcType=TIMESTAMP}, #{endReason,jdbcType=SMALLINT})
+  </insert><sql id="Column_List">
+    t.id_, t.user_id_, t.type_, t.token_hash_, t.salt_, t.generation_, t.acknowledged_, t.rotated_, t.created_, t.auth_time_, t.last_access_, t.idle_expires_, t.idle_minutes_, t.expires_, t.ip_, t.last_ip_, t.user_agent_, t.method_, t.handoff_hash_, t.handoff_expires_, t.ended_, t.end_reason_
+  </sql></mapper>

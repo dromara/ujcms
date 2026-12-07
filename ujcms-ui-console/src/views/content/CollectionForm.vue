@@ -164,7 +164,9 @@ const setup = (source: 'list' | 'detail', type: 'list' | 'system' | 'custom', na
                 { required: true, message: () => $t('v.required') },
                 {
                   validator: (rule, value, callback) => {
-                    if (channelList.find((it) => it.id === value)?.children.length > 0) {
+                    // 在整棵栏目树里找（下级栏目也可能后来有了子栏目），只能选末级栏目
+                    const findNode = (nodes: any[]): any => nodes.reduce((found, it) => found ?? (it.id === value ? it : findNode(it.children ?? [])), undefined);
+                    if (findNode(channelList).children?.length > 0) {
                       callback($t('collection.error.leafChannelOnly'));
                       return;
                     }

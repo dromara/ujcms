@@ -72,7 +72,7 @@ public class GeoController {
             default -> throw new Http400Exception("Unknown search engine: " + engine);
         };
         if (!configured) {
-            throw new Http400Exception("Search engine push not enabled or not configured (save first): " + engine);
+            throw new Http400Exception("error.geo.pushNotConfigured");
         }
         return pushService.pushTest(site, engine);
     }

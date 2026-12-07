@@ -1,5 +1,6 @@
 package com.ujcms.cms.ext.component;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.Site;
@@ -34,10 +35,14 @@ class GeoFileServiceTest {
     private final ArticleService articleService = mock(ArticleService.class);
     private final SiteService siteService = mock(SiteService.class);
     private final StaticMessageSource messageSource = new StaticMessageSource();
-    private final GeoFileService service = new GeoFileService(channelService, articleService, siteService, messageSource);
+    private final BrowsePermission browsePermission = mock(BrowsePermission.class);
+    private final GeoFileService service = new GeoFileService(channelService, articleService, siteService, messageSource,
+            browsePermission);
 
     @BeforeEach
     void messages() {
+        // 默认游客能浏览全部栏目；需要时在用例里收回
+        when(browsePermission.permits(any(), any(), any())).thenReturn(true);
         messageSource.addMessage("geo.llms.channels", Locale.ROOT, "栏目");
         messageSource.addMessage("geo.llms.latestArticles", Locale.ROOT, "最新文章");
         messageSource.addMessage("geo.llms.channels", Locale.ENGLISH, "Channels");
@@ -132,6 +137,40 @@ class GeoFileServiceTest {
 
         assertEquals("# Example\n\n## Channels\n- [News](https://www.example.com/channel/news)\n\n"
                 + "## Latest Articles\n- [Hello](https://www.example.com/article/1)\n", body);
+    }
+
+    @Test
+    void llmsTxtSkipsChannelsGuestsCannotBrowse() {
+        Site en = site("en", "https://www.example.com");
+        stubContent(en);
+        when(browsePermission.permits(any(), any(), any())).thenReturn(false);
+
+        String body = service.llmsTxt(en, new Site.Geo());
+
+        assertFalse(body.contains("[News]"), body);
+    }
+
+    @Test
+    void llmsTxtFillsLinkArticlesFromOlderOnes() {
+        Site en = site("en", "https://www.example.com");
+        stubContent(en);
+        Site.Geo geo = new Site.Geo();
+        geo.setLlmsTxtArticleCount(2);
+        Article link = mock(Article.class);
+        when(link.isLink()).thenReturn(true);
+        Article first = mock(Article.class);
+        when(first.getTitle()).thenReturn("First");
+        when(first.getFullUrl()).thenReturn("https://www.example.com/article/1");
+        Article older = mock(Article.class);
+        when(older.getTitle()).thenReturn("Older");
+        when(older.getFullUrl()).thenReturn("https://www.example.com/article/3");
+        when(articleService.selectList(any(ArticleArgs.class), eq(0), eq(2))).thenReturn(List.of(link, first));
+        when(articleService.selectList(any(ArticleArgs.class), eq(2), eq(2))).thenReturn(List.of(older));
+
+        String body = service.llmsTxt(en, geo);
+
+        assertTrue(body.endsWith("## Latest Articles\n- [First](https://www.example.com/article/1)\n"
+                + "- [Older](https://www.example.com/article/3)\n"), body);
     }
 
     @Test

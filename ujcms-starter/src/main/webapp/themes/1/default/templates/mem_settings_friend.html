@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'friend'/]
 [#escape x as (x)!?html]
-[@layout title='我的好友 - ' + site.title]
+[@layout title='我的好友 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -101,7 +101,7 @@
     <ul class="divide-y divide-slate-100">
       <template x-for="bean in items" :key="bean.id">
         <li class="py-3 flex items-center gap-3">
-          <img :src="peer(bean).avatar || '${config.register.avatar}'" alt=""
+          <img :src="peer(bean).smallAvatar || '${config.register.avatar}'" alt=""
                class="size-10 rounded-full object-cover shrink-0">
           <div class="flex-1 min-w-0">
             <p class="truncate">

@@ -20,6 +20,7 @@ import com.ujcms.cms.core.component.TencentSmsService;
 import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.domain.ShortMessage;
 import com.ujcms.cms.core.mapper.ShortMessageMapper;
+import com.ujcms.cms.core.security.PiiMasker;
 import com.ujcms.cms.core.service.args.ShortMessageArgs;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.query.QueryInfo;
@@ -200,6 +201,24 @@ public class ShortMessageService {
         mapper.update(bean);
     }
 
+    /**
+     * 会员注销账号时，把发给他原手机号和邮箱的验证码记录脱敏（GB/T 35273 8.5 f：注销后删除或匿名化）：
+     * 记录本身留作审计，只是不再含完整的号码和邮箱
+     *
+     * @param receivers 原手机号、邮箱，空值跳过
+     * @return 更新条数
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int maskReceivers(@Nullable String... receivers) {
+        int count = 0;
+        for (String receiver : receivers) {
+            if (receiver != null && !receiver.isBlank()) {
+                count += mapper.maskReceiver(receiver, PiiMasker.mask(receiver));
+            }
+        }
+        return count;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
         return mapper.delete(id);
@@ -231,6 +250,15 @@ public class ShortMessageService {
     public long countSince(String receiver, short usage, OffsetDateTime begin) {
         ShortMessageArgs args = ShortMessageArgs.of().receiver(receiver).usage(usage).geSendDate(begin);
         return PageMethod.count(() -> selectList(args));
+    }
+
+    /**
+     * 统计指定接收者自某一时刻起发送的验证码数量，不含双因子登录验证码（它另有自己的上限，见 {@code SmsCodeSender}）
+     */
+    public long countPublicSince(String receiver, OffsetDateTime begin) {
+        ShortMessageArgs args = ShortMessageArgs.of().receiver(receiver).geSendDate(begin);
+        long total = PageMethod.count(() -> selectList(args));
+        return Math.max(0, total - countSince(receiver, ShortMessage.USAGE_MFA_LOGIN, begin));
     }
 
     public List<ShortMessage> selectList(ShortMessageArgs args) {

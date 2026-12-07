@@ -49,6 +49,8 @@ import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.SiteService;
 import com.ujcms.cms.core.service.args.ChannelArgs;
 import com.ujcms.cms.core.component.SlugGenerator;
+import com.ujcms.cms.core.domain.PerformanceType;
+import com.ujcms.cms.core.mapper.PerformanceTypeMapper;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.UrlConstants;
 import com.ujcms.cms.core.web.support.MoveParams;
@@ -93,9 +95,13 @@ public class ChannelController {
     private final SlugGenerator slugGenerator;
     private final ArticleDataPermission articleDataPermission;
 
+    private final PerformanceTypeMapper performanceTypeMapper;
+
     public ChannelController(HtmlGenerator generator, LuceneGenerator luceneGenerator, ChannelService service,
                              SiteService siteService, OrgService orgService, TemplateService templateService,
-                             SlugGenerator slugGenerator, ArticleDataPermission articleDataPermission) {
+                             SlugGenerator slugGenerator, ArticleDataPermission articleDataPermission,
+                             PerformanceTypeMapper performanceTypeMapper) {
+        this.performanceTypeMapper = performanceTypeMapper;
         this.articleDataPermission = articleDataPermission;
         this.generator = generator;
         this.luceneGenerator = luceneGenerator;
@@ -181,8 +187,7 @@ public class ChannelController {
         // 授权：有上级栏目照搬上级的，根栏目给所有未设“全部权限”的用户组、角色；投稿用户组表单有填则按表单
         ChannelService.Grants grants = service.defaultGrants(site.getId(), parentId);
         if (bean.getContributeGroupIds() != null) {
-            grants = new ChannelService.Grants(grants.groupIds(), grants.articleRoleIds(), grants.channelRoleIds(),
-                    bean.getContributeGroupIds());
+            grants = grants.withContributeGroupIds(bean.getContributeGroupIds());
         }
         service.insert(channel, grants);
 
@@ -222,9 +227,13 @@ public class ChannelController {
     @PreAuthorize("hasAnyAuthority('channel:update','*')")
     @OperationLog(module = "channel", operation = "update", type = OperationType.UPDATE)
     public ResponseEntity<Body> update(@RequestBody @Valid Channel bean, HttpServletRequest request) {
-        return update(bean, request, channel -> {
+        // 全文索引里存着栏目的名称、地址：改了名称或别名，这个栏目（含下级）的文章要重建索引
+        boolean[] indexStale = {false};
+        ResponseEntity<Body> response = update(bean, request, channel -> {
+            String oldName = channel.getName();
             Original original = new Original(channel.getSlug(), channel.getChannelModelId(),
-                    channel.getArticleModelId(), channel.getType(), channel.getPageSize(), channel.getProcessKey());
+                    channel.getArticleModelId(), channel.getType(), channel.getPageSize(), channel.getProcessKey(),
+                    channel.getPerformanceTypeId());
             // 来源三元组由种子导入器专管：编辑不得改写或清除。创建时间、浏览量、树形字段不随表单回写；
             // 静态页路径不在响应里（@JsonIgnore），随表单回写即被清空，旧静态页就再也删不掉
             Entities.copy(bean, channel, "siteId", "parentId", "order", "origin", "originId", "originHash",
@@ -232,7 +241,22 @@ public class ChannelController {
             channel.setCustoms(bean.getCustoms());
             validateBean(channel, original);
             service.update(channel, null, null, null, bean.getContributeGroupIds());
+            indexStale[0] = !Objects.equals(oldName, channel.getName())
+                    || !Objects.equals(original.slug(), channel.getSlug());
         });
+        if (indexStale[0]) {
+            reindexChannels(request, List.of(bean.getId()));
+        }
+        return response;
+    }
+
+    private void reindexChannels(HttpServletRequest request, Collection<Long> channelIds) {
+        Site site = Contexts.getCurrentSite();
+        User user = Contexts.getCurrentUser();
+        String taskName = Servlets.getMessage(request, "task.fulltext.channel");
+        for (Long channelId : channelIds) {
+            luceneGenerator.reindexChannel(site.getId(), user.getId(), taskName, channelId);
+        }
     }
 
     @PutMapping("nav")
@@ -289,36 +313,39 @@ public class ChannelController {
     @PutMapping("move")
     @PreAuthorize("hasAnyAuthority('channel:update','*')")
     @OperationLog(module = "channel", operation = "move", type = OperationType.UPDATE)
-    public ResponseEntity<Body> move(@RequestBody @Valid MoveParams params) {
-        moveChannels(List.of(params.getFromId()), params.getToId(), params.getType());
+    public ResponseEntity<Body> move(@RequestBody @Valid MoveParams params, HttpServletRequest request) {
+        moveChannels(List.of(params.getFromId()), params.getToId(), params.getType(), request);
         return Responses.ok();
     }
 
     @PutMapping("batch-move")
     @PreAuthorize("hasAnyAuthority('channel:update','*')")
     @OperationLog(module = "channel", operation = "batchMove", type = OperationType.UPDATE)
-    public ResponseEntity<Body> batchMove(@RequestBody @Valid BatchMoveParams params) {
-        moveChannels(params.getFromIds(), params.getToId(), params.getType());
+    public ResponseEntity<Body> batchMove(@RequestBody @Valid BatchMoveParams params, HttpServletRequest request) {
+        moveChannels(params.getFromIds(), params.getToId(), params.getType(), request);
         return Responses.ok();
     }
 
-    private void moveChannels(List<Long> fromIds, Long toId, TreeMoveType type) {
+    private void moveChannels(List<Long> fromIds, Long toId, TreeMoveType type, HttpServletRequest request) {
         Site site = Contexts.getCurrentSite();
         User user = Contexts.getCurrentUser();
         Channel to = service.selectInSite(toId, site.getId());
         // 栏目权限：被移动的栏目；移动后换了上级的，还须对新上级有权限（之内为目标栏目，之前、之后为目标栏目的上级；根下不限）
         Long newParentId = type == TreeMoveType.INNER ? to.getId() : to.getParentId();
         Set<Long> scoped = new LinkedHashSet<>(fromIds);
-        if (newParentId != null) {
-            for (Long fromId : fromIds) {
-                if (!newParentId.equals(service.selectInSite(fromId, site.getId()).getParentId())) {
-                    scoped.add(newParentId);
-                    break;
-                }
+        // 换了上级的栏目：全文索引里存着各级上级（所属栏目含下级的筛选按它），要重建索引；同级之间调顺序不用
+        List<Long> reparented = new ArrayList<>();
+        for (Long fromId : fromIds) {
+            if (!Objects.equals(newParentId, service.selectInSite(fromId, site.getId()).getParentId())) {
+                reparented.add(fromId);
             }
+        }
+        if (newParentId != null && !reparented.isEmpty()) {
+            scoped.add(newParentId);
         }
         requireChannelPermission(user, site.getId(), scoped);
         service.moveBatch(fromIds, toId, type, site.getId());
+        reindexChannels(request, reparented);
     }
 
     @PutMapping("batch-merge")
@@ -386,6 +413,8 @@ public class ChannelController {
                 throw new LogicException("error.refer.article");
             }
         }
+        // 其它不能删除的引用（如采集任务的目标栏目）也在动手之前整体检查
+        scoped.forEach(service::checkDelete);
         for (Long id : existingIds) {
             deleteTree(id);
         }
@@ -485,7 +514,7 @@ public class ChannelController {
     private void requireSiteAccess(User user, Long siteId) {
         Site site = Optional.ofNullable(siteService.select(siteId))
                 .orElseThrow(() -> new Http404Exception(Site.NOT_FOUND + siteId));
-        if (!orgService.hasRelationship(user.getOrgId(), site.getOrgId())) {
+        if (!orgService.canEnterSite(user, site.getOrgId())) {
             throw new Http403Exception("error.siteForbidden", site.getName(), String.valueOf(site.getId()));
         }
     }
@@ -517,6 +546,9 @@ public class ChannelController {
                 && service.slugTakenByOther(siteId, slug, original == null ? null : channel.getId())) {
             throw new Http400Exception("error.channel.slugExist", slug);
         }
+        if (original == null || !Objects.equals(original.slug(), slug)) {
+            service.validateSlugNotRouteWord(slug);
+        }
         if (original == null || !Objects.equals(original.channelModelId(), channel.getChannelModelId())
                 || !Objects.equals(original.articleModelId(), channel.getArticleModelId())) {
             service.validateModels(siteId, channel.getChannelModelId(), channel.getArticleModelId());
@@ -535,13 +567,23 @@ public class ChannelController {
         if (original == null || !Objects.equals(original.processKey(), channel.getProcessKey())) {
             service.validateProcessKey(siteId, channel.getProcessKey());
         }
+        // 绩效类型要存在并属于本站；没改的照旧
+        Long performanceTypeId = channel.getPerformanceTypeId();
+        if (performanceTypeId != null
+                && (original == null || !Objects.equals(original.performanceTypeId(), performanceTypeId))) {
+            PerformanceType performanceType = performanceTypeMapper.select(performanceTypeId);
+            if (performanceType == null || !Objects.equals(performanceType.getSiteId(), siteId)) {
+                throw new Http400Exception("PerformanceType not in site. ID = " + performanceTypeId);
+            }
+        }
     }
 
     /**
      * 编辑前的取值，用于判断哪些字段被改动
      */
     private record Original(@Nullable String slug, Long channelModelId, Long articleModelId,
-                            Short type, Short pageSize, @Nullable String processKey) {
+                            Short type, Short pageSize, @Nullable String processKey,
+                            @Nullable Long performanceTypeId) {
     }
 
     public static final String TASK_HTML_CHANNEL_RELATED = "task.html.channelRelated";

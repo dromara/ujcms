@@ -21,10 +21,30 @@ const emit = defineEmits({ 'update:modelValue': null, finished: null });
 
 // 微信一篇图文草稿最多包含的文章数（与后端 WechatPushService.MAX_ARTICLES 一致）
 const MAX_ARTICLES = 8;
-// 微信图文各字段的长度限制
-const TITLE_MAX = 64;
-const AUTHOR_MAX = 8;
+// 微信图文各字段的长度限制。标题、作者按宽度计（ASCII 字符 1，汉字等其余字符 2），与后端 WechatText 一致：
+// 标题 64 个汉字或 128 个英文字母，作者 8 个汉字或 16 个英文字母（2026-11-19 在测试号上实测，多一个即被微信拒绝）
+const TITLE_MAX_WIDTH = 128;
+const AUTHOR_MAX_WIDTH = 16;
 const DIGEST_MAX = 120;
+const wechatWidth = (text?: string): number => {
+  let width = 0;
+  for (const ch of text ?? '') {
+    width += ch.codePointAt(0)! <= 0x7f ? 1 : 2 * ch.length;
+  }
+  return width;
+};
+// 截到不超过给定宽度（按完整字符截，不把表情等截成两半）
+const fitWechatWidth = (text: string | undefined, maxWidth: number): string => {
+  let width = 0;
+  let result = '';
+  for (const ch of text ?? '') {
+    const next = ch.codePointAt(0)! <= 0x7f ? 1 : 2 * ch.length;
+    if (width + next > maxWidth) break;
+    width += next;
+    result += ch;
+  }
+  return result;
+};
 
 const { beanIds, modelValue: visible } = toRefs(props);
 const { t } = useI18n();
@@ -63,8 +83,8 @@ const toItem = (article: any) => {
     id: article.id,
     status: article.status,
     // 推送时使用的公众号侧字段，初始为文章原值（按微信限制截断），修改只影响本次推送
-    title: (article.title ?? '').slice(0, TITLE_MAX),
-    author: (article.author ?? '').slice(0, AUTHOR_MAX),
+    title: fitWechatWidth(article.title, TITLE_MAX_WIDTH),
+    author: fitWechatWidth(article.author, AUTHOR_MAX_WIDTH),
     digest: (article.description ?? '').slice(0, DIGEST_MAX),
     image: article.image ?? undefined,
     covers: coverCandidates(article),
@@ -158,11 +178,26 @@ const handleSubmit = () => {
                   <div v-if="element.expanded" class="mt-2 space-y-2 border-t border-gray-200 pt-2">
                     <div class="flex items-center">
                       <span class="w-12 text-xs text-gray-secondary">{{ $t('wechatArticle.push.title') }}</span>
-                      <el-input v-model="element.title" size="small" :maxlength="TITLE_MAX" show-word-limit class="flex-1"></el-input>
+                      <el-input
+                        :model-value="element.title"
+                        size="small"
+                        class="flex-1"
+                        @update:model-value="(value: string) => (element.title = fitWechatWidth(value, TITLE_MAX_WIDTH))"
+                      >
+                        <template #suffix>{{ wechatWidth(element.title) }} / {{ TITLE_MAX_WIDTH }}</template>
+                      </el-input>
                     </div>
                     <div class="flex items-center">
                       <span class="w-12 text-xs text-gray-secondary">{{ $t('wechatArticle.push.author') }}</span>
-                      <el-input v-model="element.author" size="small" :maxlength="AUTHOR_MAX" show-word-limit class="w-48"></el-input>
+                      <el-input
+                        :model-value="element.author"
+                        size="small"
+                        class="w-48"
+                        @update:model-value="(value: string) => (element.author = fitWechatWidth(value, AUTHOR_MAX_WIDTH))"
+                      >
+                        <template #suffix>{{ wechatWidth(element.author) }} / {{ AUTHOR_MAX_WIDTH }}</template>
+                      </el-input>
+                      <span class="ml-2 text-xs text-gray-secondary">{{ $t('wechatArticle.push.widthTip') }}</span>
                     </div>
                     <div class="flex items-start">
                       <span class="w-12 pt-1 text-xs text-gray-secondary">{{ $t('wechatArticle.push.digest') }}</span>

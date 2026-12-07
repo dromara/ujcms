@@ -68,11 +68,14 @@ const fetchTopicTreeData = async () => {
     topicTreeLoading.value = false;
   }
 };
+// 有查询条件时列表是整棵子树的平铺结果，行的前后不代表同级顺序：不能拖动，否则拖到别的上级的专题旁会被移到那个上级之下（同栏目管理）
+const isQueried = ref<boolean>(false);
 const fetchListData = async () => {
   loading.value = true;
   try {
     isSorted.value = sort.value !== undefined;
     const isQueryed = Object.values(params.value).filter((v) => v !== undefined && v !== '').length > 0;
+    isQueried.value = isQueryed;
     data.value = await queryTopicList({ ...toParams(params.value), parentId: topicId.value, isIncludeSelf: true, isIncludeChildren: isQueryed, Q_OrderBy: sort.value });
     if (!isQueryed && !isSorted.value) {
       data.value = toTree(data.value);
@@ -185,11 +188,21 @@ const handleTidyTree = async () => {
   fetchData();
   ElMessage.success(t('success'));
 };
-const treeNodeClick = (node: any) => {
+// 文章页签里有未保存的编排时，换专题前先问一句；继续编辑则树的选中回到原专题
+const articlePanel = ref<InstanceType<typeof TopicArticlePanel>>();
+const confirmPanelDiscard = async (): Promise<boolean> => (await articlePanel.value?.confirmDiscard()) ?? true;
+const treeNodeClick = async (node: any) => {
+  if (node.id !== topicId.value && !(await confirmPanelDiscard())) {
+    topicTree.value?.setCurrentKey(topicId.value ?? null);
+    return;
+  }
   topicId.value = node.id;
   handleSearch();
 };
-const treeRootClick = () => {
+const treeRootClick = async () => {
+  if (!(await confirmPanelDiscard())) {
+    return;
+  }
   topicTree.value.setCurrentKey(null);
   topicId.value = undefined;
   handleSearch();
@@ -251,9 +264,9 @@ const treeRootClick = () => {
           row-key="id"
           default-expand-all
           :data="data"
-          :row-class-name="({ row }) => (row.children?.length > 0 ? '' : 'drag-draggable')"
+          :row-class-name="({ row }) => (isQueried || row.children?.length > 0 ? '' : 'drag-draggable')"
           @selection-change="(rows) => (selection = rows)"
-          @row-dblclick="(row) => handleEdit(row.id)"
+          @row-dblclick="(row) => !perm('topic:update') && handleEdit(row.id)"
           @sort-change="handleSort"
         >
           <column-list name="topic">
@@ -277,7 +290,7 @@ const treeRootClick = () => {
                 <el-icon
                   class="text-lg align-middle"
                   :class="
-                    isSorted || perm('topic:update') || row.children?.length > 0
+                    isSorted || isQueried || perm('topic:update') || row.children?.length > 0
                       ? ['cursor-not-allowed', 'text-gray-disabled']
                       : ['cursor-move', 'text-gray-secondary', 'drag-handle']
                   "
@@ -302,7 +315,7 @@ const treeRootClick = () => {
       </div>
         </el-tab-pane>
         <el-tab-pane :label="$t('topic.articles')" name="article">
-          <topic-article-panel v-if="topic?.id" :topic-id="topic.id" />
+          <topic-article-panel v-if="topic?.id" ref="articlePanel" :topic-id="topic.id" />
           <el-empty v-else :description="$t('topic.articles.selectHint')" />
         </el-tab-pane>
       </el-tabs>

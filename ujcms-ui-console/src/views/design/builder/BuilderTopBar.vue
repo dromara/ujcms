@@ -327,10 +327,10 @@ const onPageCommand = (name: string): void => {
       <el-divider direction="vertical" />
       <el-button-group>
         <el-tooltip :content="$t('builder.themeSettings')" placement="bottom">
-          <el-button :icon="Setting" :aria-label="$t('builder.themeSettings')" @click="() => emit('themeSettings')"></el-button>
+          <el-button :icon="Setting" :aria-label="$t('builder.themeSettings')" :disabled="perm('theme:settings')" @click="() => emit('themeSettings')"></el-button>
         </el-tooltip>
         <el-tooltip :content="$t('builder.pageSettings')" placement="bottom">
-          <el-button :icon="Operation" :aria-label="$t('builder.pageSettings')" @click="() => emit('pageSettings')"></el-button>
+          <el-button :icon="Operation" :aria-label="$t('builder.pageSettings')" :disabled="perm('theme:settings')" @click="() => emit('pageSettings')"></el-button>
         </el-tooltip>
         <!-- 发布历史（region-history §9）：按区域的发布快照列表 + 恢复 -->
         <el-tooltip :content="$t('region.history.title')" placement="bottom">

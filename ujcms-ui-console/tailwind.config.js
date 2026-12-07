@@ -26,6 +26,8 @@ export default {
         '"Segoe UI Symbol"',
         '"Noto Color Emoji"',
       ],
+      // 等宽：SQL、代码、密钥等（font-mono）。fontFamily 写在 theme 下会整体替换默认值，须列全要用的
+      mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', '"Liberation Mono"', '"Courier New"', 'monospace'],
     },
     screens: {
       // sm: '768px',

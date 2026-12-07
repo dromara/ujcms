@@ -5,7 +5,10 @@ import org.junit.jupiter.api.Test;
 import java.util.HashSet;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -41,5 +44,22 @@ class UploadsTest {
             names.add(Uploads.getRandomName("png"));
         }
         assertEquals(1000, names.size());
+    }
+
+    @Test
+    void typeListsToleratesSpacesAndEmptyItems() {
+        // “jpg, png” 里的 png 照样允许（D306）；空项不匹配空后缀
+        assertTrue(Uploads.isValidType("jpg, png", "PNG"));
+        assertTrue(Uploads.isValidType(" jpg ,png,", "jpg"));
+        assertFalse(Uploads.isValidType("jpg,,png", ""));
+    }
+
+    @Test
+    void blacklistedExtensionsAreRefused() {
+        String blacklist = "exe,jsp,html";
+        assertThrows(com.ujcms.common.web.exception.Http400Exception.class,
+                () -> Uploads.validateNotBlacklisted(blacklist, "HTML"));
+        assertDoesNotThrow(() -> Uploads.validateNotBlacklisted(blacklist, "pdf"));
+        assertDoesNotThrow(() -> Uploads.validateNotBlacklisted(blacklist, ""));
     }
 }

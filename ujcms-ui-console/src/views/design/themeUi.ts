@@ -1,5 +1,5 @@
 import { h } from 'vue';
-import type { ActivateTarget, SeedImportFailure, SeedPlan, SeedRunResult, ThemeInfo, ThemePageInfo } from '@/api/theme';
+import type { ActivateTarget, SeedImportFailure, SeedPlan, SeedRunResult, ThemeInfo, ThemeInstallReport, ThemePageInfo } from '@/api/theme';
 import { previewToken, queryPreviewUrls } from '@/api/composition';
 import { newTabPreviewBase } from '@/composables/usePreviewBridge';
 import { localizedLabel } from '@/i18n';
@@ -74,6 +74,21 @@ export const notifySeedFailures = (
       failures.map((failure) => h('div', { class: 'mb-1' }, seedFailureLine(failure, t))),
     ),
   });
+};
+
+/**
+ * 安装报告的提示（画廊上传安装、主题包库安装到站点共用）：校验警告、包 SHA-256（供与发布方公示值带外比对，
+ * 无签名机制；手动关闭以便抄录）、演示数据导入失败明细
+ */
+export const reportThemeInstall = (report: ThemeInstallReport, t: (key: string, args?: any) => string): void => {
+  if (report.warnings?.length) {
+    ElMessage.warning(formatThemeWarnings(report.warnings, t));
+  }
+  if (report.sha256) {
+    ElNotification({ title: t('theme.install.sha256'), message: report.sha256, type: 'info', duration: 0 });
+  }
+  // EP 同刻多条通知按进入动画期的 offsetHeight 计算堆叠位（近 0）会互相遮挡——延后一拍弹出
+  setTimeout(() => notifySeedFailures(report.seed, t), 400);
 };
 
 /**
@@ -153,10 +168,28 @@ export const resolveThemePagePath = async (page: ThemePageInfo, siteDy: string |
  * 以 ?_theme= 候选主题渲染试看打开路径（P2-1 同机制：身份即凭据，前台注入的 preview-context.js
  * 负责横幅、同源链接/表单/子请求携带参数；令牌 5 分钟过期后导航 401，重开即可）。新标签页整站浏览，
  * 开发期直接开后端源（newTabPreviewBase）而非 iframe 用的同源代理前缀。令牌签发失败时抛出，调用方提示。
+ *
+ * @param siteUrl 路径所属站点的完整动态地址（dynamicFullUrl），不传取当前站点。只在控制台有自己的访问地址时用到：
+ *                那时前台页面不在控制台的地址下，要从站点自己的地址打开
  */
-export const openThemePreviewAt = async (themeName: string, path: string): Promise<void> => {
+export const openThemePreviewAt = async (themeName: string, path: string, siteUrl?: string | null): Promise<void> => {
   const minted = await previewToken();
-  const base = `${newTabPreviewBase}${path || '/'}`;
+  const base = `${newTabPreviewBase(siteUrl)}${path || '/'}`;
   const sep = base.includes('?') ? '&' : '?';
   window.open(`${base}${sep}_theme=${encodeURIComponent(themeName)}&_ptoken=${encodeURIComponent(minted.token)}`, '_blank');
 };
+
+/**
+ * 安装 / 更新报告的警告：后端给出控制台消息键，需要明细时以“|”连接（ThemeInstallReport.WARNING_*）。
+ * 认不出的键原样显示。
+ */
+export const formatThemeWarnings = (warnings: string[], t: (key: string, args?: any) => string): string =>
+  warnings
+    .map((warning) => {
+      const at = warning.indexOf('|');
+      const key = at < 0 ? warning : warning.substring(0, at);
+      const detail = at < 0 ? '' : warning.substring(at + 1);
+      const text = t(key, { detail });
+      return text !== key ? text : warning;
+    })
+    .join(t('punct.semicolon'));

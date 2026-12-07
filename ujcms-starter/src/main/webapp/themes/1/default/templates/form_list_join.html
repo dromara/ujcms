@@ -29,6 +29,7 @@
     <a href="${createUrl}" class="px-3 py-1.5 rounded bg-primary text-primary-foreground text-sm hover:opacity-90">填写加盟意向</a>
   </div>
 
+  [#-- 公开页面只展示可以公开的内容：联系电话打码，不列地址。完整内容在后台表单管理里查看 --]
   [@FormPage typeId=formType.id; pagedList]
   [#if pagedList.totalElements == 0]
     <p class="py-8 text-center text-slate-500">暂无表单提交记录</p>
@@ -40,7 +41,6 @@
             <th scope="col" class="px-3 py-2 text-left font-semibold">ID</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">联系人</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">联系电话</th>
-            <th scope="col" class="px-3 py-2 text-left font-semibold">联系地址</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">提交时间</th>
           </tr>
         </thead>
@@ -49,8 +49,7 @@
             <tr class="hover:bg-slate-50">
               <td class="px-3 py-2"><a href="${dy}/form-item/${form.id?c}" class="cm-link font-medium">${form.id}</a></td>
               <td class="px-3 py-2">${form.customs['contactPerson']}</td>
-              <td class="px-3 py-2">${form.customs['phone']}</td>
-              <td class="px-3 py-2 text-slate-500">${form.customs['address']}</td>
+              <td class="px-3 py-2">${(form.customs['phone']!'')?replace('^(.{3}).+(.{4})$', '$1****$2', 'r')}</td>
               <td class="px-3 py-2 text-slate-500">${format(form.created, 'yyyy-MM-dd HH:mm')}</td>
             </tr>
           [/#list]

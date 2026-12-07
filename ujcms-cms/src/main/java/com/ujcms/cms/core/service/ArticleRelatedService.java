@@ -1,6 +1,8 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
+import com.ujcms.cms.core.domain.Group;
 import com.ujcms.cms.core.domain.Tag;
 import com.ujcms.cms.core.lucene.ArticleLucene;
 import com.ujcms.cms.core.lucene.ArticleLuceneArgs;
@@ -56,10 +58,13 @@ public class ArticleRelatedService {
 
     private final ArticleService articleService;
     private final ArticleLucene articleLucene;
+    private final BrowsePermission browsePermission;
 
-    public ArticleRelatedService(ArticleService articleService, ArticleLucene articleLucene) {
+    public ArticleRelatedService(ArticleService articleService, ArticleLucene articleLucene,
+                                 BrowsePermission browsePermission) {
         this.articleService = articleService;
         this.articleLucene = articleLucene;
+        this.browsePermission = browsePermission;
     }
 
     /**
@@ -121,9 +126,11 @@ public class ArticleRelatedService {
      * @param limit     条数
      * @param fill      是否自动补齐
      * @param channelId 补齐时限定的栏目（含子栏目），可为空
+     * @param viewer    访问者的用户组：手选与补齐都只留下它可以浏览的栏目里的文章
      */
-    public RelatedResult listForRender(Article article, int limit, boolean fill, @Nullable Long channelId) {
-        List<Article> manual = articleService.listRelated(article.getId());
+    public RelatedResult listForRender(Article article, int limit, boolean fill, @Nullable Long channelId,
+                                       Group viewer) {
+        List<Article> manual = browsePermission.filter(articleService.listRelated(article.getId()), viewer);
         List<Article> list = new ArrayList<>(manual.size() > limit ? manual.subList(0, limit) : manual);
         int manualCount = list.size();
         if (fill && list.size() < limit) {
@@ -133,7 +140,7 @@ public class ArticleRelatedService {
             if (channelId != null) {
                 seed = new Seed(seed.siteId(), channelId, seed.title(), seed.seoKeywords(), seed.tags(), seed.excludeId());
             }
-            for (Candidate candidate : candidates(seed, exclude, limit - list.size(), channelId != null)) {
+            for (Candidate candidate : candidates(seed, exclude, limit - list.size(), channelId != null, viewer)) {
                 list.add(candidate.article());
             }
         }
@@ -150,6 +157,14 @@ public class ArticleRelatedService {
      * @param restrictChannel 是否把三路信号都限定在种子栏目（含子栏目）内
      */
     public List<Candidate> candidates(Seed seed, Collection<Long> exclude, int limit, boolean restrictChannel) {
+        return candidates(seed, exclude, limit, restrictChannel, null);
+    }
+
+    /**
+     * @param viewer 前台访问者的用户组，只取它可以浏览的栏目里的文章；{@code null}（控制台）不限
+     */
+    private List<Candidate> candidates(Seed seed, Collection<Long> exclude, int limit, boolean restrictChannel,
+                                       @Nullable Group viewer) {
         Set<Long> excludeIds = new HashSet<>(exclude);
         if (seed.excludeId() != null) {
             excludeIds.add(seed.excludeId());
@@ -170,9 +185,15 @@ public class ArticleRelatedService {
             args.setEnabled(true);
             args.setStatus(Collections.singletonList((int) Article.STATUS_PUBLISHED));
             args.setExcludeIds(new ArrayList<>(excludeIds));
+            // 只用命中的ID与名次，不要高亮，也不数总数（每篇文章页都要算一次；标题里的常用词命中大半个索引）
+            args.setHighlight(false);
+            args.setCountTotal(false);
             if (restrictChannel && seed.channelId() != null) {
                 args.setChannelIds(Collections.singletonList(seed.channelId()));
                 args.setIncludeSubChannel(true);
+            }
+            if (viewer != null) {
+                browsePermission.restrict(args, viewer);
             }
             List<EsArticle> hits = articleLucene.findAll(args, null, new OffsetLimitRequest(0, LUCENE_LIMIT))
                     .getContent();
@@ -187,7 +208,7 @@ public class ArticleRelatedService {
         // 2. 共同标签：每个标签取最新 N 篇，命中一次加一份权重
         List<Tag> tags = seed.tags() != null ? seed.tags() : Collections.emptyList();
         for (Tag tag : tags.stream().limit(TAG_SEED_LIMIT).toList()) {
-            ArticleArgs args = baseArgs(seed, excludeIds, restrictChannel).tagId(tag.getId());
+            ArticleArgs args = baseArgs(seed, excludeIds, restrictChannel, viewer).tagId(tag.getId());
             for (Article article : articleService.selectList(args, 0, PER_TAG_LIMIT)) {
                 scores.merge(article.getId(), WEIGHT_TAG, Double::sum);
                 hints.computeIfAbsent(article.getId(), k -> new LinkedHashSet<>()).add(HINT_SHARED_TAGS);
@@ -198,7 +219,7 @@ public class ArticleRelatedService {
 
         // 3. 同栏目最新
         if (seed.channelId() != null) {
-            ArticleArgs args = baseArgs(seed, excludeIds, false).channelId(seed.channelId());
+            ArticleArgs args = baseArgs(seed, excludeIds, false, viewer).channelId(seed.channelId());
             for (Article article : articleService.selectList(args, 0, CHANNEL_LIMIT)) {
                 scores.merge(article.getId(), WEIGHT_CHANNEL, Double::sum);
                 hints.computeIfAbsent(article.getId(), k -> new LinkedHashSet<>()).add(HINT_SAME_CHANNEL);
@@ -238,9 +259,12 @@ public class ArticleRelatedService {
         return result.size() > limit ? new ArrayList<>(result.subList(0, limit)) : result;
     }
 
-    private static ArticleArgs baseArgs(Seed seed, Set<Long> excludeIds, boolean restrictChannel) {
+    private ArticleArgs baseArgs(Seed seed, Set<Long> excludeIds, boolean restrictChannel, @Nullable Group viewer) {
         ArticleArgs args = ArticleArgs.of().siteId(seed.siteId())
                 .status(Collections.singletonList(Article.STATUS_PUBLISHED));
+        if (viewer != null) {
+            browsePermission.restrict(args, viewer);
+        }
         if (!excludeIds.isEmpty()) {
             args.excludeIds(excludeIds);
         }

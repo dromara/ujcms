@@ -70,20 +70,6 @@
         <association column="performance_type_id_" javaType="com.ujcms.cms.core.domain.PerformanceType" property="performanceType" select="com.ujcms.cms.core.mapper.PerformanceTypeMapper.select" />
         <collection column="id_" ofType="com.ujcms.cms.core.domain.Channel" property="children" select="listChildrenLink" />
     </resultMap>
-    <select id="findFirstByParentId" parameterType="long" resultMap="LinkResultMap">
-        select
-        <if test="_databaseId == 'sqlserver'">TOP 1</if>
-        <if test="_databaseId == 'informix' or _databaseId == 'gbase'">FIRST 1</if>
-        <include refid="Column_List" />
-        from ujcms_channel t
-        where t.parent_id_ = #{parentId,jdbcType=BIGINT}
-        <if test="_databaseId == 'oracle' or _databaseId == 'dm' or _databaseId == 'oscar'">and ROWNUM &lt;= 1</if>
-        order by t.order_, t.id_
-        <if test="_databaseId == 'db2'">FETCH FIRST 1 ROWS ONLY</if>
-        <if test="_databaseId != 'oracle' or _databaseId != 'sqlserver' or _databaseId != 'db2' or _databaseId != 'informix' or _databaseId != 'dm' or _databaseId != 'oscar'">
-            LIMIT 1
-        </if>
-    </select>
     <select id="listChannelPermissions" resultType="long">
         select t.id_
         from ujcms_channel t
@@ -332,6 +318,20 @@
                    end as non_zero_exists
     </select>
     <!-- 参数可能变化很大，没必要缓存 -->
+    <select id="existsByStaticPath" resultType="int" useCache="false">
+        select case
+                   when exists(
+                           select *
+                           from ujcms_channel t
+                           where t.channel_static_path_ = #{path,jdbcType=VARCHAR}
+                             and t.site_id_ = #{siteId,jdbcType=BIGINT}
+                             <if test="excludeId != null">
+                             and t.id_ &lt;&gt; #{excludeId,jdbcType=BIGINT}
+                             </if>
+                       ) then 1
+                   else 0
+                   end as non_zero_exists
+    </select>
     <select id="existsBySlug" resultType="int" useCache="false">
         select case
                    when exists(

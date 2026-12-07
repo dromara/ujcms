@@ -53,7 +53,7 @@ public class TemplateErrorHandler implements TemplateExceptionHandler {
         if (env.isInAttemptBlock() || !inlineDetails(env) || !disclosure.canViewDetails()) {
             throw te;
         }
-        SimpleTemplateExceptionHandler.printError(out, "[" + error.id() + "] " + te.getMessage());
+        SimpleTemplateExceptionHandler.printError(out, "[" + error.id() + "] " + error.message());
     }
 
     private static boolean inlineDetails(Environment env) {

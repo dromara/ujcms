@@ -70,7 +70,7 @@ public class RegionService {
     private final SnowflakeSequence snowflakeSequence;
     private final CompositionCacheSync cacheSync;
     private final ConfigService configService;
-    private final FieldValueValidator fieldValueValidator;
+    private final PanelSettingsSanitizer panelSettingsSanitizer;
 
     public RegionService(PageRegionMapper mapper, PageRegionSnapshotMapper snapshotMapper,
                          PlacementService placementService, PanelResolver panelResolver,
@@ -86,7 +86,7 @@ public class RegionService {
         this.snowflakeSequence = snowflakeSequence;
         this.cacheSync = cacheSync;
         this.configService = configService;
-        this.fieldValueValidator = new FieldValueValidator(fieldTypeRegistry);
+        this.panelSettingsSanitizer = new PanelSettingsSanitizer(fieldTypeRegistry);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -126,7 +126,7 @@ public class RegionService {
                     siteId, pageRef, regionName);
             return ResolvedRegion.empty(regionName);
         }
-        PageRegion region = resolveScopedRow(siteId, pageRef, regionName, ctx, variant);
+        PageRegion region = resolveScopedRow(siteId, pageRef, regionName, ctx, variant, preview);
         if (region == null && regionSlotDef.getSharedFrom() != null) {
             region = ownerDefaultRow(siteId, regionName, regionSlotDef);
         }
@@ -176,14 +176,24 @@ public class RegionService {
      */
     @Nullable
     private PageRegion resolveScopedRow(Long siteId, String pageRef, String regionName, ResolveContext ctx,
-                                        @Nullable String variant) {
+                                        @Nullable String variant, boolean preview) {
         for (String scope : candidateScopes(ctx, variant)) {
             PageRegion region = mapper.selectByUnique(siteId, pageRef, regionName, scope);
-            if (region != null) {
+            // 从没发布过的行（定制后只存了草稿）对访客等于不存在：继续找下一个范围，草稿不影响线上页面；预览时显示草稿
+            if (region != null && !(isNeverPublished(region) && !(preview && region.isDraftPresent()))) {
                 return region;
             }
         }
         return null;
+    }
+
+    /**
+     * 新建的区域行在第一次发布之前的“已发布布局”。与发布后的空布局（{@code {"rows":[]}}）不同，据此区分“从没发布”与“发布为空”
+     */
+    static final String NEVER_PUBLISHED_LAYOUT = "{}";
+
+    static boolean isNeverPublished(PageRegion region) {
+        return NEVER_PUBLISHED_LAYOUT.equals(region.getLayoutJson());
     }
 
     /**
@@ -269,6 +279,14 @@ public class RegionService {
             });
         }
         return List.copyOf(result.values());
+    }
+
+    /**
+     * 页面是否由站点在用的主题声明（构建器只能装载声明了的页面）。
+     */
+    public boolean isPageDeclared(String pageRef, Collection<String> themeKeys) {
+        RegistrySnapshot snapshot = manifestService.getSnapshot();
+        return themeKeys.stream().anyMatch(themeKey -> snapshot.getThemeManifest(themeKey, pageRef) != null);
     }
 
     private void collectRegions(Map<String, RegionSummary> out, Long siteId, PageManifest manifest,
@@ -484,9 +502,9 @@ public class RegionService {
                 for (PanelInput panelInput : columnInput.panels()) {
                     PanelInput effective = creating ? panelInput.withoutId() : panelInput;
                     Placement bean = effective.toBean(siteId, pageRef, regionName);
-                    bean.setSettings(sanitizeSettings(snapshot.resolveTrackShape(themeKeys,
-                            effective.shape()), effective.shape(), bean.getSettings()));
-                    Long id = saveDraftPanel(bean, regionSlotDef, publishedIds);
+                    Shape shape = snapshot.resolveTrackShape(themeKeys, effective.shape());
+                    bean.setSettings(panelSettingsSanitizer.sanitize(shape, effective.shape(), bean.getSettings()));
+                    Long id = saveDraftPanel(bean, shape, regionSlotDef, publishedIds);
                     ids.add(String.valueOf(id));
                     panelRefs.add(new PanelRef(String.valueOf(id), effective.shape()));
                 }
@@ -510,7 +528,8 @@ public class RegionService {
      * 丢弃草稿则副本被清理。归属不符/行已不存在的冻结ID交给 {@link PlacementService#savePanel}
      * 的归属防线与未知ID重建；仅草稿树引用的面板照旧就地更新。
      */
-    private Long saveDraftPanel(Placement bean, SlotDef regionSlotDef, Set<String> publishedIds) {
+    private Long saveDraftPanel(Placement bean, @Nullable Shape shape, SlotDef regionSlotDef,
+                                Set<String> publishedIds) {
         Long id = bean.getId();
         if (id != null && id != 0L && publishedIds.contains(String.valueOf(id))) {
             Placement existed = placementService.select(id);
@@ -518,7 +537,7 @@ public class RegionService {
                     && Objects.equals(existed.getSiteId(), bean.getSiteId())
                     && Objects.equals(existed.getPageRef(), bean.getPageRef())
                     && Objects.equals(existed.getSlotName(), bean.getSlotName())) {
-                if (sameContent(existed, bean)) {
+                if (sameContent(existed, bean, shape)) {
                     placementService.validate(bean, regionSlotDef);
                     return id;
                 }
@@ -533,10 +552,12 @@ public class RegionService {
     }
 
     /**
-     * 面板内容相等：Shape、启用态（null 视同启用）、显示设备、设置值（两侧均为 Jackson 解析树，
-     * 库中 JSON 与请求 JSON 的数值类型一致，Map 相等不受键序影响）。库中设置 JSON 损坏视同有变（复制即修复）。
+     * 面板内容相等：Shape、启用态（null 视同启用）、显示设备、设置值（两侧均为 Jackson 解析树，Map 相等不受键序影响）。
+     * 待保存的设置已经过保存期处理，库中的设置先取同一形态再比（{@link PanelSettingsSanitizer#normalize}）：
+     * 早先由种子导入的面板把引用ID存成字符串，重新保存得到数值，按原样比较会把没动过的面板复制一份——副本的散列对不上，
+     * 被判为“操作员已改”，发布历史也多记一条。库中设置 JSON 损坏视同有变（复制即修复）。
      */
-    private static boolean sameContent(Placement existed, Placement bean) {
+    private boolean sameContent(Placement existed, Placement bean, @Nullable Shape shape) {
         Map<String, Object> existedSettings;
         try {
             existedSettings = existed.getSettings();
@@ -548,7 +569,7 @@ public class RegionService {
         return Objects.equals(existed.getPanelShape(), bean.getPanelShape())
                 && existedEnabled == beanEnabled
                 && Objects.equals(existed.getVisibility(), bean.getVisibility())
-                && Objects.equals(existedSettings, bean.getSettings());
+                && Objects.equals(panelSettingsSanitizer.normalize(shape, existedSettings), bean.getSettings());
     }
 
     /**
@@ -567,7 +588,7 @@ public class RegionService {
      * 发布后显式失效构成缓存（纯重排发布无面板增删，不触发投放侧的失效路径）。
      *
      * <p>发布门（design-review P1-4 / B3）：草稿树内启用面板的必填设置为空 → 400 指名行列/面板/字段
-     * （保存期刻意不强制，见 {@link #sanitizeSettings}；已发布存量与组件演化产生的缺失由健康报告呈现）。
+     * （保存期刻意不强制，见 {@link PanelSettingsSanitizer#sanitize}；已发布存量与组件演化产生的缺失由健康报告呈现）。
      *
      * <p>发布快照（region-history / B1）：只追加历史——先回填漂移（被替换的已发布树未被最新快照覆盖：
      * 特性上线前存量或种子导入直写），再快照新发布状态（与最新条目相同则去重跳过），最后按保留上限
@@ -784,7 +805,7 @@ public class RegionService {
             region.setPageRef(pageRef);
             region.setRegionName(regionName);
             region.setScope(scope);
-            region.setLayoutJson(RegionLayout.EMPTY.toJson());
+            region.setLayoutJson(NEVER_PUBLISHED_LAYOUT);
             region.setDraftLayoutJson(draftJson);
             region.setVersion(1);
             region.setCreated(now);
@@ -1145,46 +1166,6 @@ public class RegionService {
     private static String fieldLabel(FieldDef def, String name) {
         Object zh = def.getMap("label").get("zh-CN");
         return zh instanceof String str && !str.isBlank() ? str : name;
-    }
-
-    /**
-     * 面板设置保存前处理（component-settings §3）：按组件声明的设置结构拒绝未声明键、逐值按类型校验
-     * 并做保存期处理（{@code html} 字段 XSS 清理——与卡片数据同一套字段管线）。必填性刻意不在保存期
-     * 强制（调色板落面板以空设置实例化，渲染期以缺省值补齐）。组件不可解析（§5.4 该轨道缺失）时无从
-     * 校验：设置为空放行（旧面板重排重提交），非空拒绝——不落无法清洗的自由数据。
-     */
-    private Map<String, Object> sanitizeSettings(@Nullable Shape shape, String shapeName,
-                                                 Map<String, Object> settings) {
-        if (shape == null) {
-            if (!settings.isEmpty()) {
-                throw new Http400Exception("组件不可解析，无法校验设置: " + shapeName);
-            }
-            return settings;
-        }
-        Map<String, FieldDef> defs = shape.getSettings();
-        List<String> errors = new ArrayList<>();
-        Map<String, Object> result = new LinkedHashMap<>(settings.size());
-        settings.forEach((name, value) -> {
-            FieldDef def = defs.get(name);
-            if (def == null) {
-                errors.add(name + ": 设置未在组件中声明");
-                return;
-            }
-            if (value == null || (value instanceof String str && str.isBlank())) {
-                result.put(name, value);
-                return;
-            }
-            List<String> valueErrors = fieldValueValidator.validateValue(value, def);
-            if (!valueErrors.isEmpty()) {
-                valueErrors.forEach(message -> errors.add(name + ": " + message));
-                return;
-            }
-            result.put(name, fieldValueValidator.processValueOnSave(value, def));
-        });
-        if (!errors.isEmpty()) {
-            throw new Http400Exception("面板设置非法: " + String.join("; ", errors));
-        }
-        return result;
     }
 
     /**

@@ -169,7 +169,7 @@ const handleCorrectReceived = async (ids: string[]) => {
         <el-tab-pane :name="-1" :label="$t('all')"></el-tab-pane>
         <el-tab-pane v-for="s in [0, 1, 2, 3]" :key="s" :name="s" :label="$t(`disclosure.status.${s}`)"></el-tab-pane>
       </el-tabs>
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('disclosure:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="disclosure">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>
@@ -189,10 +189,10 @@ const handleCorrectReceived = async (ids: string[]) => {
           <el-table-column :label="$t('disclosure.elapsedDays')" min-width="100">
             <template #default="{ row }">
               <!-- 已补正告知(状态2)期间时限暂停，收到补正后重新起算，不显示超期提示 -->
-              <span v-if="(row.status === 0 || row.status === 1) && elapsedDays(row) > limitDays(row)" class="font-bold text-red-500">
+              <span v-if="(row.status === 0 || row.status === 1) && elapsedDays(row) > limitDays(row)" class="font-bold text-danger">
                 {{ elapsedDays(row) }} {{ $t('disclosure.overdue') }}
               </span>
-              <span v-else-if="(row.status === 0 || row.status === 1) && elapsedDays(row) >= limitDays(row) - 5" class="text-orange-500">
+              <span v-else-if="(row.status === 0 || row.status === 1) && elapsedDays(row) >= limitDays(row) - 5" class="text-warning">
                 {{ elapsedDays(row) }} {{ $t('disclosure.nearDue') }}
               </span>
               <span v-else>{{ elapsedDays(row) }}</span>
@@ -217,7 +217,7 @@ const handleCorrectReceived = async (ids: string[]) => {
               <span v-if="row.replyType != null">{{ $t(`disclosure.replyType.${row.replyType}`) }}</span>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('table.action')" width="140">
+          <el-table-column :label="$t('table.action')" width="140" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="row.status < 3"

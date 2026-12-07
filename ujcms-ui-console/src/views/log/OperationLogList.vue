@@ -159,7 +159,7 @@ const rowClassName = ({ row }: { row: any }) => (integrityOf(row) === 'tampered'
         :data
         :row-class-name="rowClassName"
         @selection-change="(rows) => (selection = rows)"
-        @row-dblclick="(row) => handleEdit(row.id)"
+        @row-dblclick="(row) => !perm('operationLog:show') && handleEdit(row.id)"
         @sort-change="handleSort"
       >
         <column-list name="operationLog">

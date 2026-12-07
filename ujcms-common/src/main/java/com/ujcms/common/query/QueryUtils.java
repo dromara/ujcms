@@ -13,6 +13,7 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
+import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.time.temporal.TemporalAccessor;
 import java.util.Arrays;
@@ -94,6 +95,18 @@ public class QueryUtils {
             }
         }
         QueryParser.validatePublicOrderBy(params.get(PARAM_ORDER_BY));
+        return queryMap;
+    }
+
+    /**
+     * 获取前台接口的查询参数，条件与排序（{@code Q_} 条件、{@code Q_OrderBy}、{@code orderBy}）只许列出的主表字段
+     * （{@link QueryParser#validateColumns}）。主表里有不公开的列的接口用它。不符合要求则抛出 400 异常
+     *
+     * @param columns 许可的主表字段，驼峰写法，如 {@code mailboxTypeId}
+     */
+    public static Map<String, Object> getPublicQueryMap(Map<String, String> params, Collection<String> columns) {
+        Map<String, Object> queryMap = getPublicQueryMap(params);
+        QueryParser.validateColumns(queryMap, params.get(PARAM_ORDER_BY), columns);
         return queryMap;
     }
 
@@ -281,7 +294,7 @@ public class QueryUtils {
     public static final String UNDERLINE = "_";
 
     /**
-     * 支持Like, Contain, StartsWith, EndsWith, In, NotIn, IsNull, IsNotNull, EQ, NE, GT, LT, GE, LE
+     * 支持Like, Contains, StartsWith, EndsWith, In, NotIn, IsNull, IsNotNull, EQ, NE, GT, LT, GE, LE, ArrayIn, ArrayEQ
      */
     public static String getOperator(String s) {
         return switch (s) {
@@ -296,7 +309,7 @@ public class QueryUtils {
             case OPERATOR_GE -> ">=";
             case OPERATOR_LT -> "<";
             case OPERATOR_LE -> "<=";
-            default -> throw new QueryException("QueryParser operator '" + s + "' not supported. Support: Like, Contain, " +
+            default -> throw new QueryException("QueryParser operator '" + s + "' not supported. Support: Like, Contains, " +
                     "StartsWith, EndsWith, In, NotIn, IsNull, IsNotNull, EQ, NE, GT, LT, GE, LE, ArrayIn, ArrayEQ");
         };
     }
@@ -411,7 +424,11 @@ public class QueryUtils {
             if (StringUtils.isBlank(string)) {
                 return null;
             }
-            return Dates.parse(string);
+            try {
+                return Dates.parse(string);
+            } catch (DateTimeException e) {
+                throw new QueryException("Cannot parse to OffsetDateTime: " + string, e);
+            }
         }
         throw new QueryException("Cannot parse to OffsetDateTime: " + obj);
     }
@@ -524,7 +541,12 @@ public class QueryUtils {
             if (StringUtils.isBlank(s)) {
                 return null;
             }
-            return NumberUtils.parseNumber(s, targetClass);
+            try {
+                return NumberUtils.parseNumber(s, targetClass);
+            } catch (IllegalArgumentException e) {
+                // 请求参数写错（page=abc、limit=1e9）：当作查询错误（400），不让 NumberFormatException 变成 500
+                throw new QueryException("Cannot parse to " + targetClass.getSimpleName() + ": " + s, e);
+            }
         }
         throw new QueryException("Cannot parse to Number: " + obj);
     }
@@ -550,7 +572,8 @@ public class QueryUtils {
             return Arrays.asList((T[]) obj);
         }
         if (obj instanceof String string) {
-            return Arrays.stream(StringUtils.split(string, ",")).map(parser).toList();
+            // 空白项（如 "1, ,2" 里的空格）不算一项：解析成 null 会拼出 IN (null)
+            return Arrays.stream(StringUtils.split(string, ",")).filter(StringUtils::isNotBlank).map(parser).toList();
         }
         throw new QueryException("Cannot parse to List: " + obj);
     }

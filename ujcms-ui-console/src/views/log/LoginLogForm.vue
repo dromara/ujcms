@@ -29,6 +29,7 @@ const values = ref<any>({});
     :to-values="(bean) => ({ ...bean })"
     perms="loginLog"
     :disable-edit="() => true"
+    :addable="false"
     @finished="() => $emit('finished')"
   >
     <template #default="{}">
@@ -56,7 +57,7 @@ const values = ref<any>({});
         <template #label><label-tip message="loginLog.status" /></template>
         <el-tag v-if="values.status === 0" type="success">{{ $t(`loginLog.status.${values.status}`) }}</el-tag>
         <el-tag v-else-if="[1, 2].includes(values.status)" type="danger">{{ $t(`loginLog.status.${values.status}`) }}</el-tag>
-        <el-tag v-else-if="[3, 4, 5].includes(values.status)" type="warning">{{ $t(`loginLog.status.${values.status}`) }}</el-tag>
+        <el-tag v-else-if="[3, 4, 5, 22, 23].includes(values.status)" type="warning">{{ $t(`loginLog.status.${values.status}`) }}</el-tag>
         <el-tag v-else-if="values.status != null" type="info">{{ $t(`loginLog.status.${values.status}`) }}</el-tag>
       </el-form-item>
     </template>

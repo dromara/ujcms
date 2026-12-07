@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { getAuthHeaders } from '@/utils/auth';
 import { getSiteHeaders } from '@/utils/common';
 import { getLocaleHeaders } from '@/i18n';
-import { handleError } from '@/utils/request';
+import { handleUploadError } from '@/utils/request';
 import { isAcceptedExtension, acceptToText } from '@/utils/upload';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
 import { videoUploadUrl } from '@/api/config';
@@ -62,7 +62,7 @@ const onSuccess = (res: any) => {
   emit('uploadSuccess', res);
 };
 const onError = (error: Error) => {
-  handleError(JSON.parse(error.message));
+  handleUploadError(error);
 };
 const pickerVisible = ref<boolean>(false);
 const handlePick = (items: any) => {

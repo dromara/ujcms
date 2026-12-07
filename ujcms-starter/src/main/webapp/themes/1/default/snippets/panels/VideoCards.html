@@ -4,9 +4,14 @@
 --]
 [#escape x as (x)!?html]
 [#if (settings.title)?has_content]
+[#assign moreUrl = (settings.moreUrl.url)!'']
+[#-- 默认演示面板存的是栏目的动态地址；用引用解析出的当前地址，保留自定义的更多链接。 --]
+[#if (settings.channel.alias)?has_content && (settings.channel.url)?has_content && moreUrl == '/channel/' + settings.channel.alias]
+  [#assign moreUrl = settings.channel.url]
+[/#if]
 <h5 class="flex items-center gap-2 text-base font-semibold mb-4">
   <span class="size-5 text-primary inline-block">[@icon 'movie-outline'/]</span>
-  [#if (settings.moreUrl.url)?has_content]<a href="${settings.moreUrl.url}"[#if (settings.moreUrl.targetBlank)!false] target="_blank"[/#if] class="cm-link">${settings.title}</a>[#else]<span>${settings.title}</span>[/#if]
+  [#if moreUrl?has_content]<a href="${moreUrl}"[#if (settings.moreUrl.targetBlank)!false] target="_blank"[/#if] class="cm-link">${settings.title}</a>[#else]<span>${settings.title}</span>[/#if]
 </h5>
 [/#if]
 [#if items?size gt 0]
@@ -14,8 +19,8 @@
   [#list items as item]
     <div class="space-y-1">
       <a href="${item.link.url}"[#if (item.link.targetBlank)!false] target="_blank"[/#if] class="block relative overflow-hidden rounded">
-        [#if (item.image.url)?has_content]<img src="${item.image.url}" alt="${item.headline}" class="w-full aspect-video object-cover" loading="lazy" decoding="async">[/#if]
-        <div class="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/70 to-transparent text-white text-xs flex justify-between">
+        [#if (item.image.url)?has_content]<img src="${site.seedAssetUrl(item.image.url)}" alt="${item.headline}" class="w-full aspect-video object-cover" loading="lazy" decoding="async">[/#if]
+        <div class="absolute inset-x-0 bottom-0 px-2 py-1 bg-linear-to-t from-black/70 to-transparent text-white text-xs flex justify-between">
           <span class="size-4 inline-block">[@icon 'play-circle-outline'/]</span>
           [#if (item.duration)?has_content]<span>${item.duration}</span>[/#if]
         </div>

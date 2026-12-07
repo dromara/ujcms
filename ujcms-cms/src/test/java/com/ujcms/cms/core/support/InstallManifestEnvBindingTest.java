@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 安装清单的环境变量写法（docker/application.yaml 注释、docs/guide/install-flow.zh.md §三 所列）确实按 Spring 宽松绑定
+ * 安装清单的环境变量写法（docker/application.yaml 注释、docs/guide/install/docker.zh.md §二 所列）确实按 Spring 宽松绑定
  * 落到 {@link Props.Install}：注册开关、第三方登录凭据、AI 服务商与机器翻译引擎。容器部署只靠这些变量名，名字写错不会报错、只会静默不生效。
  */
 class InstallManifestEnvBindingTest {

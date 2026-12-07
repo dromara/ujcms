@@ -70,7 +70,7 @@ const fetchDrafts = async () => {
   try {
     const result = await queryWechatDraftList({ accountId: values.value.accountId, page: pickerPage.value });
     pickerData.value = result.items ?? [];
-    pickerTotal.value = Number(result.total ?? 0);
+    pickerTotal.value = Number(result.totalCount ?? 0);
   } finally {
     pickerLoading.value = false;
   }

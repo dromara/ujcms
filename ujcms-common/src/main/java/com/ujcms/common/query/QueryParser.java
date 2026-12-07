@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -237,6 +238,51 @@ public class QueryParser {
         }
     }
 
+    /**
+     * 校验前台接口的查询条件与排序只用到许可的主表字段。主表里有不公开的列（如领导信箱的查询码、写信人姓名）时，通用的
+     * 禁止名单（{@link #validatePublicKey}）拦不住按这些列筛选、排序来探测它们的值；这类接口只许它展示的字段。
+     * 关联、JSON 自定义字段一律拒绝。不符合要求则抛出 400 异常
+     *
+     * @param queryMap 查询参数（已去除 {@code Q_} 前缀）
+     * @param orderBy  {@code orderBy} 参数，可为空
+     * @param columns  许可的主表字段，驼峰写法，如 {@code mailboxTypeId}
+     */
+    public static void validateColumns(Map<String, Object> queryMap, @Nullable String orderBy,
+                                       Collection<String> columns) {
+        List<String> allowed = columns.stream().map(QueryUtils::camelToUnderscore).toList();
+        for (Map.Entry<String, Object> entry : queryMap.entrySet()) {
+            String key = entry.getKey();
+            if (key.equalsIgnoreCase(DISTINCT)) {
+                continue;
+            }
+            if (key.equals(ORDER_BY)) {
+                if (entry.getValue() instanceof String value) {
+                    validateOrderByColumns(value, allowed);
+                }
+                continue;
+            }
+            requireListedColumn(extractGroupInfo(parseQueryKey(key).columnPart()).columnPart(), allowed, key);
+        }
+        if (orderBy != null) {
+            validateOrderByColumns(orderBy, allowed);
+        }
+    }
+
+    private static void validateOrderByColumns(String orderBy, List<String> allowed) {
+        for (String item : StringUtils.split(orderBy, COMMA)) {
+            item = item.trim();
+            QueryUtils.validateQuery(item);
+            requireListedColumn(stripGroup(parseOrderByParts(item).columnPart()), allowed, item);
+        }
+    }
+
+    private static void requireListedColumn(String columnPart, List<String> allowed, String raw) {
+        if (columnPart.contains(DASH) || columnPart.contains(DOLLAR)
+                || !allowed.contains(camelToUnderscore(columnPart))) {
+            throw new Http400Exception("Query not allowed: " + raw);
+        }
+    }
+
     private static void requireAllowedPath(String columnPart, Collection<String> allowedPaths, String raw) {
         String[] parts = splitPath(columnPart, raw);
         if (parts.length <= 1) {
@@ -371,7 +417,7 @@ public class QueryParser {
         
         int index = key.indexOf(UNDERLINE);
         if (index == -1) {
-            throw new IllegalArgumentException("Illegal query key format: " + key);
+            throw new QueryException("Illegal query key format: " + key);
         }
         
         // 获取操作符：EQ, Like, In 等
@@ -380,7 +426,7 @@ public class QueryParser {
         // 获取列部分和类型：price_Int, username, 1_questionExt-title 等
         String remaining = key.substring(index + 1);
         if (remaining.isEmpty()) {
-            throw new IllegalArgumentException("Illegal query key format: " + key);
+            throw new QueryException("Illegal query key format: " + key);
         }
         
         // 查找类型分隔符（第二个下划线）
@@ -408,7 +454,9 @@ public class QueryParser {
     }
 
     private static void parseOrderBy(QueryInfo info, @Nullable String rawOrderBy) {
-        if (rawOrderBy == null) {
+        // 空值（orderBy=''、参数缺失时的空串）保留默认排序：清空的话语句里没有 ORDER BY，分页时会重复、漏掉记录。
+        // 不要排序的调用方移除这个键
+        if (StringUtils.isBlank(rawOrderBy)) {
             return;
         }
         
@@ -422,6 +470,7 @@ public class QueryParser {
             OrderByParts parts = parseOrderByParts(orderBy);
             String column = parseJoinTable(info, parts.columnPart());
             ColumnInfo columnInfo = extractJsonColumn(column);
+            requireColumn(info, columnInfo.column(), orderBy);
             
             orderByConditions.add(new QueryInfo.OrderByCondition(
                 columnInfo.column(), 
@@ -435,6 +484,10 @@ public class QueryParser {
             }
         }
         
+        if (orderByConditions.isEmpty()) {
+            // 只有逗号（如 ","）：同空值
+            return;
+        }
         info.setOrderByConditions(orderByConditions);
         info.setSelectOrderBy(selectBuff.length() > 0 ? selectBuff.toString() : null);
     }
@@ -488,9 +541,15 @@ public class QueryParser {
         // 解析表连接和列
         String column = parseJoinTable(info, actualColumnPart);
         ColumnInfo columnInfo = extractJsonColumn(column);
+        requireColumn(info, columnInfo.column(), columnPart);
         
         // 转换值
         Object value = QueryUtils.getValue(type, obj, operator);
+        // In / NotIn 的值只有逗号（如 Q_In_id_Long=,）解析成空集合：空集合即没有这个条件（与 ArticleArgs.inIds 一致）。
+        // 照样拼进语句的话是 IN 后面什么也没有，数据库报语法错误
+        if (value instanceof Collection<?> collection && collection.isEmpty()) {
+            return;
+        }
         
         // 创建条件
         QueryInfo.WhereCondition condition = new QueryInfo.WhereCondition(
@@ -630,10 +689,46 @@ public class QueryParser {
                 info.getJoinTables().add(new QueryInfo.JoinTable(tableName, parsedTable.getRightAlias(),
                         leftAliasId, rightAliasId));
             }
+            // 关联用到的两列同样须存在：关联一张不存在的表（user-xxx 写成 nosuch-xxx），主表上就没有 nosuch_id_
+            requireColumn(info, leftAliasId, columnPart);
+            requireColumn(info, rightAliasId, columnPart);
             leftAlias = parsedTable.getRightAlias();
             leftTable = parsedTable.getRightTable();
         }
         return leftAlias + POINT + camelToUnderscore(column) + UNDERLINE;
+    }
+
+    /**
+     * 列是否存在（表名、列名都是数据库里的写法，如 {@code ujcms_article}、{@code title_}）。应用启动时按数据库元数据装配；
+     * 未装配（单元测试）或判断不了的表（返回 {@code true}）一律放行。查询条件、排序里写了不存在的字段，回答 400，
+     * 不再交给数据库报语法错误（500）
+     */
+    @Nullable
+    private static volatile BiPredicate<String, String> columnChecker;
+
+    public static void setColumnChecker(@Nullable BiPredicate<String, String> checker) {
+        columnChecker = checker;
+    }
+
+    /**
+     * 字段须是所在表的列
+     *
+     * @param column 解析后的列，如 {@code t.title_}、{@code articleExt_.text_}
+     * @param raw    请求里的原文，用于提示
+     */
+    private static void requireColumn(QueryInfo info, String column, String raw) {
+        BiPredicate<String, String> checker = columnChecker;
+        int pointIndex = column.indexOf(POINT);
+        if (checker == null || pointIndex < 0) {
+            return;
+        }
+        String alias = column.substring(0, pointIndex);
+        String table = MAIN_TABLE_ALIAS.equals(alias) ? info.getTableName() : info.getJoinTables().stream()
+                .filter(it -> it.getTableAlias().equalsIgnoreCase(alias))
+                .map(QueryInfo.JoinTable::getTableName).findFirst().orElse(null);
+        if (table != null && !checker.test(table, column.substring(pointIndex + 1))) {
+            throw new Http400Exception("Unknown query field: " + raw);
+        }
     }
 
     private static final String MAIN_TABLE_ALIAS = "t";

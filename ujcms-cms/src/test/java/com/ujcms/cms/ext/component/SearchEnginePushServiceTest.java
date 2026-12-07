@@ -2,6 +2,7 @@ package com.ujcms.cms.ext.component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.mapper.ArticleMapper;
@@ -10,6 +11,7 @@ import com.ujcms.cms.core.support.Constants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -29,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -180,6 +183,78 @@ class SearchEnginePushServiceTest {
         assertEquals(0, baiduBodies.size() + indexNowBodies.size());
     }
 
+    private Article mockArticle(long id, long channelId) {
+        Article article = mock(Article.class);
+        when(article.getSiteId()).thenReturn(1L);
+        when(article.getId()).thenReturn(id);
+        when(article.getChannelId()).thenReturn(channelId);
+        when(article.isNormal()).thenReturn(true);
+        when(article.isLink()).thenReturn(false);
+        when(article.getFullUrl()).thenReturn("https://www.example.com/ctx/article/" + id);
+        return article;
+    }
+
+    /**
+     * 游客浏览不了的栏目（10）里的文章，发布时不推送；游客可以浏览的栏目（20）照常推送（D167）
+     */
+    @Test
+    void publishListenerSkipsArticlesInChannelsGuestsCannotBrowse() {
+        Site site = mockSite(1L, bothEnabled());
+        SiteService siteService = mock(SiteService.class);
+        when(siteService.select(eq(1L))).thenReturn(site);
+        ArticleMapper articleMapper = mock(ArticleMapper.class);
+        Article restricted = mockArticle(100L, 10L);
+        Article open = mockArticle(200L, 20L);
+        when(articleMapper.select(eq(100L))).thenReturn(restricted);
+        when(articleMapper.select(eq(200L))).thenReturn(open);
+        SearchEnginePushService service = new SearchEnginePushService(siteService, articleMapper,
+                HttpClient.newHttpClient(), base + "/indexnow", false);
+
+        try (MockedStatic<BrowsePermission> permission = mockStatic(BrowsePermission.class)) {
+            permission.when(() -> BrowsePermission.staticAllowed(1L, 10L)).thenReturn(false);
+            permission.when(() -> BrowsePermission.staticAllowed(1L, 20L)).thenReturn(true);
+            service.afterArticlePublish(restricted);
+            service.afterArticlePublish(open);
+        }
+        service.flush();
+
+        assertEquals(1, baiduBodies.size());
+        assertEquals("https://www.example.com/ctx/article/200", baiduBodies.get(0).trim());
+        assertEquals(1, indexNowBodies.size());
+        assertTrue(indexNowBodies.get(0).contains("/article/200"), indexNowBodies.get(0));
+        assertFalse(indexNowBodies.get(0).contains("/article/100"), indexNowBodies.get(0));
+    }
+
+    /**
+     * 彻底删除同理：游客浏览不了的栏目里的文章不通知 IndexNow，别的栏目照常通知（D167）
+     */
+    @Test
+    void deleteListenerSkipsArticlesInChannelsGuestsCannotBrowse() {
+        Site site = mockSite(1L, bothEnabled());
+        SiteService siteService = mock(SiteService.class);
+        when(siteService.select(eq(1L))).thenReturn(site);
+        ArticleMapper articleMapper = mock(ArticleMapper.class);
+        Article restricted = mockArticle(100L, 10L);
+        Article open = mockArticle(200L, 20L);
+        when(articleMapper.select(eq(100L))).thenReturn(restricted);
+        when(articleMapper.select(eq(200L))).thenReturn(open);
+        SearchEnginePushService service = new SearchEnginePushService(siteService, articleMapper,
+                HttpClient.newHttpClient(), base + "/indexnow", false);
+
+        try (MockedStatic<BrowsePermission> permission = mockStatic(BrowsePermission.class)) {
+            permission.when(() -> BrowsePermission.staticAllowed(1L, 10L)).thenReturn(false);
+            permission.when(() -> BrowsePermission.staticAllowed(1L, 20L)).thenReturn(true);
+            service.preArticleDelete(100L);
+            service.preArticleDelete(200L);
+        }
+        service.flush();
+
+        assertEquals(0, baiduBodies.size(), "Baidu push is not used for deletions");
+        assertEquals(1, indexNowBodies.size());
+        assertTrue(indexNowBodies.get(0).contains("/article/200"), indexNowBodies.get(0));
+        assertFalse(indexNowBodies.get(0).contains("/article/100"), indexNowBodies.get(0));
+    }
+
     @Test
     void hostIsDerivedFromTheDynamicUrl() {
         Site site = mock(Site.class);
@@ -188,6 +263,9 @@ class SearchEnginePushServiceTest {
         when(site.getDynamicFullUrl()).thenReturn(null);
         assertEquals(null, SearchEnginePushService.host(site));
         assertTrue(SearchEnginePushService.isBaiduSuccess("{\"remain\":1,\"success\":1}"));
+        // 地址与站点不符（http/https 或域名不一致）时百度仍返回 200，但一条都没接受（D391）
+        assertTrue(!SearchEnginePushService.isBaiduSuccess(
+                "{\"remain\":99,\"success\":0,\"not_same_site\":[\"http://example.com/\"]}"));
         assertTrue(!SearchEnginePushService.isBaiduSuccess("{\"error\":401,\"message\":\"token is not valid\"}"));
     }
 

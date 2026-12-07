@@ -1,5 +1,8 @@
 package com.ujcms.cms.core.support;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 静态属性的配置文件
  *
@@ -27,6 +30,34 @@ public class StaticProps {
 
     public static void setDataSecretKey(String dataSecretKey) {
         StaticProps.dataSecretKey = dataSecretKey;
+    }
+
+    /**
+     * 更换 {@code ujcms.data-secret-key} 之前用过的密钥（{@code ujcms.data-secret-key-previous}），新的在前。
+     * 只用于读取：解密旧密文、按旧盲索引查找、校验旧的审计签名；写入一律用当前密钥。
+     */
+    private static List<String> previousDataSecretKeys = List.of();
+
+    public static List<String> getPreviousDataSecretKeys() {
+        return previousDataSecretKeys;
+    }
+
+    public static void setPreviousDataSecretKeys(List<String> previousDataSecretKeys) {
+        StaticProps.previousDataSecretKeys = List.copyOf(previousDataSecretKeys);
+    }
+
+    /**
+     * 读取时依次尝试的密钥：当前密钥在前，随后是用过的旧密钥（与当前密钥相同的不重复列出）
+     */
+    public static List<String> getDataSecretKeys() {
+        List<String> keys = new ArrayList<>(previousDataSecretKeys.size() + 1);
+        keys.add(dataSecretKey);
+        for (String key : previousDataSecretKeys) {
+            if (!keys.contains(key)) {
+                keys.add(key);
+            }
+        }
+        return keys;
     }
 
     /**

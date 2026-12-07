@@ -2,11 +2,15 @@
 import { onMounted, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import dayjs from 'dayjs';
-import echarts, { type ECOption } from '@/utils/echarts';
+import echarts from '@/utils/echarts';
 import { queryCountryStat, queryProvinceStat } from '@/api/stat';
 import { enumParam, useRouteState } from '@/composables/useRouteState';
+import { visitPieOption } from './visitPie';
 
 const { t, n } = useI18n();
+
+// 内网、未知地址的归属地是常量 LAN / UNKNOWN（Region.LAN / Region.UNKNOWN），其余为地址库里的地名
+const regionName = (name: string): string => (name === 'LAN' || name === 'UNKNOWN' ? t(`visitRegion.${name}`) : name);
 
 // 统计时段存于 query.range（docs/spec/console-view-state）：视图在刷新、页签往返时都会重建，对比各统计页时不应回到近30天
 const { range: dateRange } = useRouteState({
@@ -44,20 +48,12 @@ const countryChartRef = shallowRef<HTMLElement>();
 const initCountryChart = async (range: string) => {
   const list = await queryCountryStat({ begin: getBeginByDateRange(range), end: getEndByDateRange(range) });
   const total = list.reduce((acc, curr) => acc + Number(curr.pvCount), 0);
-  const option: ECOption = {
-    title: { text: t('menu.stat.visitCountry'), textStyle: { color: '#909399', fontWeight: 'normal', fontSize: 16 } },
-    tooltip: { trigger: 'item', valueFormatter: (value: any) => n((value * 100) / total, 'decimal') + '%' },
-    legend: { type: 'scroll', orient: 'vertical', right: '10%', top: 16, bottom: 16 },
-    series: [
-      {
-        name: t('menu.stat.visitCountry'),
-        type: 'pie',
-        radius: '72%',
-        center: ['40%', '56%'],
-        data: list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
-      },
-    ],
-  };
+  const option = visitPieOption(
+    t('menu.stat.visitCountry'),
+    list.map((item) => ({ value: Number(item.pvCount), name: regionName(item.name) })),
+    (value) => n((value * 100) / total, 'decimal') + '%',
+    t('visit.noData'),
+  );
   const chartDom = countryChartRef.value;
   if (chartDom == null) {
     return;
@@ -66,7 +62,8 @@ const initCountryChart = async (range: string) => {
   if (chart == null) {
     chart = echarts.init(chartDom);
   }
-  chart.setOption(option);
+  // 不合并：有数据与无数据时的标题个数不同，合并会留下上一次的“暂无数据”
+  chart.setOption(option, true);
   window.addEventListener('resize', function () {
     chart?.resize();
   });
@@ -76,20 +73,12 @@ const provinceChartRef = shallowRef<HTMLElement>();
 const initProvinceChart = async (range: string) => {
   const list = await queryProvinceStat({ begin: getBeginByDateRange(range), end: getEndByDateRange(range) });
   const total = list.reduce((acc, curr) => acc + Number(curr.pvCount), 0);
-  const option: ECOption = {
-    title: { text: t('menu.stat.visitProvince'), textStyle: { color: '#909399', fontWeight: 'normal', fontSize: 16 } },
-    tooltip: { trigger: 'item', valueFormatter: (value: any) => n((value * 100) / total, 'decimal') + '%' },
-    legend: { type: 'scroll', orient: 'vertical', right: '10%', top: 16, bottom: 16 },
-    series: [
-      {
-        name: t('menu.stat.visitProvince'),
-        type: 'pie',
-        radius: '72%',
-        center: ['40%', '56%'],
-        data: list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
-      },
-    ],
-  };
+  const option = visitPieOption(
+    t('menu.stat.visitProvince'),
+    list.map((item) => ({ value: Number(item.pvCount), name: regionName(item.name) })),
+    (value) => n((value * 100) / total, 'decimal') + '%',
+    t('visit.noData'),
+  );
   const chartDom = provinceChartRef.value;
   if (chartDom == null) {
     return;
@@ -98,7 +87,8 @@ const initProvinceChart = async (range: string) => {
   if (chart == null) {
     chart = echarts.init(chartDom);
   }
-  chart.setOption(option);
+  // 不合并：有数据与无数据时的标题个数不同，合并会留下上一次的“暂无数据”
+  chart.setOption(option, true);
   window.addEventListener('resize', function () {
     chart?.resize();
   });

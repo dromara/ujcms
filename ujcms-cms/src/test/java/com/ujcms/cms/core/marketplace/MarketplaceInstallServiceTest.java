@@ -64,8 +64,9 @@ class MarketplaceInstallServiceTest {
         // 缺省：库无命中；入库返回行；withPackageFile 以库内路径应用动作
         when(packageService.findBySlugAndVersion(anyString(), anyString())).thenReturn(null);
         when(packageService.findBySlugAndSha256(anyString(), anyString())).thenReturn(null);
-        when(packageService.save(any(Path.class), anyString(), anyString(), anyString()))
-                .thenAnswer((InvocationOnMock inv) -> packageRow("corpus-theme", "1.0.0"));
+        // 新下载的包入库并安装（saveAndApply）：以库内路径应用动作；被拒绝时由它撤销入库
+        when(packageService.saveAndApply(any(Path.class), anyString(), anyString(), anyString(), any()))
+                .thenAnswer((InvocationOnMock inv) -> inv.<Function<Path, Object>>getArgument(4).apply(libraryZip));
         when(packageService.withPackageFile(any(), any())).thenAnswer((InvocationOnMock inv) ->
                 inv.<Function<Path, Object>>getArgument(1).apply(libraryZip));
         service = new MarketplaceInstallService(client, connectionService, themeInstallService, packageService);
@@ -103,7 +104,7 @@ class MarketplaceInstallServiceTest {
                 "corpus-theme", null, 1L, "corpus-theme", null, SeedScope.NONE));
         assertEquals("marketplace.error.sha256Mismatch", e.getMessage());
         // 可疑包绝不入库、绝不进安装管线
-        verify(packageService, never()).save(any(Path.class), anyString(), any(), any());
+        verify(packageService, never()).saveAndApply(any(Path.class), anyString(), any(), any(), any());
         verify(themeInstallService, never()).install(any(Path.class), anyLong(), anyString(),
                 any(), any());
         assertFalse(Files.exists(zip), "downloaded temp file must be cleaned up after refusal");
@@ -124,8 +125,8 @@ class MarketplaceInstallServiceTest {
                 ActivateTarget.DESKTOP, SeedScope.ALL);
         assertSame(report, result);
         // 写穿：下载即入库（来源 marketplace + slug 归档），随后从库内副本安装
-        verify(packageService).save(eq(zip), eq(ThemePackage.SOURCE_MARKETPLACE),
-                eq("corpus-theme"), eq("corpus-theme"));
+        verify(packageService).saveAndApply(eq(zip), eq(ThemePackage.SOURCE_MARKETPLACE),
+                eq("corpus-theme"), eq("corpus-theme"), any());
         assertFalse(Files.exists(zip), "downloaded temp file must be cleaned up after install");
     }
 
@@ -144,7 +145,7 @@ class MarketplaceInstallServiceTest {
                 null, SeedScope.ALL));
         verify(client, never()).requestDownload(anyString(), any(), any());
         verify(client, never()).downloadPackage(any());
-        verify(packageService, never()).save(any(Path.class), anyString(), any(), any());
+        verify(packageService, never()).saveAndApply(any(Path.class), anyString(), any(), any(), any());
     }
 
     @Test
@@ -163,7 +164,7 @@ class MarketplaceInstallServiceTest {
         assertSame(report, service.install("corpus-theme", null, 1L, "corpus-theme",
                 null, SeedScope.NONE));
         verify(client, never()).downloadPackage(any());
-        verify(packageService, never()).save(any(Path.class), anyString(), any(), any());
+        verify(packageService, never()).saveAndApply(any(Path.class), anyString(), any(), any(), any());
     }
 
     @Test
@@ -180,8 +181,8 @@ class MarketplaceInstallServiceTest {
         UpdateReport result = service.update("edu-campus", "2.1.0", 3L, "edu-campus",
                 SeedScope.NONE, SeedOverwrite.FILL_ONLY);
         assertSame(report, result);
-        verify(packageService).save(eq(zip), eq(ThemePackage.SOURCE_MARKETPLACE),
-                eq("edu-campus"), eq("edu-campus"));
+        verify(packageService).saveAndApply(eq(zip), eq(ThemePackage.SOURCE_MARKETPLACE),
+                eq("edu-campus"), eq("edu-campus"), any());
         assertFalse(Files.exists(zip), "downloaded temp file must be cleaned up after update");
     }
 
@@ -195,7 +196,7 @@ class MarketplaceInstallServiceTest {
         MarketplaceException e = assertThrows(MarketplaceException.class, () -> service.update(
                 "edu-campus", null, 3L, "edu-campus", SeedScope.NONE, SeedOverwrite.FILL_ONLY));
         assertEquals("marketplace.error.sha256Mismatch", e.getMessage());
-        verify(packageService, never()).save(any(Path.class), anyString(), any(), any());
+        verify(packageService, never()).saveAndApply(any(Path.class), anyString(), any(), any(), any());
         verify(themeInstallService, never()).update(any(Path.class), anyLong(), anyString(), any(), any());
         assertFalse(Files.exists(zip));
     }

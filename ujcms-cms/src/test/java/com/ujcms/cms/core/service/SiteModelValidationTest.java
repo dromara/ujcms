@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.support.EntityConstants;
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.mapper.OrgMapper;
 import com.ujcms.cms.core.mapper.SiteMapper;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
@@ -30,7 +31,7 @@ class SiteModelValidationTest {
     void setUp() {
         modelService = mock(ModelService.class);
         service = new SiteService(mock(HtmlSanitizeService.class), mock(AttachmentService.class), modelService,
-                mock(SiteMapper.class), mock(OrgMapper.class));
+                mock(SiteMapper.class), mock(OrgMapper.class), mock(CompositionCacheSync.class));
     }
 
     private static Model model(long id, @Nullable Long siteId, short scope, String type) {

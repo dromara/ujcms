@@ -1,0 +1,193 @@
+databaseChangeLog:
+  # 登录会话（docs/spec/login-session/plan.md）：每一次登录在服务端有一行记录，凭据（控制台的会话 Cookie、
+  # 应用的访问令牌和刷新令牌）都带着这一行的 ID，每个请求按主键查到它。于是服务端可以判断闲置超时和到期，
+  # 可以只结束某一次登录，可以列出在线的会话。
+  #   控制台会话：token_hash_ 是 Cookie 里随机凭据的 SM3 摘要，库里不保存凭据本身。
+  #   应用会话：salt_ 参与令牌的校验码计算；generation_ 是刷新令牌的代次，acknowledged_ 表示这一代的令牌是否已被
+  #     客户端使用过，rotated_ 是换到这一代的时间（这一代没用过之前、或者换代后的片刻之内，上一代的刷新令牌再次提交时
+  #     原样返回这一代，应对响应丢失和并发刷新）。
+  #   前台网站的会话不在这张表里（仍是服务器会话），随 ujcms_user.token_version_ 失效。
+  # tableExists 守卫令开发期已建表的库幂等（MARK_RAN）。
+  - changeSet:
+      id: 13.2-login-session-table
+      author: PONY
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: ujcms_login_session
+      changes:
+        - createTable:
+            tableName: ujcms_login_session
+            remarks: 登录会话表
+            columns:
+              - column:
+                  name: id_
+                  remarks: 登录会话ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    primaryKey: true
+              - column:
+                  name: user_id_
+                  remarks: 用户ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: type_
+                  remarks: 类型(1:控制台,2:应用)
+                  type: SMALLINT
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: token_hash_
+                  remarks: 控制台会话凭据的SM3摘要
+                  type: CHAR(64)
+              - column:
+                  name: salt_
+                  remarks: 应用令牌的盐
+                  type: CHAR(32)
+              - column:
+                  name: generation_
+                  remarks: 刷新令牌的代次
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: acknowledged_
+                  remarks: 当前代次的令牌是否已被使用(0:否,1:是)
+                  type: CHAR(1)
+                  defaultValue: '1'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rotated_
+                  remarks: 刷新令牌最近一次换代的时间
+                  type: datetime
+              - column:
+                  name: created_
+                  remarks: 登录时间
+                  type: datetime
+                  constraints:
+                    nullable: false
+              - column:
+                  name: auth_time_
+                  remarks: 最近一次验证口令的时间
+                  type: datetime
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_access_
+                  remarks: 最后访问时间
+                  type: datetime
+                  constraints:
+                    nullable: false
+              - column:
+                  name: idle_expires_
+                  remarks: 闲置到期时间
+                  type: datetime
+                  constraints:
+                    nullable: false
+              - column:
+                  name: idle_minutes_
+                  remarks: 闲置超时分钟数(0:按控制台的设置)
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_
+                  remarks: 到期时间
+                  type: datetime
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ip_
+                  remarks: 登录IP
+                  type: VARCHAR(45)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_ip_
+                  remarks: 最后访问IP
+                  type: VARCHAR(45)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_agent_
+                  remarks: 浏览器或客户端标识
+                  type: VARCHAR(255)
+              - column:
+                  name: method_
+                  remarks: 登录方式(password:口令,sms:口令加短信验证码,其它为外部登录的名称)
+                  type: VARCHAR(30)
+                  defaultValue: password
+                  constraints:
+                    nullable: false
+              - column:
+                  name: handoff_hash_
+                  remarks: 前台登录码的SM3摘要
+                  type: CHAR(64)
+              - column:
+                  name: handoff_expires_
+                  remarks: 前台登录码的到期时间
+                  type: datetime
+              - column:
+                  name: ended_
+                  remarks: 结束时间
+                  type: datetime
+              - column:
+                  name: end_reason_
+                  remarks: 结束原因(0:未结束,1:退出,2:闲置超时,3:到期,4:被新登录顶替,5:管理员强制下线,6:账号的全部登录被结束,7:刷新令牌被重复使用)
+                  type: SMALLINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: ujcms_login_session
+            indexName: idx_loginsession_user
+            columns:
+              - column:
+                  name: user_id_
+        - createIndex:
+            tableName: ujcms_login_session
+            indexName: idx_loginsession_ended
+            columns:
+              - column:
+                  name: ended_
+        - addForeignKeyConstraint:
+            baseTableName: ujcms_login_session
+            baseColumnNames: user_id_
+            constraintName: fk_loginsession_user
+            referencedTableName: ujcms_user
+            referencedColumnNames: id_
+            onDelete: RESTRICT
+            onUpdate: RESTRICT
+            deferrable: false
+            initiallyDeferred: false
+            validate: true
+  # ujcms_user.token_version_ 改作“登录代次”：控制台和应用的登录已经逐个记在登录会话表里，这一列只管前台网站的会话——
+  # 前台会话登录时记下当时的值，修改或重置密码、结束全部登录时加一，此前建立的前台会话随即失效。列名不改
+  # （13.2-user-token-version 已在开发库上执行过），只改注释，数据库设计说明按注释生成。
+  # 列注释分两路，理由同 13.2-missing-remarks：MySQL / MariaDB 上 setColumnRemarks 生成为 MODIFY，会丢掉 NOT NULL 和默认值，
+  # 故按原定义整列重建；其它数据库用 setColumnRemarks，只改注释。
+  - changeSet:
+      id: 13.2-user-login-epoch-remarks-mysql
+      author: PONY
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: alter table ujcms_user modify token_version_ int not null default 0 comment '登录代次(修改密码、结束全部登录时加一，此前建立的前台会话失效)'
+  - changeSet:
+      id: 13.2-user-login-epoch-remarks
+      author: PONY
+      dbms: '!mysql,!mariadb'
+      changes:
+        - setColumnRemarks:
+            tableName: ujcms_user
+            columnName: token_version_
+            columnDataType: INT
+            remarks: 登录代次(修改密码、结束全部登录时加一，此前建立的前台会话失效)

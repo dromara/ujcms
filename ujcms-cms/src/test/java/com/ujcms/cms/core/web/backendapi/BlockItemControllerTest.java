@@ -3,6 +3,7 @@ package com.ujcms.cms.core.web.backendapi;
 import com.ujcms.cms.core.domain.BlockItem;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.service.BlockItemService;
+import com.ujcms.cms.core.service.BlockService;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.common.web.exception.Http400Exception;
 import org.junit.jupiter.api.AfterEach;
@@ -42,7 +43,7 @@ class BlockItemControllerTest {
     @BeforeEach
     void setUp() {
         service = mock(BlockItemService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new BlockItemController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new BlockItemController(service, mock(BlockService.class))).build();
         Site site = new Site();
         site.setId(SITE);
         Contexts.setCurrentSite(site);

@@ -6,10 +6,11 @@ import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.ext.domain.generated.GeneratedFormType;
 import com.ujcms.common.db.order.OrderEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 模型类型
+ * 表单类型
  *
  * @author PONY
  */
@@ -28,6 +29,7 @@ public class FormType extends GeneratedFormType implements OrderEntity {
      * 表单数，含各种状态（已删除状态的也算：类型下只要还有表单就不可删除）。只有在查询表单类型列表且要求统计时有效
      * （{@code FormTypeArgs.queryFormCount()}），其余为 {@code null}
      */
+    @Schema(description = "表单数（含各种状态）。只在控制台的表单类型列表中统计，公开接口不统计，此字段不出现")
     @Nullable
     private Integer formCount;
 

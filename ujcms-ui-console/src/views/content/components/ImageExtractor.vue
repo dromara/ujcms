@@ -8,6 +8,8 @@ const props = defineProps({
   min: { type: Number, default: 1 },
   max: { type: Number, default: 1 },
   appendToBody: { type: Boolean },
+  // 对话框标题：默认「从正文提取图片」；图片来源不是正文时（推荐到区块）由调用方传入
+  title: { type: String, default: undefined },
 });
 const emit = defineEmits<{
   (e: 'update:modelValue', visible: boolean): void;
@@ -50,7 +52,7 @@ const finish = () => {
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="$t('article.extractImage')"
+    :title="title ?? $t('article.extractImage')"
     :width="768"
     :append-to-body="appendToBody"
     @update:model-value="(event) => $emit('update:modelValue', event)"

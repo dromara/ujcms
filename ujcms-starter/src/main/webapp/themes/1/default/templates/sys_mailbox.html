@@ -83,7 +83,7 @@
       [/#list]
     </div>
 
-    [@MailboxPage isPublished='true' type=typeParam mailboxTypeId=mailboxTypeIdParam limit='10'; pagedList]
+    [@MailboxPage isPublished='true' type=typeParam mailboxTypeId=mailboxTypeIdParam pageSize='10'; pagedList]
     [#if pagedList.totalElements == 0]
       <p class="py-8 text-center text-slate-500">暂无选登信件</p>
     [#else]

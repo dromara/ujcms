@@ -50,7 +50,12 @@ public class DictListDirective implements TemplateDirectiveModel {
         if (CollectionUtils.isNotEmpty(typeId)) {
             args.inTypeIds(typeId);
         } else if (CollectionUtils.isNotEmpty(typeAlias)) {
-            args.inTypeAlias(Directives.getStrings(params, TYPE));
+            // 别名先落到类型：本站私有类型与全局类型同名时只取本站的，不把两个类型的字典混在一起
+            List<Long> typeIds = dictService.resolveTypeIds(typeAlias, siteId);
+            if (typeIds.isEmpty()) {
+                return List.of();
+            }
+            args.inTypeIds(typeIds);
         } else {
             throw new IllegalArgumentException("Params typeId or typeAlias is required.");
         }

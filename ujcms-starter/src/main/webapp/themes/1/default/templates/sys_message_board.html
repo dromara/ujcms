@@ -96,6 +96,10 @@
             <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-700 text-xs">${bean.type.name}</span>
             <a href="${mbUrl}/${bean.id?c}"
                class="cm-link font-medium flex-1 truncate">[#if bean.title?has_content]${bean.title}[#else]${substring(bean.text, 100, '...')}[/#if]</a>
+            [#-- 不公开的留言只在“我的留言”里出现（MessageBoardPage 只把本人的不公开留言列给本人） --]
+            [#if bean.open?? && !bean.open]
+              <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 text-xs">不公开</span>
+            [/#if]
             [#if bean.replied]
               <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-xs">已回复</span>
             [#else]
@@ -106,7 +110,8 @@
           <div class="flex justify-between items-center text-xs text-slate-500">
             <span class="inline-flex items-center gap-1">
               <span class="size-3 inline-block">[@icon 'person-outline'/]</span>
-              ${bean.user.username!bean.nickname!'匿名网友'}
+              [#-- 匿名留言的 user 是用户 0（anonymous）：显示留言时填的称呼，没填为“匿名网友”；会员显示昵称，没有昵称显示用户名 --]
+              [#if bean.userId == 0]${bean.nickname?has_content?then(bean.nickname, '匿名网友')}[#else]${bean.user.nickname?has_content?then(bean.user.nickname, bean.user.username)}[/#if]
             </span>
             <span class="inline-flex items-center gap-1">
               <span class="size-3 inline-block">[@icon 'schedule-outline'/]</span>

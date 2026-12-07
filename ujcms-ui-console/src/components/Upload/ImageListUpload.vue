@@ -4,7 +4,7 @@ import { useFormItem } from 'element-plus';
 import { UploadFilled, Crop, View, Delete, FolderOpened } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
 import draggable from 'vuedraggable';
-import { handleError } from '@/utils/request';
+import { handleUploadError } from '@/utils/request';
 import { getAuthHeaders } from '@/utils/auth';
 import { getSiteHeaders } from '@/utils/common';
 import { getLocaleHeaders } from '@/i18n';
@@ -82,7 +82,7 @@ const beforeUpload = (file: any) => {
   return true;
 };
 const onError = (error: Error) => {
-  handleError(JSON.parse(error.message));
+  handleUploadError(error);
 };
 const pickerVisible = ref<boolean>(false);
 // 资源库选择目标：指向某个图集项时表示“替换该项”，为 null 时表示“追加新图”
@@ -189,7 +189,7 @@ const onReplaceUploadSuccess = (res: any) => {
       </template>
     </draggable>
     <!-- </transition-group> -->
-    <file-picker v-model="pickerVisible" accept="image" multiple @pick="handlePick" />
+    <file-picker v-model="pickerVisible" accept="image" multiple watermark @pick="handlePick" />
     <!-- 隐藏上传器：点击图集项的“上传”图标时触发其文件选择，上传成功后替换该项图片 -->
     <div ref="replaceUploadRef" class="hidden">
       <el-upload

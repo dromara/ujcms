@@ -1,12 +1,15 @@
 package com.ujcms.cms.core.composition.sources;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.composition.CompositionSchemas;
 import com.ujcms.cms.core.composition.Shape;
 import com.ujcms.cms.core.composition.ShapeLoader;
 import com.ujcms.cms.core.composition.ResolveContext;
 import com.ujcms.cms.core.domain.Article;
+import com.ujcms.cms.core.domain.Group;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.ChannelService;
+import com.ujcms.cms.core.service.GroupService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -35,10 +38,13 @@ import static org.mockito.Mockito.when;
  */
 class DataTemplateResolverTest {
     private static final Long SITE = 1L;
+    private static final Long CHANNEL = 5L;
 
     private QuerySourceResolver querySourceResolver;
     private ArticleService articleService;
     private ChannelService channelService;
+    private GroupService groupService;
+    private Group anonymous;
     private DataTemplateResolver resolver;
     private final ShapeLoader loader = new ShapeLoader(new CompositionSchemas());
 
@@ -47,7 +53,14 @@ class DataTemplateResolverTest {
         querySourceResolver = mock(QuerySourceResolver.class);
         articleService = mock(ArticleService.class);
         channelService = mock(ChannelService.class);
-        resolver = new DataTemplateResolver(querySourceResolver, articleService, channelService);
+        // 未登录即游客组；默认可以浏览全部栏目
+        groupService = mock(GroupService.class);
+        anonymous = new Group();
+        anonymous.setId(Group.ANONYMOUS_ID);
+        anonymous.setAllAccessPermission(true);
+        when(groupService.getAnonymous()).thenReturn(anonymous);
+        resolver = new DataTemplateResolver(querySourceResolver, articleService, channelService,
+                new BrowsePermission(groupService));
     }
 
     private ResolveContext ctx() {
@@ -210,6 +223,7 @@ class DataTemplateResolverTest {
         Article article = new Article();
         article.setId(id);
         article.setSiteId(SITE);
+        article.setChannelId(CHANNEL);
         article.setStatus(Article.STATUS_PUBLISHED);
         article.setTitle(title);
         return article;
@@ -267,6 +281,25 @@ class DataTemplateResolverTest {
 
         // 未发布置顶不渲染（不占名额），但其ID仍进入去重集合
         assertEquals(1, items.size());
+        verify(querySourceResolver).executeQuery(eq(SITE), anyMap(), any(), any(), eq(4), eq(Set.of(101L, 102L)));
+    }
+
+    @Test
+    void pinnedArticleTheVisitorMayNotBrowseIsSkippedButStillExcludedFromFill() {
+        // 游客组只能浏览栏目 5：栏目 6 里的置顶文章不渲染（标题不外露），其ID仍进入去重集合
+        anonymous.setAllAccessPermission(false);
+        when(groupService.listAccessPermissions(Group.ANONYMOUS_ID, SITE)).thenReturn(List.of(CHANNEL));
+        Article restricted = article(102L, "会员专享");
+        restricted.setChannelId(6L);
+        when(articleService.select(101L)).thenReturn(article(101L, "置顶"));
+        when(articleService.select(102L)).thenReturn(restricted);
+        when(querySourceResolver.executeQuery(eq(SITE), anyMap(), any(), any(), eq(4), eq(Set.of(101L, 102L))))
+                .thenReturn(List.of());
+
+        List<ResolvedItem> items = resolver.resolve(pinnedList(), Map.of("pinned", List.of(101L, 102L)),
+                SITE, ctx());
+
+        assertEquals(List.of("置顶"), items.stream().map(item -> item.data().get("headline")).toList());
         verify(querySourceResolver).executeQuery(eq(SITE), anyMap(), any(), any(), eq(4), eq(Set.of(101L, 102L)));
     }
 }

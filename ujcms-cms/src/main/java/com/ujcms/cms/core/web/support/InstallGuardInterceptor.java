@@ -4,12 +4,13 @@ import com.ujcms.cms.core.service.InstallService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.util.HtmlUtils;
 
 import java.nio.charset.StandardCharsets;
 
 /**
  * 前台未安装守卫（install-flow §3）：安装状态非 INSTALLED 时，模板渲染的前台请求短路到
- * 一个自包含的"系统尚未安装"页面（链接控制台 {@code /cp/} 完成安装），而不是把
+ * 一个自包含的"系统尚未安装"页面（链接控制台 {@code <部署路径>/cp/} 完成安装），而不是把
  * {@code ConfigService.getUnique()} 的 {@code IllegalStateException}（乃至异常解析器自身
  * 的二次失败）暴露成容器 500。挡在 {@code UrlRedirectInterceptor}（前台首个
  * {@code getUnique()} 调用点）之前注册；{@code /api/**}、{@code /cp/**}、错误页与静态
@@ -52,8 +53,8 @@ public class InstallGuardInterceptor implements HandlerInterceptor {
             <body>
             <div class="card">
             <h1>系统尚未安装</h1>
-            <p>系统核心已就绪，但安装尚未完成。请进入管理控制台完成安装向导（安装令牌见启动日志）。</p>
-            <a href="/cp/">进入控制台安装</a>
+            <p>系统核心已就绪，但安装尚未完成。请进入管理控制台完成安装向导（安装令牌见启动日志，或服务器上的令牌文件 WEB-INF/install-token.txt；部署时预设了令牌的，使用预设的令牌）。</p>
+            <a href="{{consoleUrl}}">进入控制台安装</a>
             </div>
             </body>
             </html>
@@ -67,7 +68,10 @@ public class InstallGuardInterceptor implements HandlerInterceptor {
         }
         response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         response.setContentType("text/html;charset=UTF-8");
-        response.getOutputStream().write(NOT_INSTALLED_HTML.getBytes(StandardCharsets.UTF_8));
+        // 部署在子路径（如 /ujcms）下时控制台在 /ujcms/cp/，链接要带上部署路径
+        String consoleUrl = HtmlUtils.htmlEscape(request.getContextPath() + "/cp/");
+        String html = NOT_INSTALLED_HTML.replace("{{consoleUrl}}", consoleUrl);
+        response.getOutputStream().write(html.getBytes(StandardCharsets.UTF_8));
         return false;
     }
 }

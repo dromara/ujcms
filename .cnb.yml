@@ -1,5 +1,6 @@
 # 开源版（dromara/ujcms）CNB 流水线。本文件由 ujcms-release（release-cms-copy-open）复制到开源版仓库根目录。
 # 触发：推送 v<major>.<minor>.<patch> 标签 → 构建多平台镜像 ${CNB_DOCKER_REGISTRY}/dromara/ujcms → 触发 ujcms/deploy 部署。
+# 构建镜像前先过两道发布门禁，任一不过即中止：单元测试（.mvn_test）、依赖漏洞扫描（.vuln_scan，已接受的条目见 .trivyignore.yaml）。
 
 .build_docker: &build_docker
   # 声明式的构建环境 https://docs.cnb.cool/
@@ -14,6 +15,8 @@
     - /root/.npm:copy-on-write
     # pnpm 的缓存目录。这个地址需要使用 pnpm store path 命令确认；末段 v11 随 pnpm 大版本变化，须与 .node_pnpm 锁定的 pnpm@11 一致
     - /workspace/.pnpm-store/v11:copy-on-write
+    # Trivy 的漏洞库缓存（.vuln_scan）；库超过一天未更新时 Trivy 自行下载新库
+    - /root/.cache/trivy:copy-on-write
 
 .env_setting: &env_setting
   name: version env setting
@@ -67,14 +70,37 @@
     pnpm --reporter=silent --dir ujcms-ui-console install --frozen-lockfile
     pnpm --reporter=silent --dir ujcms-ui-console run build:starter --logLevel warn
 
-.mvn_package: &mvn_package
-  name: mvn package
+.mvn_prepare: &mvn_prepare
+  name: mvn prepare
   script: |
     sed -i "s#CNB_REPO_SLUG#${CNB_REPO_SLUG}#g" .cnb/maven-settings.xml
     cat .cnb/maven-settings.xml
     # 只走 maven-settings.xml 中的镜像仓库，去掉 pom 内置的 aliyun 仓库声明
     sed -i '/<!-- aliyun-repos begin -->/,/<!-- aliyun-repos end -->/d' pom.xml
-    mvn -B clean package -Dmaven.test.skip=true -Dmaven.javadoc.skip=true -s .cnb/maven-settings.xml
+
+.mvn_test: &mvn_test
+  name: mvn test
+  script: |
+    # 发布门禁一：运行全部单元测试，有失败即中止，不构建镜像。测试不需要数据库等外部服务
+    mvn -B -Dmaven.javadoc.skip=true -s .cnb/maven-settings.xml clean test
+
+.mvn_package: &mvn_package
+  name: mvn package
+  script: mvn -B clean package -Dmaven.test.skip=true -Dmaven.javadoc.skip=true -s .cnb/maven-settings.xml
+
+.vuln_scan: &vuln_scan
+  name: vulnerability scan
+  # 固定到摘要，不用浮动标签：Trivy 的发布渠道 2026 年被投毒过
+  image: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  script: |
+    # 发布门禁二：依赖漏洞扫描，须在 mvn package 之后。Java 依赖以生成的 SBOM（即随镜像分发的 bom.json）为准，
+    # 控制台以 pnpm 锁文件为准（只计生产依赖）。先列出全部级别的结果留在日志里备查，再判定：
+    # 有修复版本的 HIGH、CRITICAL 漏洞不在 .trivyignore.yaml 中的，扫描失败、不构建镜像
+    SBOM=ujcms-starter/target/classes/META-INF/sbom/application.cdx.json
+    trivy sbom --scanners vuln --quiet "$SBOM"
+    trivy fs --scanners vuln --quiet ujcms-ui-console/pnpm-lock.yaml
+    trivy sbom --scanners vuln --quiet --ignorefile .trivyignore.yaml --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "$SBOM"
+    trivy fs --scanners vuln --quiet --ignorefile .trivyignore.yaml --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 ujcms-ui-console/pnpm-lock.yaml
 
 .docker_login: &docker_login
   name: docker login
@@ -118,7 +144,10 @@ v*.*.*:
       stages:
         - <<: *env_setting
         - <<: *node_pnpm
+        - <<: *mvn_prepare
+        - <<: *mvn_test
         - <<: *mvn_package
+        - <<: *vuln_scan
         - <<: *docker_login
         - <<: *docker_buildx
         - <<: *trigger_deploy

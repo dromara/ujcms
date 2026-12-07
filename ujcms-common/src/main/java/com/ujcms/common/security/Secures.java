@@ -1,5 +1,6 @@
 package com.ujcms.common.security;
 
+import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.common.web.Strings;
 import org.apache.commons.codec.binary.StringUtils;
 import org.apache.commons.lang3.ArrayUtils;
@@ -239,7 +240,9 @@ public class Secures {
      */
     public static byte[] sm4Encrypt(byte[] input, byte[] keyBytes) {
         try {
-            byte[] ivBytes = Strings.toBytes(randomAlphanumeric(SM4_LENGTH));
+            // 16 个随机字节（128 位）。早先用的是 16 个随机字母和数字（约 95 位）；解密只按前 16 字节取 IV，两种密文都读得出
+            byte[] ivBytes = new byte[SM4_LENGTH];
+            SECURE_RANDOM.nextBytes(ivBytes);
             byte[] resultBytes = sm4(input, keyBytes, ivBytes, CipherMode.ENCRYPT);
             return ArrayUtils.addAll(ivBytes, resultBytes);
         } catch (BadPaddingException | IllegalBlockSizeException e) {
@@ -331,9 +334,22 @@ public class Secures {
         return Strings.encodeBase64(result);
     }
 
+    /**
+     * 解密客户端用公钥加密后提交的值（口令）。
+     * <p>
+     * 密文来自请求：不是 Base64、没有补 {@code 04}、用别的公钥加密的，都解不开。那是调用方的错误，回答 400 并说明原因，
+     * 不是服务器错误——以前是 500 加一条带堆栈的错误日志，匿名请求就能触发。
+     *
+     * @throws Http400Exception 密文解不开
+     */
     public static String sm2Decrypt(String data, String privateKeyQd) {
-        byte[] result = sm2Decrypt(Strings.decodeBase64(data), getPrivateKeyParamByQd(privateKeyQd));
-        return Strings.toString(result);
+        // 私钥是服务端的配置：它有问题仍然是服务器错误，不在下面的捕获之内
+        AsymmetricKeyParameter privateKey = getPrivateKeyParamByQd(privateKeyQd);
+        try {
+            return Strings.toString(sm2Decrypt(Strings.decodeBase64(data), privateKey));
+        } catch (RuntimeException e) {
+            throw new Http400Exception("error.passwordCipherInvalid");
+        }
     }
 
     public static byte[] sm2Encrypt(byte[] data, AsymmetricKeyParameter publicKeyParam) {

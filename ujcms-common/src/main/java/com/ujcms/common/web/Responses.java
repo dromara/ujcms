@@ -95,10 +95,10 @@ public final class Responses {
     /**
      * 返回逻辑状态码 {@code -1}，HTTP状态码依然为 {@code 200}。可用于登录处理。
      *
-     * @param exception 异常类的类名
+     * @param exception 异常类的类名，放在 {@code exception} 里，{@code message} 为 {@code null}
      */
     public static ResponseEntity<Body> exception(String exception) {
-        return ResponseEntity.ok().body(new Body(Body.FAILURE, exception));
+        return ResponseEntity.ok().body(new Body(Body.FAILURE, null, exception));
     }
 
     /**
@@ -182,21 +182,21 @@ public final class Responses {
      * 禁止访问
      */
     public static ResponseEntity<Body> forbidden(String message) {
-        return ResponseEntity.status(SC_BAD_REQUEST).body(new Body(SC_BAD_REQUEST, message));
+        return ResponseEntity.status(SC_FORBIDDEN).body(new Body(SC_FORBIDDEN, message));
     }
 
     /**
      * 禁止访问
      */
     public static ResponseEntity<Body> forbidden(HttpServletRequest request, String code) {
-        return ResponseEntity.status(SC_BAD_REQUEST).body(new Body(SC_BAD_REQUEST, Servlets.getMessage(request, code)));
+        return ResponseEntity.status(SC_FORBIDDEN).body(new Body(SC_FORBIDDEN, Servlets.getMessage(request, code)));
     }
 
     /**
      * 禁止访问
      */
     public static ResponseEntity<Body> forbidden(HttpServletRequest request, String code, @Nullable Object... args) {
-        return ResponseEntity.status(SC_BAD_REQUEST).body(new Body(SC_BAD_REQUEST, Servlets.getMessage(request, code, args)));
+        return ResponseEntity.status(SC_FORBIDDEN).body(new Body(SC_FORBIDDEN, Servlets.getMessage(request, code, args)));
     }
 
 

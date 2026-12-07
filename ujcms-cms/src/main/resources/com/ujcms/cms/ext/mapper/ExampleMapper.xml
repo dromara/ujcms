@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.ujcms.cms.ext.mapper.ExampleMapper"><resultMap id="BaseResultMap" type="com.ujcms.cms.ext.domain.Example">
+<mapper namespace="com.ujcms.cms.ext.mapper.ExampleMapper">
+  <resultMap id="BaseResultMap" type="com.ujcms.cms.ext.domain.Example">
     <id column="id_" jdbcType="BIGINT" property="id" />
     <result column="name_" jdbcType="VARCHAR" property="name" />
     <result column="description_" jdbcType="VARCHAR" property="description" />
     <result column="height_" jdbcType="INTEGER" property="height" />
     <result column="birthday_" jdbcType="TIMESTAMP" property="birthday" />
     <result column="enabled_" jdbcType="CHAR" property="enabled" />
-  </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.ext.domain.Example" />
+  </resultMap>
+  <resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.ext.domain.Example" />
   <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.ext.domain.Example" />
   <sql id="selectAllSelect" />
   <sql id="selectAllJoin" />
@@ -26,7 +28,8 @@
   <delete id="delete" parameterType="java.lang.Long">
     delete from ujcms_example
     where id_ = #{id,jdbcType=BIGINT}
-  </delete><update id="update" parameterType="com.ujcms.cms.ext.domain.Example">
+  </delete>
+  <update id="update" parameterType="com.ujcms.cms.ext.domain.Example">
     update ujcms_example
     set name_ = #{name,jdbcType=VARCHAR},
       description_ = #{description,jdbcType=VARCHAR},
@@ -34,7 +37,8 @@
       birthday_ = #{birthday,jdbcType=TIMESTAMP},
       enabled_ = #{enabled,jdbcType=CHAR}
     where id_ = #{id,jdbcType=BIGINT}
-  </update><update id="updateBase" parameterType="com.ujcms.cms.ext.domain.Example">
+  </update>
+  <update id="updateBase" parameterType="com.ujcms.cms.ext.domain.Example">
     update ujcms_example
     set name_ = #{name,jdbcType=VARCHAR},
       description_ = #{description,jdbcType=VARCHAR},
@@ -42,9 +46,12 @@
       birthday_ = #{birthday,jdbcType=TIMESTAMP},
       enabled_ = #{enabled,jdbcType=CHAR}
     where id_ = #{id,jdbcType=BIGINT}
-  </update><insert id="insert" parameterType="com.ujcms.cms.ext.domain.Example">
+  </update>
+  <insert id="insert" parameterType="com.ujcms.cms.ext.domain.Example">
     insert into ujcms_example (id_, name_, description_, height_, birthday_, enabled_)
     values (#{id,jdbcType=BIGINT}, #{name,jdbcType=VARCHAR}, #{description,jdbcType=VARCHAR}, #{height,jdbcType=INTEGER}, #{birthday,jdbcType=TIMESTAMP}, #{enabled,jdbcType=CHAR})
-  </insert><sql id="Column_List">
+  </insert>
+  <sql id="Column_List">
     t.id_, t.name_, t.description_, t.height_, t.birthday_, t.enabled_
-  </sql></mapper>
+  </sql>
+</mapper>

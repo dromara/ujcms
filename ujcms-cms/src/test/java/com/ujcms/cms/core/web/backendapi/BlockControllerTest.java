@@ -105,7 +105,7 @@ class BlockControllerTest {
     @Test
     void updateRechecksAliasWhenOnlyScopeChanges() {
         block(4L, "focus", false);
-        when(service.existsByAlias("focus", null)).thenReturn(true);
+        when(service.existsByAlias("focus", null, 4L)).thenReturn(true);
         assertCause(Http400Exception.class, () -> mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"id\":4,\"name\":\"焦点图\",\"alias\":\"focus\",\"scope\":2}")));
         verify(service, never()).update(any(), any());
@@ -117,7 +117,7 @@ class BlockControllerTest {
         mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"id\":4,\"name\":\"焦点图\",\"alias\":\"focus\",\"scope\":0}"))
                 .andExpect(status().isOk());
-        verify(service, never()).existsByAlias(any(), any());
+        verify(service, never()).existsByAlias(any(), any(), any());
         verify(service).update(any(), any());
     }
 

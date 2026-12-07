@@ -1,10 +1,12 @@
 package com.ujcms.cms.core.composition.sources;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.composition.Shape;
 import com.ujcms.cms.core.composition.ShapeLoader;
 import com.ujcms.cms.core.composition.ResolveContext;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
+import com.ujcms.cms.core.domain.Group;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.ChannelService;
 import org.apache.commons.lang3.StringUtils;
@@ -52,12 +54,14 @@ public class DataTemplateResolver {
     private final QuerySourceResolver querySourceResolver;
     private final ArticleService articleService;
     private final ChannelService channelService;
+    private final BrowsePermission browsePermission;
 
     public DataTemplateResolver(QuerySourceResolver querySourceResolver, ArticleService articleService,
-                                ChannelService channelService) {
+                                ChannelService channelService, BrowsePermission browsePermission) {
         this.querySourceResolver = querySourceResolver;
         this.articleService = articleService;
         this.channelService = channelService;
+        this.browsePermission = browsePermission;
     }
 
     /**
@@ -165,13 +169,14 @@ public class DataTemplateResolver {
 
     /**
      * 置顶实体装载（§5）：按设置引用的实体ID逐个取实体并投影（与查询同一投影配置）。
-     * 文章在线上路径过生命周期门槛（未发布不渲染也不占名额——其ID仍参与填充去重，
-     * 发布态查询本就不会返回它们）；预览全量呈现。
+     * 文章在线上路径过生命周期门槛与访问者的浏览权限（未发布、没有权限的不渲染也不占名额——其ID仍参与填充去重，
+     * 填充查询本就不会返回它们）；预览全量呈现。
      */
     private List<ResolvedItem> loadPinned(List<Long> ids, String from, Map<String, Object> projection, Shape shape,
                                           ResolveContext ctx) {
         Map<String, Object> effectiveProjection = projection.isEmpty() ? null : projection;
         List<ResolvedItem> result = new ArrayList<>(ids.size());
+        Group viewer = ctx.preview() ? null : browsePermission.currentGroup();
         for (Long id : ids) {
             if (SourceProjector.FROM_CHANNEL.equals(from)) {
                 Channel channel = channelService.select(id);
@@ -181,7 +186,8 @@ public class DataTemplateResolver {
                 }
             } else if (SourceProjector.FROM_ARTICLE.equals(from)) {
                 Article article = articleService.select(id);
-                if (article != null && (ctx.preview() || article.isNormal())) {
+                if (article != null && (viewer == null || article.isNormal()
+                        && browsePermission.permits(viewer, article.getSiteId(), article.getChannelId()))) {
                     result.add(SourceProjector.projectArticle(article, effectiveProjection, shape.getFields(),
                             shape.getName()));
                 }

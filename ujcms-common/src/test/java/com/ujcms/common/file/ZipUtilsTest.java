@@ -166,4 +166,116 @@ class ZipUtilsTest {
                         }));
         }
     }
+
+    @Test
+    void decompressSupportIgnoresCaseAndNeedsAnExactExtension() {
+        assertTrue(ZipUtils.decompressSupport("SITE.ZIP"));
+        assertTrue(ZipUtils.decompressSupport("x.7Z"));
+        assertTrue(ZipUtils.decompressSupport("a.zip"));
+        assertFalse(ZipUtils.decompressSupport("x.gzip"));
+        assertFalse(ZipUtils.decompressSupport(null));
+    }
+
+    @Test
+    void ignoredExtensionsAreSkippedWhateverTheirCase() throws IOException {
+        Path zipFile = tempDir.resolve("mixed.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            for (String name : new String[]{"shell.JSP", "x.PhP", "ok.html"}) {
+                zos.putNextEntry(new ZipEntry(name));
+                zos.write("x".getBytes());
+                zos.closeEntry();
+            }
+        }
+        java.util.List<String> stored = new java.util.ArrayList<>();
+        try (InputStream is = Files.newInputStream(zipFile)) {
+            ZipUtils.decompress(is, (entryName, archiveIn) -> stored.add(entryName), entryName -> {
+            }, "jsp", "php");
+        }
+        assertEquals(java.util.List.of("ok.html"), stored);
+    }
+
+    /**
+     * java.util.zip 写出的压缩条目用数据描述符，条目头里没有大小（读出来是 -1）：声明的大小无从检查，
+     * 限制必须按实际读出的字节数执行
+     */
+    @Test
+    void anEntryWithoutADeclaredSizeIsStoppedAtTheFileLimit() throws IOException {
+        Path zipFile = zipOf(new String[]{"big.bin"}, 4096);
+        ZipUtils.Limits limits = new ZipUtils.Limits(10, 255, 1024, 1_000_000, 1000);
+
+        try (InputStream is = Files.newInputStream(zipFile)) {
+            assertThrows(SecurityException.class, () -> ZipUtils.decompress(is, ZipUtilsTest::drain, name -> {
+            }, limits));
+        }
+    }
+
+    @Test
+    void theTotalLimitCountsTheBytesActuallyRead() throws IOException {
+        Path zipFile = zipOf(new String[]{"a.bin", "b.bin", "c.bin"}, 800);
+        ZipUtils.Limits limits = new ZipUtils.Limits(10, 255, 1024, 2000, 1000);
+
+        try (InputStream is = Files.newInputStream(zipFile)) {
+            assertThrows(SecurityException.class, () -> ZipUtils.decompress(is, ZipUtilsTest::drain, name -> {
+            }, limits));
+        }
+    }
+
+    @Test
+    void closingAnEntryStreamLeavesTheArchiveReadable() throws IOException {
+        Path zipFile = zipOf(new String[]{"a.bin", "b.bin"}, 16);
+        java.util.List<String> stored = new java.util.ArrayList<>();
+
+        try (InputStream is = Files.newInputStream(zipFile)) {
+            ZipUtils.decompress(is, (name, in) -> {
+                try (InputStream entry = in) {
+                    entry.readAllBytes();
+                    stored.add(name);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }, name -> {
+            });
+        }
+        assertEquals(java.util.List.of("a.bin", "b.bin"), stored);
+    }
+
+    @Test
+    void listEntriesNamesWhatWouldBeExtractedWithoutReadingIt() throws IOException {
+        Path zipFile = tempDir.resolve("list.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            zos.putNextEntry(new ZipEntry("dir/"));
+            zos.closeEntry();
+            for (String name : new String[]{"dir/a.html", "dir/shell.JSP", "b.txt"}) {
+                zos.putNextEntry(new ZipEntry(name));
+                zos.write("x".getBytes());
+                zos.closeEntry();
+            }
+        }
+        try (InputStream is = Files.newInputStream(zipFile)) {
+            assertEquals(java.util.List.of("dir/", "dir/a.html", "b.txt"),
+                    ZipUtils.listEntries(is, ZipUtils.Limits.UNTRUSTED, "jsp"));
+        }
+    }
+
+    private Path zipOf(String[] names, int size) throws IOException {
+        Path zipFile = tempDir.resolve("sized-" + names.length + "-" + size + ".zip");
+        byte[] data = new byte[size];
+        new java.util.Random(1).nextBytes(data);
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            for (String name : names) {
+                zos.putNextEntry(new ZipEntry(name));
+                zos.write(data);
+                zos.closeEntry();
+            }
+        }
+        return zipFile;
+    }
+
+    private static void drain(String name, InputStream in) {
+        try {
+            in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 }

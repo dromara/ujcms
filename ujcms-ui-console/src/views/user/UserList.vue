@@ -232,7 +232,7 @@ const handleStatus = async (ids: string[], status: number) => {
         </query-form>
       </div>
       <div>
-        <el-button type="primary" :icon="Plus" @click="handleAdd">{{ $t('add') }}</el-button>
+        <el-button type="primary" :icon="Plus" :disabled="perm('user:create')" @click="handleAdd">{{ $t('add') }}</el-button>
         <el-button :icon="Grid" :disabled="perm('user:create')" class="ml-2" @click="handleBatchAdd">{{ $t('user.op.batchCreate') }}</el-button>
         <el-button v-if="isShowTier(1)" :icon="Upload" :disabled="currentUser.commercialTier >= 1 && perm('user:import')" class="ml-2" @click="handleImport">
           {{ $t('user.op.import') }}<commercial-badge v-if="currentUser.commercialTier < 1" :tier="1" :size="12" class="ml-1" />
@@ -283,7 +283,7 @@ const handleStatus = async (ids: string[], status: number) => {
           v-loading="loading"
           :data="data"
           @selection-change="(rows) => (selection = rows)"
-          @row-dblclick="(row) => handleEdit(row.id)"
+          @row-dblclick="(row) => !perm('user:update') && handleEdit(row.id)"
           @sort-change="handleSort"
         >
           <column-list name="user">
@@ -292,7 +292,7 @@ const handleStatus = async (ids: string[], status: number) => {
             <el-table-column property="username" :label="$t('user.username')" sortable="custom" min-width="100"></el-table-column>
             <el-table-column property="mobile" :label="$t('user.mobile')" display="none" min-width="100" show-overflow-tooltip></el-table-column>
             <el-table-column property="email" :label="$t('user.email')" display="none" min-width="100" show-overflow-tooltip></el-table-column>
-            <el-table-column property="realName" :label="$t('user.realName')" sortable="custom" min-width="100" show-overflow-tooltip />
+            <el-table-column property="realName" :label="$t('user.realName')" sortable="custom" min-width="110" show-overflow-tooltip />
             <el-table-column property="gender" :label="$t('user.gender')" sortable="custom" display="none">
               <template #default="{ row }">{{ $t(`gender.${row.gender}`) }}</template>
             </el-table-column>
@@ -303,9 +303,12 @@ const handleStatus = async (ids: string[], status: number) => {
               <template #default="{ row }">{{ dayjs(row.birthday).format('YYYY-MM-DD') }}</template>
             </el-table-column>
             <el-table-column property="loginDate" :label="$t('user.loginDate')" sort-by="@userExt-loginDate" sortable="custom" display="none" width="170">
-              <template #default="{ row }">{{ dayjs(row.loginDate).format('YYYY-MM-DD HH:mm:ss') }}</template>
+              <!-- 从未登录过（登录次数为 0）时，登录日期、IP 只是建号时的占位值，不显示 -->
+              <template #default="{ row }">{{ row.loginCount > 0 ? dayjs(row.loginDate).format('YYYY-MM-DD HH:mm:ss') : '' }}</template>
             </el-table-column>
-            <el-table-column property="loginIp" :label="$t('user.loginIp')" sort-by="@userExt-loginIp" sortable="custom" display="none" show-overflow-tooltip />
+            <el-table-column property="loginIp" :label="$t('user.loginIp')" sort-by="@userExt-loginIp" sortable="custom" display="none" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.loginCount > 0 ? row.loginIp : '' }}</template>
+            </el-table-column>
             <el-table-column property="loginCount" :label="$t('user.loginCount')" sort-by="@userExt-loginCount" sortable="custom" display="none" show-overflow-tooltip />
             <el-table-column property="org.name" :label="$t('user.org')" sort-by="org-name" sortable="custom" show-overflow-tooltip></el-table-column>
             <el-table-column property="orgs" :label="$t('user.orgs')" display="none" show-overflow-tooltip>
@@ -315,7 +318,7 @@ const handleStatus = async (ids: string[], status: number) => {
                 </el-space>
               </template>
             </el-table-column>
-            <el-table-column property="roles" :label="$t('user.role')" show-overflow-tooltip>
+            <el-table-column property="roles" :label="$t('user.role')" min-width="120" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-space>
                   <span v-for="item in row.roleList" :key="item.id">{{ item.name }}</span>
@@ -333,7 +336,7 @@ const handleStatus = async (ids: string[], status: number) => {
                 <el-tag v-else type="danger">{{ row.status }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('table.action')" width="330">
+            <el-table-column :label="$t('table.action')" width="330" fixed="right">
               <template #default="{ row }">
                 <el-button type="primary" :disabled="perm('user:update')" size="small" link @click="() => handleEdit(row.id)">{{ $t('edit') }}</el-button>
                 <el-button

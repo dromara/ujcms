@@ -1,0 +1,104 @@
+[#--
+  登录验证页：登录页的密码正确之后、后台账号还要过的第二步（全局设置开启了“双因子验证”时）。
+  服务端把访客从 /login 转到 /login/verify，模型里有：
+    loginStep.method        sms：短信验证码；totp：动态口令（手机上的验证器 App）
+    loginStep.maskedMobile  脱敏的手机号码，只有短信验证码有
+    loginStep.message       上一次提交没有通过的原因，没有时不存在
+  表单提交到 POST /login/verify，只带验证码 code；通过后与登录成功一样跳转。
+  短信验证码用 POST /login/verify/send 发送：60 秒内重复请求不会再发一条。
+  主题里没有这个模板时，系统改用内置的页面。
+--]
+[#include '../layout/theme.html'/]
+[#include '../snippets/auth_shell.html'/]
+[#escape x as (x)!?html]
+[#assign sms = (loginStep.method!'sms') == 'sms'/]
+[@layout title='登录验证 - ' + site.title noindex=true]
+[@authShell heading='再确认一下是您本人' intro='密码正确。为了账号安全，还要完成一步验证。' title='登录验证']
+
+    [#if loginStep.message??]
+      <div role="alert" class="mb-4 px-4 py-3 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-sm flex items-start gap-2">
+        <span class="size-4 inline-block mt-0.5 shrink-0">[@icon 'info-outline'/]</span>
+        <span>${loginStep.message}</span>
+      </div>
+    [/#if]
+
+      <form
+        action="${ctx}/login/verify"
+        method="post"
+        autocomplete="off"
+        x-data="{
+          code: '',
+          submitting: false,
+          countdown: 0, timer: null, sending: false,
+          async send() {
+            if (this.sending || this.countdown > 0) return;
+            this.sending = true;
+            try {
+              await window.fetchCsrf();
+              const data = await window.request('POST', '${ctx}/login/verify/send');
+              // 1021：这一次登录已经超时，回登录页重新登录
+              if (data && data.status === 1021) { location.href = '${def}/login'; return; }
+              this.countdown = (data && data.result && Number(data.result.cooldownSeconds)) || 60;
+              clearInterval(this.timer);
+              this.timer = setInterval(() => { if (--this.countdown <= 0) clearInterval(this.timer); }, 1000);
+              this.$refs.code.focus();
+            } catch (e) {
+              window.displayAlert(e.message || '验证码发送失败');
+            } finally {
+              this.sending = false;
+            }
+          },
+          async submit(ev) {
+            if (this.submitting) return;
+            this.submitting = true;
+            await window.refreshFormCsrf(ev.target);
+            ev.target.submit();
+          }
+        }"
+        @submit.prevent="submit"
+        [#if sms]x-init="send()"[/#if]
+        class="space-y-4"
+      >
+        <p class="text-sm text-slate-500">
+          [#if sms]
+            验证码将发送到手机 <span class="font-medium text-slate-700">${loginStep.maskedMobile!}</span>。
+          [#else]
+            请打开手机上的验证器 App，输入当前显示的 6 位动态口令。
+          [/#if]
+        </p>
+
+        <div>
+          <label for="code" class="block text-sm font-medium text-slate-700 mb-1.5">[#if sms]短信验证码[#else]动态口令[/#if]</label>
+          <div class="flex gap-2">
+            <input id="code" name="code" type="text" required maxlength="8" inputmode="numeric" autocomplete="one-time-code" autofocus
+                   x-ref="code" x-model="code"
+                   placeholder="[#if sms]请输入短信验证码[#else]请输入 6 位动态口令[/#if]"
+                   class="flex-1 min-w-0 rounded-md border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors">
+            [#if sms]
+            <button type="button" @click="send" :disabled="sending || countdown > 0"
+                    class="px-3 rounded-md border border-slate-300 text-sm font-medium whitespace-nowrap hover:bg-slate-50 hover:border-primary hover:text-primary disabled:opacity-60 disabled:hover:border-slate-300 disabled:hover:text-slate-700 transition-colors">
+              <span x-show="countdown <= 0">获取验证码</span>
+              <span x-show="countdown > 0" x-cloak><span x-text="countdown"></span> 秒</span>
+            </button>
+            [/#if]
+          </div>
+        </div>
+
+        <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
+
+        <button type="submit" :disabled="submitting"
+                class="w-full px-5 py-2.5 rounded-md bg-primary text-primary-foreground text-base sm:text-sm font-semibold hover:opacity-90 active:opacity-100 disabled:opacity-60 transition-opacity shadow-sm">
+          <span x-show="!submitting">验证并登录</span>
+          <span x-show="submitting" x-cloak class="inline-flex items-center gap-2">
+            <span class="size-4 inline-block animate-spin rounded-full border-2 border-white/40 border-t-white"></span>
+            <span>验证中…</span>
+          </span>
+        </button>
+
+        <p class="text-center text-sm text-slate-500">
+          <a href="${def}/login" class="hover:text-primary transition-colors">返回登录页</a>
+        </p>
+      </form>
+[/@authShell]
+[/@layout]
+[/#escape]

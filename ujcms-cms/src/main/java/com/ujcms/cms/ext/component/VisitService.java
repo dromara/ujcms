@@ -18,7 +18,12 @@ import com.ujcms.common.db.identifier.SnowflakeSequence;
 import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSession;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.scheduling.annotation.Async;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -40,6 +45,7 @@ import static com.ujcms.cms.ext.domain.VisitStat.*;
  */
 @Component
 public class VisitService {
+    private static final Logger logger = LoggerFactory.getLogger(VisitService.class);
     private final VisitLogService visitLogService;
     private final VisitStatService visitStatService;
     private final VisitPageService visitPageService;
@@ -47,11 +53,14 @@ public class VisitService {
     private final GlobalService globalService;
     private final SnowflakeSequence snowflakeSequence;
     private final SqlSessionTemplate sqlSessionTemplate;
+    private final TaskExecutor taskExecutor;
 
     public VisitService(VisitLogService visitLogService, VisitStatService visitStatService,
                         VisitPageService visitPageService, VisitTrendService visitTrendService,
                         GlobalService globalService, SnowflakeSequence snowflakeSequence,
-                        SqlSessionTemplate sqlSessionTemplate) {
+                        SqlSessionTemplate sqlSessionTemplate,
+                        @Qualifier(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)
+                        TaskExecutor taskExecutor) {
         this.visitLogService = visitLogService;
         this.visitStatService = visitStatService;
         this.visitPageService = visitPageService;
@@ -59,6 +68,7 @@ public class VisitService {
         this.globalService = globalService;
         this.snowflakeSequence = snowflakeSequence;
         this.sqlSessionTemplate = sqlSessionTemplate;
+        this.taskExecutor = taskExecutor;
     }
 
     public void updateStat() {
@@ -214,29 +224,34 @@ public class VisitService {
         }
     }
 
-    public void insertVisitLogIfNotBusy(List<VisitLog> list) {
-        // 是否繁忙，如果繁忙则不执行，丢弃数据，防止负载过大
-        if (!IS_INSERT_BUSY.getAndSet(true)) {
-            try {
-                insertVisitLogAndReleaseBusy(list);
-            } catch (Exception e) {
-                IS_INSERT_BUSY.set(false);
-            }
+    /**
+     * 缓存满时写入访问日志。写入在后台线程执行，不占用访客的请求线程；上一批还没写完时丢弃这一批，防止负载过大
+     */
+    private void insertVisitLogIfNotBusy(List<VisitLog> list) {
+        if (IS_INSERT_BUSY.getAndSet(true)) {
+            logger.warn("访问日志写入繁忙，丢弃 {} 条访问记录", list.size());
+            return;
+        }
+        try {
+            taskExecutor.execute(() -> {
+                try {
+                    doInsertVisitLog(list);
+                } catch (RuntimeException e) {
+                    logger.error("访问日志写入失败，丢弃 {} 条访问记录", list.size(), e);
+                } finally {
+                    IS_INSERT_BUSY.set(false);
+                }
+            });
+        } catch (RuntimeException e) {
+            IS_INSERT_BUSY.set(false);
+            logger.error("访问日志写入任务提交失败，丢弃 {} 条访问记录", list.size(), e);
         }
     }
 
-    @Async
-    public void insertVisitLogAndReleaseBusy(List<VisitLog> list) {
-        doInsertVisitLog(list);
-        IS_INSERT_BUSY.set(false);
-    }
-
-    @Async
-    public void insertVisitLog(List<VisitLog> list) {
-        doInsertVisitLog(list);
-    }
-
     private void doInsertVisitLog(List<VisitLog> list) {
+        if (list.isEmpty()) {
+            return;
+        }
         try (SqlSession session = sqlSessionTemplate.getSqlSessionFactory().openSession(ExecutorType.BATCH, false)) {
             VisitLogMapper visitLogMapper = session.getMapper(VisitLogMapper.class);
             // 插入最新统计数据
@@ -258,10 +273,25 @@ public class VisitService {
         }
     }
 
+    /**
+     * 写入缓存的访问日志。由定时任务每分钟调用，在定时任务的线程中同步执行
+     */
     public void flushVisitLog() {
         List<VisitLog> list = visitLogCache;
         visitLogCache = Collections.synchronizedList(new LinkedList<>());
-        insertVisitLog(list);
+        doInsertVisitLog(list);
+    }
+
+    /**
+     * 应用关闭时写入缓存的访问日志，否则重启会丢失最近一分钟内的访问记录
+     */
+    @PreDestroy
+    public void flushVisitLogOnShutdown() {
+        try {
+            flushVisitLog();
+        } catch (RuntimeException e) {
+            logger.error("应用关闭时写入访问日志失败", e);
+        }
     }
 
     /**
@@ -272,6 +302,6 @@ public class VisitService {
     /**
      * 访问缓存。不必每次都插入数据库。
      */
-    private List<VisitLog> visitLogCache = Collections.synchronizedList(new LinkedList<>());
+    private volatile List<VisitLog> visitLogCache = Collections.synchronizedList(new LinkedList<>());
 
 }

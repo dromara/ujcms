@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -48,6 +49,7 @@ import com.ujcms.cms.core.service.ThemeSeedExportService;
 import com.ujcms.cms.core.service.ThemeSeedExportService.ZipPackage;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.UrlConstants;
+import com.ujcms.cms.core.web.support.SiteAccess;
 import com.ujcms.cms.core.web.support.ValidUtils;
 import com.ujcms.common.web.Responses;
 import com.ujcms.common.web.Responses.Body;
@@ -92,15 +94,30 @@ public class ThemeController {
     private final ManifestService manifestService;
     private final ThemeSeedExportService exportService;
     private final ThemePackageService packageService;
+    private final SiteAccess siteAccess;
 
     public ThemeController(ThemeInstallService service, ThemeSettingsService settingsService,
                            ManifestService manifestService, ThemeSeedExportService exportService,
-                           ThemePackageService packageService) {
+                           ThemePackageService packageService, SiteAccess siteAccess) {
         this.service = service;
         this.settingsService = settingsService;
         this.manifestService = manifestService;
         this.exportService = exportService;
         this.packageService = packageService;
+        this.siteAccess = siteAccess;
+    }
+
+    /**
+     * 路径里带站点ID（{@code /{siteId}/…}）的每一个接口执行之前：站点须存在，并且操作者可以进入。
+     * 主题画廊可以在操作者管理的站点之间切换，所以不要求是当前站点；但不检查的话，换一个ID就能在自己进不去的站点上
+     * 安装、激活、卸载主题、导入内容。写在这里而不是逐个接口里：新增一个 {@code /{siteId}/…} 接口时不会漏掉。
+     * 站点ID在请求参数里的（{@link #install}）在接口里自己检查
+     */
+    @ModelAttribute
+    public void requireEnterableSite(@PathVariable(name = "siteId", required = false) @Nullable Long siteId) {
+        if (siteId != null) {
+            siteAccess.requireEnterable(siteId);
+        }
     }
 
     @GetMapping("limits")
@@ -176,6 +193,7 @@ public class ThemeController {
                                       @Nullable String activate,
                                       @RequestParam(value = "seedScope", defaultValue = "none")
                                       String seedScope) {
+        siteAccess.requireEnterable(siteId);
         return packageService.installFromUpload(file, siteId, themeName, parseActivateTarget(activate),
                 parseSeedScope(seedScope));
     }

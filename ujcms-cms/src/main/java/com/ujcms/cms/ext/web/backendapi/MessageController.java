@@ -6,6 +6,7 @@ import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.service.UserService;
 import com.ujcms.cms.core.service.args.UserArgs;
 import com.ujcms.cms.core.support.Contexts;
+import com.ujcms.cms.core.web.support.BackgroundRequest;
 import com.ujcms.cms.ext.domain.Conversation;
 import com.ujcms.cms.ext.domain.Message;
 import com.ujcms.cms.ext.service.ConversationService;
@@ -82,6 +83,7 @@ public class MessageController {
     }
 
     @GetMapping("conversation/unread-count")
+    @BackgroundRequest
     @PreAuthorize("hasAnyAuthority('message:list','*')")
     public long unreadCount() {
         User user = Contexts.getCurrentUser();
@@ -116,7 +118,7 @@ public class MessageController {
 
     @PostMapping
     @PreAuthorize("hasAnyAuthority('message:send','*')")
-    @OperationLog(module = "message", operation = "send", type = OperationType.CREATE)
+    @OperationLog(module = "message", operation = "send", type = OperationType.CREATE, body = false)
     public Message send(@RequestBody @Valid SendParams params) {
         User sender = Contexts.getCurrentUser();
         User receiver = validateReceiver(sender, params.getUserId());
@@ -130,7 +132,7 @@ public class MessageController {
 
     @PostMapping("bulk")
     @PreAuthorize("hasAnyAuthority('message:bulkSend','*')")
-    @OperationLog(module = "message", operation = "bulkSend", type = OperationType.CREATE)
+    @OperationLog(module = "message", operation = "bulkSend", type = OperationType.CREATE, body = false)
     public ResponseEntity<Body> bulkSend(@RequestBody @Valid BulkSendParams params) {
         User sender = Contexts.getCurrentUser();
         List<Long> userIds = params.getUserIds().stream().filter(Objects::nonNull).distinct().toList();
@@ -167,7 +169,7 @@ public class MessageController {
      * 接收用户搜索。刻意不复用 {@code user:list} 权限（其暴露完整用户数据），仅返回展示所需字段
      */
     @GetMapping("user")
-    @PreAuthorize("hasAnyAuthority('message:send','*')")
+    @PreAuthorize("hasAnyAuthority('message:send','message:bulkSend','*')")
     public List<UserRefer> userList(@RequestParam String q,
                                     @RequestParam(required = false, defaultValue = "20") int limit) {
         if (StringUtils.isBlank(q)) {
@@ -178,7 +180,8 @@ public class MessageController {
         queryMap.put("Contains_0q_username", q);
         queryMap.put("Contains_0q_nickname", q);
         queryMap.put("NE_status_Short", User.STATUS_CANCELLED);
-        queryMap.put("NE_id_Long", User.ANONYMOUS_ID);
+        // 匿名用户和操作者本人都不能作为接收人（选中本人会使发送整体失败）
+        queryMap.put("NotIn_id_Long", List.of(User.ANONYMOUS_ID, Contexts.getCurrentUser().getId()));
         List<User> users = userService.selectList(UserArgs.of(queryMap), 0,
                 Math.min(Math.max(limit, 1), USER_SEARCH_MAX_LIMIT));
         return users.stream().map(user ->

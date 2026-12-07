@@ -48,7 +48,8 @@ const fetchOptionFeedbackData = async () => {
       page: optionFeedbackCurrentPage.value,
       pageSize: optionFeedbackPageSize.value,
     });
-    optionFeedbackTotal.value = totalElements;
+    // 长整型在 JSON 里是字符串：分页条只认数字
+    optionFeedbackTotal.value = Number(totalElements);
     optionFeedbackData.value = content;
   } finally {
     optionFeedbackLoading.value = false;
@@ -80,7 +81,7 @@ const fetchItemFeedbackData = async () => {
       page: itemFeedbackCurrentPage.value,
       pageSize: itemFeedbackPageSize.value,
     });
-    itemFeedbackTotal.value = totalElements;
+    itemFeedbackTotal.value = Number(totalElements);
     itemFeedbackData.value = content;
   } finally {
     itemFeedbackLoading.value = false;
@@ -132,7 +133,15 @@ const beforeValidate = (values: any) => {
     :init-values="
       () => ({ maxChoice: 0, mode: 1, interval: 0, total: 0, enabled: true, items: [{ id: -1, display: true, multiple: false, essay: false, options: [{ id: -1, count: 0 }] }] })
     "
-    :to-values="(bean) => ({ ...bean })"
+    :to-values="
+      (bean) => ({
+        ...bean,
+        items: (bean.items ?? []).map((item: any) => ({
+          ...item,
+          options: (item.options ?? []).map((option: any) => ({ ...option, originalCount: option.count })),
+        })),
+      })
+    "
     :model-value="modelValue"
     :before-validate="beforeValidate"
     perms="survey"
@@ -145,7 +154,7 @@ const beforeValidate = (values: any) => {
         <el-col :span="24">
           <el-form-item prop="title" :rules="{ required: true, message: () => $t('v.required') }">
             <template #label><label-tip message="survey.title" /></template>
-            <el-input ref="focus" v-model="values.title" maxlength="50"></el-input>
+            <el-input ref="focus" v-model="values.title" maxlength="1000"></el-input>
           </el-form-item>
         </el-col>
         <el-col :span="24">
@@ -240,9 +249,8 @@ const beforeValidate = (values: any) => {
                       <el-input v-model="option.title" maxlength="300"></el-input>
                     </el-form-item>
                     <el-form-item class="ml-3" :prop="`items.${itemIndex}.options.${optionIndex}.count`" :rules="{ required: true, message: () => $t('v.required') }">
-                      <el-input v-model="option.count" class="w-48">
-                        <template #prepend>{{ $t('surveyOption.count') }}</template>
-                      </el-input>
+                      <span class="mr-2 whitespace-nowrap">{{ $t('surveyOption.count') }}</span>
+                      <el-input-number v-model="option.count" :min="0" :max="2147483647" class="w-48" />
                     </el-form-item>
                     <el-button class="ml-3" type="primary" size="small" plain @click="() => openOptionFeedback(option.id)">{{ $t('surveyOption.detail') }}</el-button>
                   </div>

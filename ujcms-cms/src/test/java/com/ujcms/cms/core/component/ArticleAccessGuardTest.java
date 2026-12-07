@@ -7,15 +7,18 @@ import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.GroupService;
 import com.ujcms.cms.core.service.OrgService;
+import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.common.web.exception.Http401Exception;
 import com.ujcms.common.web.exception.Http403Exception;
 import com.ujcms.common.web.exception.Http404Exception;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,6 +54,13 @@ class ArticleAccessGuardTest {
         anonymous = new Group();
         anonymous.setId(100L);
         when(groupService.getAnonymous()).thenReturn(anonymous);
+        // 预览的用例默认是控制台担保的身份（控制台“前台预览”带过来的会话）
+        Contexts.setPreviewTrusted(true);
+    }
+
+    @AfterEach
+    void tearDown() {
+        Contexts.clearPreviewTrusted();
     }
 
     private static Article article(short status) {
@@ -129,11 +139,33 @@ class ArticleAccessGuardTest {
         assertThrows(Http401Exception.class, () -> guard.check(article(Article.STATUS_DRAFT), null, true));
     }
 
+    /**
+     * 后台账号在前台登录页登录（不经过双因子验证、强制改密、口令有效期）建立的会话不是控制台担保的身份：
+     * 文章在权限之内也不能预览，否则只凭口令就能读到没有发布的文章
+     */
+    @Test
+    void previewIsRefusedForAnIdentityTheConsoleDidNotVouchFor() {
+        Article article = article(Article.STATUS_DRAFT);
+        User user = member(200L, true);
+        when(orgService.canEnterSite(user, SITE_ORG)).thenReturn(true);
+        when(dataPermission.permits(user, article)).thenReturn(true);
+        assertDoesNotThrow(() -> guard.check(article, user, true));
+
+        Contexts.setPreviewTrusted(false);
+        Http403Exception refused = assertThrows(Http403Exception.class, () -> guard.check(article, user, true));
+        assertEquals("error.previewFromConsole", refused.getMessage());
+        // 线程上没有置位（没有经过前台拦截器）时同样不放行
+        Contexts.clearPreviewTrusted();
+        assertThrows(Http403Exception.class, () -> guard.check(article, user, true));
+        // 不带预览标记的正常访问不受影响：草稿仍是 404
+        assertThrows(Http404Exception.class, () -> guard.check(article, user, false));
+    }
+
     @Test
     void previewIsRefusedOutsideTheOperatorsSites() {
         Article article = article(Article.STATUS_DRAFT);
         User user = member(200L, true);
-        when(orgService.hasRelationship(20L, SITE_ORG)).thenReturn(false);
+        when(orgService.canEnterSite(user, SITE_ORG)).thenReturn(false);
         // 即使文章权限、数据范围都放行：进不了这个站点的人不能预览它的文章
         when(dataPermission.permits(user, article)).thenReturn(true);
 
@@ -144,7 +176,7 @@ class ArticleAccessGuardTest {
     void previewFollowsTheDataPermissionNotJustTheChannelGrant() {
         Article article = article(Article.STATUS_DRAFT);
         User user = member(200L, true);
-        when(orgService.hasRelationship(20L, SITE_ORG)).thenReturn(true);
+        when(orgService.canEnterSite(user, SITE_ORG)).thenReturn(true);
 
         // 文章在数据权限之外（如数据范围“自身”，文章是同事的），也没有审核任务：拒绝
         when(dataPermission.permits(user, article)).thenReturn(false);
@@ -160,7 +192,7 @@ class ArticleAccessGuardTest {
     void aReviewerPreviewsTheArticleOfTheirTask() {
         Article article = article(Article.STATUS_REVIEWING);
         User user = member(200L, true);
-        when(orgService.hasRelationship(20L, SITE_ORG)).thenReturn(true);
+        when(orgService.canEnterSite(user, SITE_ORG)).thenReturn(true);
         when(dataPermission.permits(user, article)).thenReturn(false);
         when(articleService.isReviewer(article, user)).thenReturn(true);
 

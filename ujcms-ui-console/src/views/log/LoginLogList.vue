@@ -123,7 +123,7 @@ const rowClassName = ({ row }: { row: any }) => (integrityOf(row) === 'tampered'
         <query-item
           :label="$t('loginLog.status')"
           name="Q_In_status_Int"
-          :options="[0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 16, 17].map((item) => ({ label: $t(`loginLog.status.${item}`), value: item }))"
+          :options="[0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].map((item) => ({ label: $t(`loginLog.status.${item}`), value: item }))"
         ></query-item>
         <query-item label="ID" name="Q_EQ_id_Long" type="id"></query-item>
       </query-form>
@@ -144,7 +144,7 @@ const rowClassName = ({ row }: { row: any }) => (integrityOf(row) === 'tampered'
         :data="data"
         :row-class-name="rowClassName"
         @selection-change="(rows) => (selection = rows)"
-        @row-dblclick="(row) => handleEdit(row.id)"
+        @row-dblclick="(row) => !perm('loginLog:show') && handleEdit(row.id)"
         @sort-change="handleSort"
       >
         <column-list name="loginLog">
@@ -166,7 +166,7 @@ const rowClassName = ({ row }: { row: any }) => (integrityOf(row) === 'tampered'
             <template #default="{ row }">
               <el-tag v-if="row.status === 0" type="success" size="small" disable-transitions>{{ $t(`loginLog.status.${row.status}`) }}</el-tag>
               <el-tag v-else-if="[1, 2].includes(row.status)" type="danger" size="small" disable-transitions>{{ $t(`loginLog.status.${row.status}`) }}</el-tag>
-              <el-tag v-else-if="[3, 4, 5].includes(row.status)" type="warning" size="small" disable-transitions>{{ $t(`loginLog.status.${row.status}`) }}</el-tag>
+              <el-tag v-else-if="[3, 4, 5, 22, 23].includes(row.status)" type="warning" size="small" disable-transitions>{{ $t(`loginLog.status.${row.status}`) }}</el-tag>
               <el-tag v-else-if="row.status != null" type="info" size="small" disable-transitions>{{ $t(`loginLog.status.${row.status}`) }}</el-tag>
             </template>
           </el-table-column>

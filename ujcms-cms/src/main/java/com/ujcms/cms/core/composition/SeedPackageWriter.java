@@ -44,7 +44,7 @@ public final class SeedPackageWriter {
     /**
      * 排除目录（CLI EXCLUDED_DIRS）
      */
-    private static final Set<String> EXCLUDED_DIRS = Set.of("node_modules", "_src", ".git", ".idea", ".vscode");
+    private static final Set<String> EXCLUDED_DIRS = Set.of("node_modules", "_src", "_design", ".git", ".idea", ".vscode");
     /**
      * 排除文件名（CLI EXCLUDED_FILES）
      */

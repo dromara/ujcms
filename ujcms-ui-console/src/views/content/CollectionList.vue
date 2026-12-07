@@ -112,12 +112,13 @@ const handleClearRecords = async (ids: string[]) => {
   fetchData();
   ElMessage.success(t('success'));
 };
+// 运行中为绿色，出错为红色，暂停为黄色，未运行、完成为灰色
+const STATUS_TAG_TYPES: Record<number, 'success' | 'danger' | 'warning' | 'info'> = { 1: 'success', 2: 'warning', 4: 'danger' };
 const errorVisible = ref<boolean>(false);
 const errorInfo = ref<string>();
-const handleShowError = async (bean: any) => {
+const handleShowError = (bean: any) => {
   errorVisible.value = true;
   errorInfo.value = bean.errorInfo;
-  ElMessage.success(t('success'));
 };
 </script>
 
@@ -146,7 +147,7 @@ const handleShowError = async (bean: any) => {
         row-key="id"
         :data="data"
         @selection-change="(rows) => (selection = rows)"
-        @row-dblclick="(row) => handleEdit(row.id)"
+        @row-dblclick="(row) => !perm('collection:update') && handleEdit(row.id)"
         @sort-change="handleSort"
       >
         <column-list name="collection">
@@ -188,9 +189,7 @@ const handleShowError = async (bean: any) => {
           </el-table-column>
           <el-table-column property="status" :label="$t('collection.status')" sortable="custom" show-overflow-tooltip>
             <template #default="{ row }">
-              <el-tag v-if="row.status === 1" type="success" size="small">{{ $t(`collection.status.${row.status}`) }}</el-tag>
-              <el-tag v-else-if="row.status === 2" type="danger" size="small">{{ $t(`collection.status.${row.status}`) }}</el-tag>
-              <el-tag v-else type="info" size="small">{{ $t(`collection.status.${row.status}`) }}</el-tag>
+              <el-tag :type="STATUS_TAG_TYPES[row.status] ?? 'info'" size="small">{{ $t(`collection.status.${row.status}`) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column :label="$t('table.action')" width="330">

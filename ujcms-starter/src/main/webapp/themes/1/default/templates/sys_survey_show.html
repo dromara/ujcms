@@ -53,6 +53,12 @@
         if (this.submitting) return;
         this.submitting = true;
         try {
+          // 多选题浏览器不会检查（复选框没有 required），提交前确认每道都选了
+          const missing = Array.from(ev.target.querySelectorAll('[data-multi-question]')).find((el) => !el.querySelector('input:checked'));
+          if (missing) {
+            window.displayAlert('请回答第 ' + missing.dataset.multiQuestion + ' 题');
+            return;
+          }
           const fd = new FormData(ev.target);
           const items = {};
           for (const key of new Set(Array.from(fd.keys()))) {
@@ -96,9 +102,9 @@
             <textarea
               name="items[${item.id?c}]"
               class="w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
-              rows="3" required></textarea>
+              rows="3" maxlength="2000" required></textarea>
           [#else]
-            <div class="space-y-2">
+            <div class="space-y-2"[#if item.multiple] data-multi-question="${item_index + 1}"[/#if]>
               [#list item.options as option]
                 <label class="flex items-start gap-3 p-2 rounded border border-slate-200 hover:border-primary transition-colors cursor-pointer">
                   <input

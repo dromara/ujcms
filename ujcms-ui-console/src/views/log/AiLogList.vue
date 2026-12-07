@@ -61,7 +61,7 @@ const handleReset = () => {
           name="Q_In_status_Short"
           :options="[0, 1, 2].map((item) => ({ label: $t(`aiLog.status.${item}`), value: item }))"
         ></query-item>
-        <query-item :label="$t('aiLog.provider')" name="Q_Like_provider"></query-item>
+        <query-item :label="$t('aiLog.provider')" name="Q_Contains_provider"></query-item>
         <query-item :label="$t('aiLog.created')" name="Q_GE_created_DateTime,Q_LE_created_DateTime" type="datetime"></query-item>
       </query-form>
     </div>

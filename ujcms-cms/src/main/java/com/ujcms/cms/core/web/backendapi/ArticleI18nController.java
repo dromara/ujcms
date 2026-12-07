@@ -16,7 +16,6 @@ import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.SiteService;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.UrlConstants;
-import com.ujcms.cms.core.web.support.SiteForbiddenException;
 import com.ujcms.cms.core.web.support.ValidUtils;
 import com.ujcms.common.web.Responses;
 import com.ujcms.common.web.Responses.Body;
@@ -159,14 +158,14 @@ public class ArticleI18nController {
         Site site = Contexts.getCurrentSite();
         Site targetSite = siteService.listByLangGroup(site).stream()
                 .filter(member -> Objects.equals(member.getId(), params.targetSiteId()))
-                .findFirst().orElseThrow(() -> new Http400Exception(String.format(
-                        "Site %s is not in the current site's language group", params.targetSiteId())));
+                .findFirst().orElseThrow(() -> new Http400Exception("error.langGroupTargetInvalid",
+                        String.valueOf(params.targetSiteId())));
         if (Objects.equals(targetSite.getId(), source.getSiteId())) {
-            throw new Http400Exception(String.format(
-                    "Cannot create a translation in the article's own site. site: %s", targetSite.getId()));
+            throw new Http400Exception("error.translationOwnSite");
         }
-        if (!orgService.hasRelationship(user.getOrgId(), targetSite.getOrgId())) {
-            throw new SiteForbiddenException("error.siteForbidden", targetSite.getName(),
+        if (!orgService.canEnterSite(user, targetSite.getOrgId())) {
+            // 目标站点进不去是这一次操作的 403，不是控制台当前站点失效（SiteForbiddenException 会让控制台清空当前站点并刷新）
+            throw new Http403Exception("error.siteForbidden", targetSite.getName(),
                     String.valueOf(targetSite.getId()));
         }
         Channel targetChannel;
@@ -177,9 +176,8 @@ public class ArticleI18nController {
             targetChannel = channelService.findBySiteIdAndSlug(targetSite.getId(),
                     source.getChannel().getSlug());
             if (targetChannel == null) {
-                throw new Http400Exception(String.format(
-                        "Site %s has no channel with slug '%s'. Choose a target channel explicitly.",
-                        targetSite.getId(), source.getChannel().getSlug()));
+                throw new Http400Exception("error.translationNoSlugChannel", targetSite.getName(),
+                        source.getChannel().getSlug());
             }
         }
         Article created = service.createTranslation(source, targetSite, targetChannel, user);
@@ -217,8 +215,7 @@ public class ArticleI18nController {
         boolean inGroup = siteService.listByLangGroup(site).stream()
                 .anyMatch(member -> Objects.equals(member.getId(), siteId));
         if (!inGroup) {
-            throw new Http400Exception(String.format(
-                    "Site %s is not in the current site's language group", siteId));
+            throw new Http400Exception("error.langGroupTargetInvalid", String.valueOf(siteId));
         }
         Long channelId = null;
         if (StringUtils.isNotBlank(channelSlug)) {

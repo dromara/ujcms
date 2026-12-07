@@ -69,10 +69,15 @@ const changeAssignee = (assignee: string) => {
   modeling.updateProperties(props.selection, { assignee });
 };
 
-const checkOrgs = (_: any, { checkedKeys }: { checkedKeys: string[] }) => {
+const descendantIds = (node: any): string[] => (node.children ?? []).flatMap((child: any) => [child.id, ...descendantIds(child)]);
+// 树为父子不关联（check-strictly）：下级全部勾上时不会把上级也勾上——上级组织的用户不该因此成为候选人。
+// 勾选上级时连同它现有的下级一起勾选，取消时一起取消（使用手册“文章审核流程”所述）
+const checkOrgs = (node: any, { checkedKeys }: { checkedKeys: string[] }) => {
+  const below = descendantIds(node);
+  const keys = checkedKeys.includes(node.id) ? [...new Set([...checkedKeys, ...below])] : checkedKeys.filter((key) => !below.includes(key));
+  propertyOrgIds.value = keys;
   const modeling = props.modeler.get('modeling');
-  console.log('repropertyOrgIds', propertyOrgIds.value);
-  modeling.updateProperties(props.selection, { candidateGroups: [...propertyRoleIds.value, ...checkedKeys].join(',') });
+  modeling.updateProperties(props.selection, { candidateGroups: [...propertyRoleIds.value, ...keys].join(',') });
 };
 const removeOrgs = () => {
   const modeling = props.modeler.get('modeling');
@@ -104,6 +109,7 @@ const removeOrgs = () => {
           :default-expanded-keys="orgList.map((item) => item.id)"
           multiple
           show-checkbox
+          check-strictly
           check-on-click-node
           class="w-full"
           @check="checkOrgs"

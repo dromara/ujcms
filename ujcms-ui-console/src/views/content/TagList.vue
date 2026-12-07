@@ -90,7 +90,7 @@ const handleDelete = async (ids: string[]) => {
       <column-setting name="tag" class="ml-2" />
     </div>
     <div class="mt-3 app-block">
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('tag:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="tag">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" show-overflow-tooltip display="none"></el-table-column>
@@ -99,7 +99,7 @@ const handleDelete = async (ids: string[]) => {
           <el-table-column property="created" :label="$t('tag.created')" sortable="custom" show-overflow-tooltip>
             <template #default="{ row }">{{ dayjs(row.created).format('YYYY-MM-DD HH:mm') }}</template>
           </el-table-column>
-          <el-table-column property="user.username" :label="$t('tag.user')" sortable="custom" show-overflow-tooltip></el-table-column>
+          <el-table-column property="user.username" :label="$t('tag.user')" sort-by="user-username" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column property="refers" :label="$t('tag.refers')" sortable="refers" show-overflow-tooltip></el-table-column>
           <el-table-column :label="$t('table.action')">
             <template #default="{ row }">

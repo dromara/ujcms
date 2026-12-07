@@ -3,6 +3,8 @@ package com.ujcms.cms.core.mapper;
 import com.ujcms.cms.core.domain.UserRole;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
@@ -54,6 +56,11 @@ public interface UserRoleMapper {
      * @return 删除条数
      */
     int deleteByRoleId(@Param("roleId") Long roleId);
+
+    /**
+     * 持有这个角色的用户ID
+     */
+    List<Long> listUserIdByRoleId(@Param("roleId") Long roleId);
 
     /**
      * 根据站点ID删除数据

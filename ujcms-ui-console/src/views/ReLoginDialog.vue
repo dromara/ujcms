@@ -2,15 +2,18 @@
 import { computed, ref, watch } from 'vue';
 import { Lock } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 import { sm2Encrypt } from '@/utils/sm';
+import { externalLoginHref } from '@/utils/externalLogin';
 import { queryClientPublicKey } from '@/api/login';
 import { useAppStateStore } from '@/stores/appStateStore';
-import { currentUser, login } from '@/stores/useCurrentUser';
+import { currentUser, fetchCurrentUser, login } from '@/stores/useCurrentUser';
 import SecondFactorDialog from '@/views/SecondFactorDialog.vue';
 
-// 会话超时后就地重新登录，保留当前页面未保存的内容。挂在 App.vue 下（构建器等全屏路由不经过 Layout），
-// 由 appState.loginBoxDisplay 驱动；开启双因子认证时，口令通过后继续由 SecondFactorDialog 完成第二步。
-// 两步期间 loginBoxDisplay 始终为 true：request.ts 据此不因后台请求的 401 刷新页面。
+// 会话结束后（闲置超时、到期、被强制下线、刚改了自己的密码）就地重新登录，保留当前页面未保存的内容。
+// 挂在 App.vue 下（构建器等全屏路由不经过 Layout），由 appState.loginBoxDisplay 驱动：接口答复 401 时 request.ts 把它打开。
+// 开启双因子认证时，口令通过后继续由 SecondFactorDialog 完成第二步；两步期间 loginBoxDisplay 始终为 true。
+// 登录成功后服务端开一个新的会话并换掉会话 Cookie，页面不用刷新。
 defineOptions({
   name: 'ReLoginDialog',
 });
@@ -28,6 +31,9 @@ const buttonLoading = ref<boolean>(false);
 const secondFactorVisible = ref<boolean>(false);
 const mfaToken = ref<string>('');
 const maskedMobile = ref<string>('');
+// 验证方式（sms 短信验证码 / totp 动态口令），以及账号是否还要先登记动态口令
+const mfaMethod = ref<string>('sms');
+const mfaSetupRequired = ref<boolean>(false);
 
 // 第二步对话框打开时收起口令框，第二步取消后回到口令框
 const visible = computed(() => appState.loginBoxDisplay && !secondFactorVisible.value);
@@ -44,9 +50,19 @@ const backToLogin = () => {
   window.location.reload();
 };
 
-const finish = () => {
+// 单点登录的账号没有本地密码：配置了外部登录时，从这里转到外部登录，登录后回到当前页面（未保存的内容不保留）
+const route = useRoute();
+const goExternalLogin = () => {
+  if (currentUser.externalLogin) {
+    window.location.href = externalLoginHref(currentUser.externalLogin, route.fullPath);
+  }
+};
+
+const finish = async () => {
   secondFactorVisible.value = false;
   appState.setLoginBoxDisplay(false);
+  // 重新取一次当前用户：会话结束期间权限、个人偏好可能已经变了
+  await fetchCurrentUser();
 };
 
 const handleOpened = () => {
@@ -68,7 +84,9 @@ const handleSubmit = () => {
       if (data.status === STATUS_SECOND_FACTOR_REQUIRED) {
         error.value = undefined;
         mfaToken.value = data.result.mfaToken;
-        maskedMobile.value = data.result.maskedMobile;
+        maskedMobile.value = data.result.maskedMobile ?? '';
+        mfaMethod.value = data.result.method ?? 'sms';
+        mfaSetupRequired.value = data.result.setupRequired === true;
         secondFactorVisible.value = true;
         return;
       }
@@ -110,11 +128,12 @@ const handleSecondFactorExpired = () => {
           <el-input ref="focus" v-model="bean.password" type="password" name="password" maxlength="64" :placeholder="$t('password')" :prefix-icon="Lock" show-password />
         </el-form-item>
         <div class="text-right">
+          <el-button v-if="currentUser.externalLogin" @click="() => goExternalLogin()">{{ currentUser.externalLogin.label || $t('login.external') }}</el-button>
           <el-button @click="() => backToLogin()">{{ $t('backToLogin') }}</el-button>
           <el-button :loading="buttonLoading" type="primary" native-type="submit" @click.prevent="handleSubmit">{{ $t('login') }}</el-button>
         </div>
       </el-form>
     </el-dialog>
-    <second-factor-dialog v-model="secondFactorVisible" :mfa-token="mfaToken" :masked-mobile="maskedMobile" @success="finish" @expired="handleSecondFactorExpired" />
+    <second-factor-dialog v-model="secondFactorVisible" :mfa-token="mfaToken" :masked-mobile="maskedMobile" :method="mfaMethod" :setup-required="mfaSetupRequired" @success="finish" @expired="handleSecondFactorExpired" />
   </div>
 </template>

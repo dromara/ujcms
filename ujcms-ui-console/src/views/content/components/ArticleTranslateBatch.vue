@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inBackground } from '@/utils/request';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { previewArticleTranslateBatch, startArticleTranslateBatch, queryArticleTranslateBatchTask, stopArticleTranslateBatchTask } from '@/api/content';
@@ -144,7 +145,7 @@ const start = async () => {
     if (submitted.length > 0) {
       scopeTotal.value = rows[0]?.preview.total ?? 0;
       tasks.value = submitted;
-      timer = window.setInterval(poll, POLL_INTERVAL);
+      timer = window.setInterval(() => inBackground(poll), POLL_INTERVAL);
     }
   }
 };
@@ -183,7 +184,7 @@ const stop = async () => {
           class="mt-3"
         />
         <div v-if="selectable" class="mt-3">
-          <el-select v-model="provider" class="w-72">
+          <el-select v-model="provider" :empty-values="[undefined, null]" class="w-72">
             <el-option :label="$t('article.i18n.batchTranslate.provider.none')" value="" />
             <el-option-group v-if="mtOptions.length > 0" :label="$t('article.i18n.batchTranslate.provider.mt')">
               <el-option v-for="item in mtOptions" :key="item.code" :label="item.name" :value="item.code" />

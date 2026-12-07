@@ -87,9 +87,11 @@ const fetchLangGroup = async () => {
   }
   const masterId = current.langParentId ?? current.id;
   const sites = await querySiteList();
-  inLangGroup.value = sites.some((site: any) => (site.langParentId ?? site.id) === masterId && site.id !== current.id);
+  // 关闭的站点不算语言组成员（服务端只认正常状态的成员）
+  inLangGroup.value = sites.some((site: any) => (site.langParentId ?? site.id) === masterId && site.id !== current.id && site.status === 0);
 };
-watch(() => currentSiteStore.currentSiteId, fetchLangGroup);
+// 看站点对象而不是站点ID：直接刷新进入本页时，站点对象由页头稍后取回（currentSiteId 不变），要等它到了再判断一次
+watch(() => currentSiteStore.currentSite?.id, fetchLangGroup);
 const beanId = ref<string>();
 const beanIds = computed(() => data.value.map((row) => row.id));
 const isSorted = ref<boolean>(false);
@@ -125,10 +127,16 @@ const channelTree = ref<any>();
 const channelTreeData = ref<any[]>([]);
 const channelTreeLoading = ref<boolean>(false);
 const channelTreeFilter = ref<string>();
-// 导航上下文（选中栏目、状态行）存于路由 query：刷新、页签往返后恢复；status 亦供首页待办等深链（?status=22）
-const { channelId, status } = useRouteState({
+// 导航上下文（选中栏目、状态行）存于路由 query：刷新、页签往返后恢复；status 亦供首页待办等深链（?status=22）。
+// id 为一次性入口（AI 审核队列里投稿的行链接），挂载时取用后即移除
+const {
+  channelId,
+  status,
+  id: linkId,
+} = useRouteState({
   channelId: stringParam(),
   status: numberParam(-1, articleStatuses),
+  id: stringParam(),
 });
 // 以 ID 为准、节点由栏目树派生：树每次重载后节点对象即更新；树加载前为 undefined
 const channel = computed<any>(() => (channelId.value != null ? findTreeItem(channelTreeData.value, (item: any) => item.id === channelId.value) : undefined));
@@ -231,7 +239,7 @@ const handleReject = async (rows: any[]) => {
     ElMessage.warning(t('article.batch.noneEligible', { action: actionLabel }));
     return;
   }
-  const reason = await promptRejectReason(t);
+  const reason = await promptRejectReason(t, actionLabel);
   if (reason == null) {
     return;
   }
@@ -241,7 +249,7 @@ const handleReject = async (rows: any[]) => {
   );
   refresh();
   if (rows.length > eligible.length) {
-    ElMessage.success(t('article.batch.confirmSkipped', { total: rows.length, skipped: rows.length - eligible.length, count: eligible.length, action: actionLabel }));
+    ElMessage.success(t('article.batch.doneSkipped', { skipped: rows.length - eligible.length, count: eligible.length, action: actionLabel }));
   } else {
     ElMessage.success(t('success'));
   }
@@ -418,6 +426,11 @@ onMounted(async () => {
     fetchChannel();
   }
   refresh();
+  // 经 ?id= 直达编辑。用后即从地址移除：页签记录的是完整地址，留着它，刷新或切回本页签都会再次弹出编辑框
+  if (linkId.value != null) {
+    handleEdit(linkId.value);
+    linkId.value = undefined;
+  }
 });
 onBeforeUnmount(() => {
   if (sortable !== undefined) {
@@ -747,7 +760,7 @@ const selectedIds = computed<string[]>(() => selection.value.map((row: any) => r
           row-key="id"
           :data="data"
           @selection-change="(rows: any) => (selection = rows)"
-          @row-dblclick="(row: any) => handleEdit(row.id)"
+          @row-dblclick="(row: any) => !perm('article:update') && handleEdit(row.id)"
           @sort-change="handleSort"
         >
           <column-list name="article">

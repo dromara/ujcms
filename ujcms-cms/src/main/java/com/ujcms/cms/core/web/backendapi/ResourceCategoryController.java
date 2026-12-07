@@ -124,7 +124,7 @@ public class ResourceCategoryController {
             checkOwner(bean);
             // 非空校验：含子分类、共享附件（共享分类）或收藏（个人分类）时不可删除
             if (service.countChildren(id) > 0 || service.countAttachments(id) > 0 || service.countFavorites(id) > 0) {
-                throw new Http400Exception("resource category not empty: " + id);
+                throw new Http400Exception("error.resourceCategory.notEmpty", bean.getName());
             }
             service.delete(id);
         }

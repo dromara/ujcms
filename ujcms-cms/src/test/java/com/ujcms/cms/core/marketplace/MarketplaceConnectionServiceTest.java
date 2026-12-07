@@ -56,6 +56,7 @@ class MarketplaceConnectionServiceTest {
         store = mock(MarketplaceConnectionStore.class);
         stored.set(null);
         when(store.load()).thenAnswer(inv -> stored.get());
+        when(store.loadFresh()).thenAnswer(inv -> stored.get());
         doAnswer(inv -> {
             stored.set(inv.getArgument(0));
             return null;
@@ -132,6 +133,20 @@ class MarketplaceConnectionServiceTest {
         advanceSeconds(5);
         assertEquals(PollStatus.PENDING, service.pollConnect().status());
         verify(client, times(2)).pollDeviceToken("device-1");
+    }
+
+    @Test
+    void reconnectRevokesThePreviousAuthorization() {
+        // 重新连接（D-C4-4，D048）：新连接落库后，旧连接的 refresh token 尽力吊销；吊销失败不影响新连接
+        stored.set(connection("old-access", nowSeconds() + 900, "old-refresh"));
+        startFlow();
+        when(client.pollDeviceToken("device-1")).thenReturn(new OAuthTokens(
+                "access-2", "Bearer", 900, "refresh-2", "catalog:read entitlements:read download orders:write"));
+        org.mockito.Mockito.doThrow(new RuntimeException("market down")).when(client).revokeToken("old-refresh", "refresh_token");
+        advanceSeconds(5);
+        assertEquals(PollStatus.CONNECTED, service.pollConnect().status());
+        verify(client).revokeToken("old-refresh", "refresh_token");
+        assertEquals("refresh-2", stored.get().refreshToken());
     }
 
     @Test
@@ -340,6 +355,32 @@ class MarketplaceConnectionServiceTest {
         });
         assertEquals("ok:access-2", result);
         assertEquals(List.of("access-1", "access-2"), calls);
+        assertEquals("refresh-2", stored.get().refreshToken());
+    }
+
+    @Test
+    void refreshReadsTheDatabaseNotTheNodeCache() {
+        // 本节点缓存里还是旧令牌对，另一个节点已轮换并落库（N042）：直接沿用库里的新令牌，不拿作废的 refresh token 去刷新
+        MarketplaceConnection stale = connection("access-1", nowSeconds() + 10, "refresh-1");
+        when(store.load()).thenReturn(stale);
+        stored.set(connection("access-2", nowSeconds() + 900, "refresh-2"));
+
+        assertEquals("access-2", service.withAccessToken(token -> token));
+        verify(client, never()).refreshAccessToken(anyString());
+        assertFalse(stored.get().reconnectRequired());
+    }
+
+    @Test
+    void invalidGrantAfterAnotherNodeRotatedReusesItsPair() {
+        // 两个节点同时刷新，这里后到被拒；再读库发现别的节点已换上新令牌对，沿用它而不是要求重连
+        stored.set(connection("access-1", nowSeconds() + 10, "refresh-1"));
+        when(client.refreshAccessToken("refresh-1")).thenAnswer(inv -> {
+            stored.set(connection("access-2", nowSeconds() + 900, "refresh-2"));
+            throw new MarketplaceOAuthException(MarketplaceOAuthException.INVALID_GRANT, "rotated");
+        });
+
+        assertEquals("access-2", service.withAccessToken(token -> token));
+        assertFalse(stored.get().reconnectRequired());
         assertEquals("refresh-2", stored.get().refreshToken());
     }
 

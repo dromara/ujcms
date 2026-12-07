@@ -1,5 +1,7 @@
 package com.ujcms.cms.ext.web.directive;
 
+import com.ujcms.cms.core.domain.User;
+import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.ext.domain.MessageBoard;
 import com.ujcms.cms.ext.service.MessageBoardService;
 import com.ujcms.cms.ext.service.args.MessageBoardArgs;
@@ -81,6 +83,14 @@ public class MessageBoardListDirective implements TemplateDirectiveModel {
 
         MessageBoardArgs args = MessageBoardArgs.of(Directives.getQueryMap(params));
         assemble(args, params, Frontends.getSiteId(env));
+        // 不公开的留言只给留言人自己看（与留言详情页一致；公开接口则一律只给公开的）：只有列表限定为当前登录用户本人的留言
+        // （userId 是自己）时，才包括其不公开的留言，其余一律只列公开的。userId 来自模板参数，可以被访客改写，所以对照的是会话里的用户
+        User currentUser = Contexts.findCurrentUser();
+        Long userId = getLong(params, USER_ID);
+        if (currentUser == null || User.ANONYMOUS_ID.equals(currentUser.getId())
+                || !currentUser.getId().equals(userId)) {
+            args.isOpen(true);
+        }
 
         if (isPage) {
             int page = Directives.getPage(params, env);

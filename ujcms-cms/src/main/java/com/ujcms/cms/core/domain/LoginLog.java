@@ -27,12 +27,42 @@ public class LoginLog extends GeneratedLoginLog {
         return bean;
     }
 
-    public static LoginLog ofChangePasswordFailure(Long userId, String ip, short status) {
+    /**
+     * 修改密码失败。用户名不存在时 {@code userId} 为空，只记提交的用户名
+     */
+    public static LoginLog ofChangePasswordFailure(@Nullable Long userId, String loginName, String ip, short status) {
         LoginLog bean = new LoginLog();
         bean.setUserId(userId);
+        bean.setLoginName(loginName);
         bean.setIp(ip);
         bean.setType(LoginLog.TYPE_CHANGE_PASSWORD);
         bean.setStatus(status);
+        return bean;
+    }
+
+    /**
+     * 账号状态不正常（不能登录）时记入登录日志的状态
+     */
+    public static short disabledStatus(User user) {
+        if (user.isUnactivated()) {
+            return STATUS_USER_INACTIVATED;
+        }
+        if (user.isLocked()) {
+            return STATUS_USER_LOCKED;
+        }
+        if (user.isCancelled()) {
+            return STATUS_USER_CANCELLED;
+        }
+        return STATUS_USER_DISABLED;
+    }
+
+    public static LoginLog ofChangePasswordSuccess(Long userId, String loginName, String ip) {
+        LoginLog bean = new LoginLog();
+        bean.setUserId(userId);
+        bean.setLoginName(loginName);
+        bean.setIp(ip);
+        bean.setType(LoginLog.TYPE_CHANGE_PASSWORD);
+        bean.setStatus(STATUS_SUCCESS);
         return bean;
     }
 
@@ -149,6 +179,30 @@ public class LoginLog extends GeneratedLoginLog {
      * 状态：用户已禁用
      */
     public static final short STATUS_USER_DISABLED = 17;
+    /**
+     * 状态：须先修改密码（首次登录强制改密、密码被管理员重置过）
+     */
+    public static final short STATUS_PASSWORD_CHANGE_REQUIRED = 18;
+    /**
+     * 状态：没有后台角色，不能登录控制台
+     */
+    public static final short STATUS_NO_BACKEND_ACCESS = 19;
+    /**
+     * 状态：刷新令牌被重复使用。已经换代作废的刷新令牌又被提交，说明令牌被复制过，这次登录随即结束
+     */
+    public static final short STATUS_REFRESH_TOKEN_REUSED = 20;
+    /**
+     * 状态：同时登录数已达上限，新的登录被拒绝
+     */
+    public static final short STATUS_SESSION_LIMIT = 21;
+    /**
+     * 状态：动态口令错误
+     */
+    public static final short STATUS_TOTP_WRONG = 22;
+    /**
+     * 状态：未登记动态口令。已开启双因子认证（动态口令），账号还没有在控制台登记验证器，不能从别的入口登录
+     */
+    public static final short STATUS_TOTP_MISSING = 23;
 
 
 }

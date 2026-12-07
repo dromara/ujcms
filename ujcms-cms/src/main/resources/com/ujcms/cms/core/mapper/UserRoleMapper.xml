@@ -17,6 +17,11 @@
         from ujcms_user_role
         where role_id_ = #{roleId,jdbcType=BIGINT}
     </delete>
+    <select id="listUserIdByRoleId" parameterType="long" resultType="long">
+        select user_id_
+        from ujcms_user_role
+        where role_id_ = #{roleId,jdbcType=BIGINT}
+    </select>
     <delete id="deleteBySiteId" parameterType="long">
         delete
         from ujcms_user_role

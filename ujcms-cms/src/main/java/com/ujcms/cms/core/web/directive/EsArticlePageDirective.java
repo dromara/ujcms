@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.web.directive;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.lucene.ArticleLucene;
 import freemarker.core.Environment;
 import freemarker.template.TemplateDirectiveBody;
@@ -22,7 +23,7 @@ public class EsArticlePageDirective extends EsArticleListDirective {
         doExecute(env, params, loopVars, body, true);
     }
 
-    public EsArticlePageDirective(ArticleLucene articleLucene) {
-        super(articleLucene);
+    public EsArticlePageDirective(ArticleLucene articleLucene, BrowsePermission browsePermission) {
+        super(articleLucene, browsePermission);
     }
 }

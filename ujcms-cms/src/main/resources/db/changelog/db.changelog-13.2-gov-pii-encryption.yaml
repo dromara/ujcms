@@ -1,0 +1,211 @@
+databaseChangeLog:
+  # 依申请公开、领导信箱的个人信息整列加密（与 13.0 的留言联系方式同法）：
+  #   ujcms_disclosure 的证件号码、联系电话、电子邮箱、联系地址，ujcms_mailbox 的联系电话、电子邮箱、联系地址
+  #   改为 MEDIUMTEXT，以容纳整列 SM4-GCM 密文（DisclosureMapper.xml / MailboxMapper.xml 上的 Sm4StringTypeHandler）。
+  #   这些列不参与任何查询条件：控制台按标题、姓名、时间筛选，前台凭编号和查询码查询。
+  #
+  # 12.4 的建表变更集已随 13.0 / 13.1 发布，故以升级变更集实施，全新建库与既有库同走此处。
+  # 类型转换不用 modifyDataType：Oracle 系（达梦）禁止 VARCHAR2→CLOB 直接 ALTER（ORA-22858），
+  # 按 13.1-site-settings-mediumtext 的“加列-拷贝-删列-改名”逐列搬移。
+  # 两张表的联系电话原为非空：搬移后的新列可空，随后补回非空约束。MySQL / MariaDB 的 MODIFY 只保留写出来的属性，
+  # 非空与注释写在同一句里（同 13.2-renamed-columns-not-null）；其它数据库用 addNotNullConstraint，注释不受影响。
+  #
+  # 升级前已有的记录仍是明文，读取不受影响（无 {sm4} 前缀按明文返回），再次保存时转为密文；
+  # 要一次转完，升级后执行一次“重新加密”（POST /api/backend/core/config/reencrypt-data）。
+
+  - changeSet:
+      id: 13.2-disclosure-cert-number-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_disclosure
+            columns:
+              - column:
+                  name: cert_number_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 证件号码
+        - sql:
+            sql: update ujcms_disclosure set cert_number_tmp_ = cert_number_
+        - dropColumn:
+            tableName: ujcms_disclosure
+            columnName: cert_number_
+        - renameColumn:
+            tableName: ujcms_disclosure
+            oldColumnName: cert_number_tmp_
+            newColumnName: cert_number_
+            columnDataType: MEDIUMTEXT
+            remarks: 证件号码
+
+  - changeSet:
+      id: 13.2-disclosure-phone-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_disclosure
+            columns:
+              - column:
+                  name: phone_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 联系电话
+        - sql:
+            sql: update ujcms_disclosure set phone_tmp_ = phone_
+        - dropColumn:
+            tableName: ujcms_disclosure
+            columnName: phone_
+        - renameColumn:
+            tableName: ujcms_disclosure
+            oldColumnName: phone_tmp_
+            newColumnName: phone_
+            columnDataType: MEDIUMTEXT
+            remarks: 联系电话
+
+  - changeSet:
+      id: 13.2-disclosure-phone-not-null-mysql
+      author: PONY
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: alter table ujcms_disclosure modify phone_ mediumtext not null comment '联系电话'
+
+  - changeSet:
+      id: 13.2-disclosure-phone-not-null
+      author: PONY
+      dbms: '!mysql,!mariadb'
+      changes:
+        - addNotNullConstraint:
+            tableName: ujcms_disclosure
+            columnName: phone_
+            columnDataType: MEDIUMTEXT
+
+  - changeSet:
+      id: 13.2-disclosure-email-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_disclosure
+            columns:
+              - column:
+                  name: email_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 电子邮箱
+        - sql:
+            sql: update ujcms_disclosure set email_tmp_ = email_
+        - dropColumn:
+            tableName: ujcms_disclosure
+            columnName: email_
+        - renameColumn:
+            tableName: ujcms_disclosure
+            oldColumnName: email_tmp_
+            newColumnName: email_
+            columnDataType: MEDIUMTEXT
+            remarks: 电子邮箱
+
+  - changeSet:
+      id: 13.2-disclosure-address-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_disclosure
+            columns:
+              - column:
+                  name: address_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 联系地址
+        - sql:
+            sql: update ujcms_disclosure set address_tmp_ = address_
+        - dropColumn:
+            tableName: ujcms_disclosure
+            columnName: address_
+        - renameColumn:
+            tableName: ujcms_disclosure
+            oldColumnName: address_tmp_
+            newColumnName: address_
+            columnDataType: MEDIUMTEXT
+            remarks: 联系地址
+
+  - changeSet:
+      id: 13.2-mailbox-phone-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_mailbox
+            columns:
+              - column:
+                  name: phone_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 联系电话
+        - sql:
+            sql: update ujcms_mailbox set phone_tmp_ = phone_
+        - dropColumn:
+            tableName: ujcms_mailbox
+            columnName: phone_
+        - renameColumn:
+            tableName: ujcms_mailbox
+            oldColumnName: phone_tmp_
+            newColumnName: phone_
+            columnDataType: MEDIUMTEXT
+            remarks: 联系电话
+
+  - changeSet:
+      id: 13.2-mailbox-phone-not-null-mysql
+      author: PONY
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: alter table ujcms_mailbox modify phone_ mediumtext not null comment '联系电话'
+
+  - changeSet:
+      id: 13.2-mailbox-phone-not-null
+      author: PONY
+      dbms: '!mysql,!mariadb'
+      changes:
+        - addNotNullConstraint:
+            tableName: ujcms_mailbox
+            columnName: phone_
+            columnDataType: MEDIUMTEXT
+
+  - changeSet:
+      id: 13.2-mailbox-email-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_mailbox
+            columns:
+              - column:
+                  name: email_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 电子邮箱
+        - sql:
+            sql: update ujcms_mailbox set email_tmp_ = email_
+        - dropColumn:
+            tableName: ujcms_mailbox
+            columnName: email_
+        - renameColumn:
+            tableName: ujcms_mailbox
+            oldColumnName: email_tmp_
+            newColumnName: email_
+            columnDataType: MEDIUMTEXT
+            remarks: 电子邮箱
+
+  - changeSet:
+      id: 13.2-mailbox-address-to-mediumtext
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_mailbox
+            columns:
+              - column:
+                  name: address_tmp_
+                  type: MEDIUMTEXT
+                  remarks: 联系地址
+        - sql:
+            sql: update ujcms_mailbox set address_tmp_ = address_
+        - dropColumn:
+            tableName: ujcms_mailbox
+            columnName: address_
+        - renameColumn:
+            tableName: ujcms_mailbox
+            oldColumnName: address_tmp_
+            newColumnName: address_
+            columnDataType: MEDIUMTEXT
+            remarks: 联系地址

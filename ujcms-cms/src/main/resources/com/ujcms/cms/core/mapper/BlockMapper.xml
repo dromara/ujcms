@@ -23,19 +23,21 @@
     <resultMap extends="ResultMap" id="ListResultMap" type="com.ujcms.cms.core.domain.Block">
         <result column="item_count_" jdbcType="INTEGER" property="itemCount" />
     </resultMap>
+    <!--
+      别名是否已被占用。本站区块与全局区块不能同名：模板按别名取区块项时两者会混在一起，各处解析别名的结果也不一致。
+      本站区块：本站或全局区块用了这个别名即占用；全局区块：任一站点或全局区块用了即占用
+    -->
     <select id="existsByAlias" resultType="int">
         select case when exists(
         select *
         from ujcms_block t
         where t.alias_ = #{alias}
-        <choose>
-            <when test="siteId != null">
-                and t.site_id_ = #{siteId}
-            </when>
-            <otherwise>
-                and t.site_id_ is null
-            </otherwise>
-        </choose>
+        <if test="siteId != null">
+            and (t.site_id_ = #{siteId} or t.site_id_ is null)
+        </if>
+        <if test="excludeId != null">
+            and t.id_ != #{excludeId}
+        </if>
         ) then 1
         else 0
         end as non_zero_exists

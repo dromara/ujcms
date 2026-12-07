@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.ujcms.cms.core.mapper.GroupAccessMapper"><resultMap id="BaseResultMap" type="com.ujcms.cms.core.domain.GroupAccess">
+<mapper namespace="com.ujcms.cms.core.mapper.GroupAccessMapper">
+  <!-- 与用户组共用二级缓存：浏览权限在列表、静态页链接上逐次判断，需要缓存；这里的增删同时清掉用户组缓存里
+       连接了本表的查询（GroupMapper.listByChannelId） -->
+  <cache-ref namespace="com.ujcms.cms.core.mapper.GroupMapper" />
+  <resultMap id="BaseResultMap" type="com.ujcms.cms.core.domain.GroupAccess">
     <id column="group_id_" jdbcType="BIGINT" property="groupId" />
     <id column="channel_id_" jdbcType="BIGINT" property="channelId" />
     <result column="site_id_" jdbcType="BIGINT" property="siteId" />

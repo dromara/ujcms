@@ -15,6 +15,14 @@ import org.jspecify.annotations.Nullable;
  * exists for accepted ZIPs.
  */
 public class ThemeInstallReport {
+    /**
+     * 警告是控制台的消息键，需要明细时以 {@code |} 连接（如 {@code theme.install.warning.undeclaredSlots|home#a, home#b}），
+     * 控制台按界面语言显示（{@code themeUi.formatThemeWarnings}）
+     */
+    public static final String WARNING_DATA_ONLY_COMPOSITION = "theme.install.warning.dataOnlyComposition";
+    public static final String WARNING_UNDECLARED_SLOTS = "theme.install.warning.undeclaredSlots";
+    public static final String WARNING_SHARED_SLOTS = "theme.install.warning.sharedSlots";
+
     private final int templateFileCount;
     private final long totalUncompressedSize;
     private final boolean hasManifest;

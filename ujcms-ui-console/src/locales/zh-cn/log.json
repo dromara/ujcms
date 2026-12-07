@@ -20,8 +20,8 @@
   "shortMessage.status.0": "未使用",
   "shortMessage.status.1": "验证正确",
   "shortMessage.status.2": "验证错误",
-  "shortMessage.status.3": "尝试次数过多",
-  "shortMessage.status.4": "过期",
+  "shortMessage.status.3": "过期",
+  "shortMessage.status.4": "尝试次数过多",
 
   "loginLog.ip": "IP地址",
   "loginLog.user": "用户",
@@ -45,6 +45,12 @@
   "loginLog.status.15": "用户已锁定",
   "loginLog.status.16": "用户已注销",
   "loginLog.status.17": "用户已禁用",
+  "loginLog.status.18": "须先修改密码",
+  "loginLog.status.19": "没有后台角色",
+  "loginLog.status.20": "刷新令牌被重复使用",
+  "loginLog.status.21": "同时登录数已达上限",
+  "loginLog.status.22": "动态口令错误",
+  "loginLog.status.23": "未登记动态口令",
 
   "operationLog.name": "名称",
   "operationLog.module": "模块",
@@ -365,6 +371,7 @@
   "log.webFileTemplate.move": "移动文件",
   "log.webFileTemplate.upload": "上传文件",
   "log.webFileTemplate.uploadZip": "上传ZIP文件",
+  "log.webFileTemplate.downloadZip": "打包下载",
   "log.webFileTemplate.delete": "删除文件",
   "log.webFileTemplate.restoreHistory": "恢复模板文件历史版本",
 
@@ -432,6 +439,7 @@
   "log.config.updatePackageStorage": "修改全局主题包存储点",
   "log.config.updateCustoms": "修改全局自定义设置",
   "log.config.applySecurityL3": "全局设置应用等保三级安全策略",
+  "log.config.reencryptData": "重新加密敏感数据",
 
   "log.siteSettings": "站点设置",
   "log.siteSettings.updateBase": "修改站点基础设置",
@@ -535,6 +543,7 @@
   "log.user.batchUpdateRoles": "批量修改用户角色",
   "log.user.updateStatus": "修改用户状态",
   "log.user.updatePassword": "修改用户密码",
+  "log.user.resetTotp": "重置用户动态口令",
   "log.user.delete": "删除用户",
   "log.user.rebuildPiiIndex": "重建用户隐私盲索引",
 
@@ -565,6 +574,9 @@
 
   "log.loginLog": "登录日志管理",
   "log.loginLog.delete": "删除登录日志",
+
+  "log.loginSession": "在线会话",
+  "log.loginSession.delete": "强制下线",
 
   "log.operationLog": "操作日志管理",
   "log.operationLog.delete": "删除操作日志",
@@ -632,6 +644,8 @@
 
   "log.personal": "个人管理",
   "log.personal.updatePassword": "修改密码",
+  "log.personal.endSession": "结束自己的登录",
+  "log.personal.endOtherSessions": "结束自己的其它登录",
 
   "aiLog.feature": "功能",
   "aiLog.feature.1": "文章元信息",

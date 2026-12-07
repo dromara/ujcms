@@ -1,5 +1,5 @@
 /*
- * UJCMS 人机验证组件（所有主题与控制台共用的唯一实现，用法见 docs/guide/captcha.zh.md）。
+ * UJCMS 人机验证组件（所有主题与控制台共用的唯一实现，用法见 https://docs.ujcms.com/ops/captcha.html）。
  *
  *   const cap = UjcmsCaptcha.mount(el, { api: '/api', scope: 'comment' });
  *   const { captcha, captchaToken } = await cap.answer();   // 随业务请求提交

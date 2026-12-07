@@ -6,7 +6,7 @@ UJCMS 后台管理界面，基于 **Vue 3 + Vite + TypeScript + ElementPlus + Ta
 
 ## 环境要求
 
-- Node 22.12+
+- Node 22.13+
 - 可设置淘宝 npm 镜像加速：`npm config set registry https://registry.npmmirror.com/`
 - pnpm（如未安装，执行 `npm install -g pnpm`）
 
@@ -21,7 +21,7 @@ pnpm dev
 ```
 
 - 访问：[http://localhost:5173](http://localhost:5173)
-- 用户名：admin，密码：password
+- 使用安装向导中设置的管理员账号登录，系统没有默认的管理员密码。
 
 ## 构建与部署
 

@@ -74,7 +74,7 @@ watch(visible, () => {
       </el-form-item>
       <el-form-item prop="address" :label="$t('org.address')"><el-input v-model="values.address" maxlength="255"></el-input></el-form-item>
       <el-form-item prop="phone" :label="$t('org.phone')"><el-input v-model="values.phone" maxlength="100"></el-input></el-form-item>
-      <el-form-item prop="contacts" :label="$t('org.contacts')"><el-input v-model="values.contacts" maxlength="100"></el-input></el-form-item>
+      <el-form-item prop="contacts" :label="$t('org.contacts')"><el-input v-model="values.contacts" maxlength="50"></el-input></el-form-item>
     </template>
   </dialog-form>
 </template>

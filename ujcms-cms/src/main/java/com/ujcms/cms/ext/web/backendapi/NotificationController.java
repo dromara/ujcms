@@ -13,6 +13,7 @@ import com.ujcms.common.web.exception.Http400Exception;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.http.ResponseEntity;
@@ -131,10 +132,11 @@ public class NotificationController {
         @Length(max = 1000)
         private String text;
         /**
-         * 链接地址
+         * 链接地址。只接受本站路径或 http(s) 地址：主题点通知时直接跳转，javascript: 之类的地址会在会员的页面里执行
          */
         @Nullable
         @Length(max = 255)
+        @Pattern(regexp = "^$|^(https?://|/).*$")
         private String url;
 
         public List<Long> getUserIds() {

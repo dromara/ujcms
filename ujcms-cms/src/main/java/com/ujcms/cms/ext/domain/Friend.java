@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.ext.domain.generated.GeneratedFriend;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.lang.Nullable;
 
 /**
@@ -14,6 +15,7 @@ import org.springframework.lang.Nullable;
  *
  * @author PONY
  */
+@Schema(description = "好友关系。一条代表 `userId` 一方的好友关系：申请待通过时只有申请方一条，通过后双方各一条")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties("handler")
 public class Friend extends GeneratedFriend {
@@ -21,13 +23,13 @@ public class Friend extends GeneratedFriend {
      * 行所有者（待处理列表中即申请人）
      */
     @Nullable
-    @JsonIncludeProperties({"id", "username", "nickname", "avatar"})
+    @JsonIncludeProperties({"id", "username", "nickname", "avatar", "smallAvatar"})
     private User user;
     /**
      * 对方用户（好友列表展示对象）
      */
     @Nullable
-    @JsonIncludeProperties({"id", "username", "nickname", "avatar"})
+    @JsonIncludeProperties({"id", "username", "nickname", "avatar", "smallAvatar"})
     private User friend;
 
     @Nullable

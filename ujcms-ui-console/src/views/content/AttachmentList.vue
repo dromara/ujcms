@@ -72,6 +72,8 @@ const gridSelection = ref<Set<string>>(new Set());
 
 // 选择器（pick）无具体 accept 限制时，三种范围都提供类型筛选；独立管理页保持仅“全部附件”页有筛选。
 const showTypeFilter = computed(() => !props.accept && (props.scope === 'all' || props.pick));
+// 只有“全部附件”能按列排序；共享资源库、我的资源库固定按加入时间倒序，列头不给排序
+const sortable = computed(() => (props.scope === 'all' ? 'custom' : false));
 const showQuery = computed(() => props.scope === 'all');
 // 选中项是否包含使用中（被引用/已加入资源库）的附件；包含则禁止删除（pin 状态不可删）
 const selectionHasUsed = computed(() => selection.value.some((r: any) => r.used));
@@ -136,8 +138,9 @@ const typeOptions = computed(() => [
   { label: t('attachment.type.image'), value: 'image' },
   { label: t('attachment.type.video'), value: 'video' },
   { label: t('attachment.type.audio'), value: 'audio' },
-  { label: t('attachment.type.doc'), value: 'doc' },
-  { label: t('attachment.type.file'), value: 'file' },
+  // “文档”含文库类型（PDF、Excel、PPT 等），“其他文件”除去图片、音视频和文档；选择器按上传类型 doc、file 过滤，不用这两项
+  { label: t('attachment.type.doc'), value: 'documents' },
+  { label: t('attachment.type.file'), value: 'other' },
 ]);
 
 const handleSort = ({ column, prop, order }: { column: any; prop: string | null; order: string | null }) => {
@@ -410,18 +413,18 @@ const syncGridSelection = () => {
       >
         <column-list name="attachment">
           <el-table-column v-if="!pick" type="selection" width="45"></el-table-column>
-          <el-table-column property="name" :label="$t('attachment.name')" sortable="custom" min-width="130" show-overflow-tooltip></el-table-column>
-          <el-table-column property="path" :label="$t('attachment.path')" sortable="custom" min-width="200" display="none" show-overflow-tooltip></el-table-column>
-          <el-table-column property="url" :label="$t('attachment.url')" sortable="custom" min-width="350" display="none" show-overflow-tooltip></el-table-column>
-          <el-table-column property="length" :label="$t('attachment.length')" sortable="custom" align="right" show-overflow-tooltip>
+          <el-table-column property="name" :label="$t('attachment.name')" :sortable="sortable" min-width="130" show-overflow-tooltip></el-table-column>
+          <el-table-column property="path" :label="$t('attachment.path')" :sortable="sortable" min-width="200" display="none" show-overflow-tooltip></el-table-column>
+          <el-table-column property="url" :label="$t('attachment.url')" :sortable="sortable" min-width="350" display="none" show-overflow-tooltip></el-table-column>
+          <el-table-column property="length" :label="$t('attachment.length')" :sortable="sortable" align="right" show-overflow-tooltip>
             <template #default="{ row }">{{ row.size }}</template>
           </el-table-column>
-          <el-table-column property="created" :label="$t('attachment.created')" sortable="custom" min-width="120" show-overflow-tooltip>
+          <el-table-column property="created" :label="$t('attachment.created')" :sortable="sortable" min-width="120" show-overflow-tooltip>
             <template #default="{ row }">{{ dayjs(row.created).format('YYYY-MM-DD HH:mm') }}</template>
           </el-table-column>
-          <el-table-column property="user.username" :label="$t('attachment.user')" sort-by="user-username" sortable="custom" show-overflow-tooltip></el-table-column>
+          <el-table-column property="user.username" :label="$t('attachment.user')" sort-by="user-username" :sortable="sortable" show-overflow-tooltip></el-table-column>
           <el-table-column v-if="scope === 'shared'" property="sharedCategoryName" :label="$t('resource.belongCategory')" min-width="120" show-overflow-tooltip></el-table-column>
-          <el-table-column property="used" :label="$t('attachment.used')" :sortable="scope === 'all' ? 'custom' : false" show-overflow-tooltip>
+          <el-table-column property="used" :label="$t('attachment.used')" :sortable="sortable" show-overflow-tooltip>
             <template #default="{ row }">
               <el-tag :type="row.used ? 'success' : 'info'" size="small">{{ $t(row.used ? 'yes' : 'no') }}</el-tag>
             </template>

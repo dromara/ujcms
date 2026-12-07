@@ -45,6 +45,14 @@ public class ActionService implements SiteDeleteListener, UserDeleteListener {
         mapper.update(bean);
     }
 
+    /**
+     * 删除某个对象（如投票）的全部行为记录：投票人的 IP、访客标识、账号和所选的选项
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int deleteByRef(String refType, Long refId) {
+        return mapper.deleteByRef(refType, refId);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
         return mapper.delete(id);

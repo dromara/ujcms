@@ -75,7 +75,8 @@ public class LinkListDirective implements TemplateDirectiveModel {
 
         int offset = Directives.getOffset(params);
         int limit = Directives.getLimit(params);
-        List<Link> list = service.selectList(args, offset, limit);
+        // 指向未公开文章（下线、回收站）的链接不列出，点开是 404
+        List<Link> list = service.selectList(args, offset, limit).stream().filter(Link::isPubliclyVisible).toList();
         loopVars[0] = env.getObjectWrapper().wrap(list);
         body.render(env.getOut());
     }

@@ -71,6 +71,35 @@ public class SecurityProperties {
      * 开启期间启动时与每次登录都会记录 WARN 日志。集群需在每个节点上设置。
      */
     private boolean disableTwoFactor = false;
+    /**
+     * 控制台会话的闲置超时，单位：分钟。距离最后一次操作超过这个时间，会话结束，要重新登录。由服务端判断
+     * （docs/spec/login-session/plan.md D8）。定时自动发出的请求（未读消息数、系统监控的刷新等）不算操作。
+     */
+    private int consoleIdleMinutes = 30;
+    /**
+     * 控制台会话的最长时间，单位：小时。从登录起超过这个时间，不论是否一直在操作，会话都结束。
+     */
+    private int consoleMaxHours = 12;
+    /**
+     * 敏感操作的再次验证窗口，单位：分钟。给别人重置口令、分配角色和权限、修改安全设置、在模板和文件管理中写文件、
+     * 恢复备份等操作，要求在这个时间之内验证过口令，否则先再输入一次口令（D9）。0 表示不要求。
+     */
+    private int confirmWindowMinutes = 30;
+    /**
+     * 是否允许站点注册 Service Worker。默认不允许：带 {@code Service-Worker: script} 请求头的请求一律答复 404。
+     * Service Worker 注册后长期驻留在访客的浏览器里并能改写这个域名下的页面，退出登录、修改口令都清除不了它；
+     * 系统自身和默认主题都不使用。站点确实要做离线访问（PWA）时才开启。
+     */
+    private boolean serviceWorkerAllowed = false;
+    /**
+     * 控制台自己的访问地址（来源：协议、主机名，端口不是默认端口时带上），如 {@code https://admin.example.com}；
+     * 多个用逗号分隔。空表示不配置：控制台与前台网站在同一个地址下。
+     * <p>
+     * 配置之后，控制台、后台接口和控制台登录接口只在这个地址下提供，别的地址下答复 404；这个地址下除了控制台自己的页面，
+     * 其余页面在沙箱里打开。前台页面里的脚本与控制台不再同源，借不了管理员已经登录的控制台会话。前台网站要用别的主机名
+     * （或同一主机名的另一个端口）访问，站点的域名要填对：控制台从站点的地址打开预览。反向代理要把访问的域名原样传给程序。
+     */
+    private String consoleOrigin = "";
 
     public boolean isAuditIntegrity() {
         return auditIntegrity;
@@ -147,5 +176,45 @@ public class SecurityProperties {
 
     public void setDisableTwoFactor(boolean disableTwoFactor) {
         this.disableTwoFactor = disableTwoFactor;
+    }
+
+    public int getConsoleIdleMinutes() {
+        return consoleIdleMinutes;
+    }
+
+    public void setConsoleIdleMinutes(int consoleIdleMinutes) {
+        this.consoleIdleMinutes = consoleIdleMinutes;
+    }
+
+    public int getConsoleMaxHours() {
+        return consoleMaxHours;
+    }
+
+    public void setConsoleMaxHours(int consoleMaxHours) {
+        this.consoleMaxHours = consoleMaxHours;
+    }
+
+    public int getConfirmWindowMinutes() {
+        return confirmWindowMinutes;
+    }
+
+    public void setConfirmWindowMinutes(int confirmWindowMinutes) {
+        this.confirmWindowMinutes = confirmWindowMinutes;
+    }
+
+    public String getConsoleOrigin() {
+        return consoleOrigin;
+    }
+
+    public void setConsoleOrigin(String consoleOrigin) {
+        this.consoleOrigin = consoleOrigin;
+    }
+
+    public boolean isServiceWorkerAllowed() {
+        return serviceWorkerAllowed;
+    }
+
+    public void setServiceWorkerAllowed(boolean serviceWorkerAllowed) {
+        this.serviceWorkerAllowed = serviceWorkerAllowed;
     }
 }

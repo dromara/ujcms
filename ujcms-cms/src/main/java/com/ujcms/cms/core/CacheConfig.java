@@ -13,12 +13,15 @@ import com.ujcms.common.captcha.IpSubmitCache;
 import com.ujcms.common.sms.IpSmsCache;
 import com.ujcms.common.sms.SmsCooldownCache;
 import com.ujcms.common.social.FriendRequestCache;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.cache.CacheManagerCustomizer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.util.ClassUtils;
 
 import java.util.concurrent.TimeUnit;
 
@@ -30,6 +33,35 @@ import java.util.concurrent.TimeUnit;
 @Configuration
 @EnableCaching
 public class CacheConfig {
+    /**
+     * 高级版（T3）的配置类：Redis 缓存的各项过期设置与 Elasticsearch 的全文检索实现都在它所在的包里
+     */
+    static final String T3_CONFIG_CLASS = "com.ujcms.cms.commercial.t3.CommercialT3Config";
+
+    /**
+     * Redis 缓存、Elasticsearch 只在高级版及以上可用。低版本里开启它们时启动即报出原因：否则 Redis 缓存没有过期设置，
+     * 登录失败、验证码、发送频率等计数器永不过期（被封的 IP 一直被封）；开启 Elasticsearch 则以“找不到 ArticleLucene”启动失败
+     */
+    @Bean
+    public static BeanFactoryPostProcessor editionFeatureGuard(Environment environment) {
+        return beanFactory -> checkEditionFeatures(environment,
+                ClassUtils.isPresent(T3_CONFIG_CLASS, CacheConfig.class.getClassLoader()));
+    }
+
+    static void checkEditionFeatures(Environment environment, boolean tier3) {
+        if (tier3) {
+            return;
+        }
+        if ("redis".equalsIgnoreCase(environment.getProperty("spring.cache.type"))) {
+            throw new IllegalStateException("spring.cache.type=redis requires UJCMS 高级版 (T3) or above; "
+                    + "this edition has no expiry settings for the Redis caches. Use spring.cache.type=caffeine.");
+        }
+        if (environment.getProperty("spring.data.elasticsearch.repositories.enabled", Boolean.class, false)) {
+            throw new IllegalStateException("spring.data.elasticsearch.repositories.enabled=true requires UJCMS 高级版 (T3) "
+                    + "or above; this edition searches with the built-in Lucene index. Set it to false.");
+        }
+    }
+
     @Bean
     @ConditionalOnProperty(prefix = "spring.cache", name = "type", havingValue = "caffeine", matchIfMissing = true)
     public CacheManagerCustomizer<CaffeineCacheManager> caffeineCacheManagerCustomizer(

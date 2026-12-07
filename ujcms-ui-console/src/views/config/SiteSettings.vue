@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmSiteModelChange } from './siteModelChange';
 import { onMounted, ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -42,6 +43,7 @@ import FieldItem from '@/views/config/components/FieldItem.vue';
 import { enumParam, queryValue, useRouteState } from '@/composables/useRouteState';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useSettingsFieldFocus } from './settingsFocus';
+import { customFieldRules } from '@/views/config/components/fieldRules';
 
 defineOptions({
   name: 'SiteSettings',
@@ -83,6 +85,19 @@ const modelList = ref<any[]>([]);
 const modelId = ref<string>();
 const model = computed(() => modelList.value.find((item) => item.id === modelId.value));
 const fields = computed(() => JSON.parse(model.value?.customs || '[]'));
+// 字段为空时填入模型里设的默认值（与文章等编辑页一致），保存后写入
+const withFieldDefaults = (customs: any, fieldList: any[]) => {
+  const result = customs ?? {};
+  fieldList.forEach((field: any) => {
+    if (result[field.code] == null && field.defaultValue != null) {
+      result[field.code] = field.defaultValue;
+      if (field.defaultValueKey != null) {
+        result[field.code + 'Key'] = field.defaultValueKey;
+      }
+    }
+  });
+  return result;
+};
 const channelList = ref<any[]>([]);
 
 // AI爬虫目录（GEO拒绝名单勾选项，docs/spec/ai/geo.md §6）。按用途分组：训练爬虫是屏蔽的常见对象，AI搜索/引用爬虫是 GEO 要放行的，
@@ -124,8 +139,12 @@ const fetchPushStatus = async () => {
 };
 const pushResultText = (result: any): string => {
   if (!result) return t('site.geo.push.none');
+  // 百度对每条地址分别判定，返回内容（剩余配额、被拒的地址）成功时也要看得到
+  const baiduDetail = result.engine === 'baidu' && result.message;
   const outcome = result.ok
-    ? t('site.geo.push.ok', { count: result.submitted })
+    ? baiduDetail
+      ? t('site.geo.push.okDetail', { count: result.submitted, message: result.message })
+      : t('site.geo.push.ok', { count: result.submitted })
     : t('site.geo.push.failed', { status: result.status, message: result.message ?? '' });
   return t('site.geo.push.last', { time: dayjs(result.time).format('YYYY-MM-DD HH:mm:ss'), outcome });
 };
@@ -135,7 +154,7 @@ const handlePushTest = async (engine: string) => {
     const result = await testSearchEnginePush(engine);
     pushStatus.value = { ...pushStatus.value, [engine]: result };
     if (result.ok) {
-      ElMessage.success(t('site.geo.push.testOk'));
+      ElMessage.success(result.engine === 'baidu' && result.message ? t('site.geo.push.testOkDetail', { message: result.message }) : t('site.geo.push.testOk'));
     } else {
       ElMessage.error(t('site.geo.push.failed', { status: result.status, message: result.message ?? '' }));
     }
@@ -172,9 +191,10 @@ const fetchAiReadiness = async () => {
   }
 };
 // 功能 → 依赖的全局服务商，与后端各控制器的 AiProviders.require 调用一致：
-// 智能SEO/内容筛查用默认服务商，写作助手/回复拟稿用写作服务商，AI审核用审核服务商，AI预翻译用翻译服务商默认路径
+// 智能SEO/相关文章推荐/内容筛查用默认服务商，写作助手/回复拟稿用写作服务商，AI审核用审核服务商，AI预翻译用翻译服务商默认路径
 const READINESS_KEY: Record<string, string> = {
   seoAssist: 'defaultProvider',
+  relatedAssist: 'defaultProvider',
   screening: 'defaultProvider',
   writingAssist: 'writingProvider',
   replyDraft: 'writingProvider',
@@ -252,7 +272,7 @@ const switchType = () => {
     fetchChannelList();
     fetchPushStatus();
   } else if (type.value === 'customs') {
-    values.value = cloneDeep(site.value.customs);
+    values.value = withFieldDefaults(cloneDeep(site.value.customs), fields.value);
   } else {
     values.value = cloneDeep(site.value);
   }
@@ -383,7 +403,13 @@ const handleSubmit = () => {
       } else if (type.value === 'customs') {
         await updateSiteCustomsSettings(values.value);
       } else {
+        // 改选了自定义设置模型：新模型里没有的自定义设置值会被删除，先确认
+        if (values.value.modelId !== site.value?.modelId && !(await confirmSiteModelChange())) {
+          return;
+        }
         await updateSiteBaseSettings(values.value);
+        // 下次保存按新模型比较，免得没再改选也要确认
+        if (site.value) site.value.modelId = values.value.modelId;
       }
       currentSiteStore.currentSite = await querySiteSettings();
       markSaved();
@@ -523,7 +549,7 @@ const handleSubmit = () => {
             <el-col :span="12">
               <el-form-item prop="typesetting.fontFamily">
                 <template #label><label-tip message="site.editor.typesetting.fontFamily" /></template>
-                <el-select v-model="values.typesetting.fontFamily">
+                <el-select v-model="values.typesetting.fontFamily" :empty-values="[undefined, null]">
                   <el-option
                     v-for="item in fontFamilyOptions"
                     :key="item.value"
@@ -536,7 +562,7 @@ const handleSubmit = () => {
             <el-col :span="12">
               <el-form-item prop="typesetting.fontSize">
                 <template #label><label-tip message="site.editor.typesetting.fontSize" /></template>
-                <el-select v-model="values.typesetting.fontSize">
+                <el-select v-model="values.typesetting.fontSize" :empty-values="[undefined, null]">
                   <el-option
                     v-for="item in fontSizeOptions"
                     :key="item.value"
@@ -549,7 +575,7 @@ const handleSubmit = () => {
             <el-col :span="12">
               <el-form-item prop="typesetting.lineHeight">
                 <template #label><label-tip message="site.editor.typesetting.lineHeight" /></template>
-                <el-select v-model="values.typesetting.lineHeight">
+                <el-select v-model="values.typesetting.lineHeight" :empty-values="[undefined, null]">
                   <el-option
                     v-for="item in [
                       { value: '', label: $t('site.editor.typesetting.fontSize.default') },
@@ -559,7 +585,13 @@ const handleSubmit = () => {
                       { value: '1.3', label: '1.3' },
                       { value: '1.4', label: '1.4' },
                       { value: '1.5', label: '1.5' },
+                      { value: '1.6', label: '1.6' },
+                      { value: '1.8', label: '1.8' },
                       { value: '2.0', label: '2.0' },
+                      { value: '2.5', label: '2.5' },
+                      { value: '3.0', label: '3.0' },
+                      { value: '3.5', label: '3.5' },
+                      { value: '4.0', label: '4.0' },
                     ]"
                     :key="item.value"
                     :label="item.label"
@@ -719,7 +751,16 @@ const handleSubmit = () => {
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item prop="extendedDays" :rules="{ required: true, message: () => $t('v.required') }">
+              <el-form-item
+                prop="extendedDays"
+                :rules="[
+                  { required: true, message: () => $t('v.required') },
+                  {
+                    validator: (rule: any, value: any, callback: any) =>
+                      value != null && values.handlingDays != null && value <= values.handlingDays ? callback(t('site.mailbox.extendedDays.tooShort')) : callback(),
+                  },
+                ]"
+              >
                 <template #label><label-tip message="site.mailbox.extendedDays" help /></template>
                 <el-input-number v-model="values.extendedDays" :min="1" :max="120"></el-input-number>
               </el-form-item>
@@ -1096,12 +1137,16 @@ const handleSubmit = () => {
                 <el-form-item
                   prop="baiduPushUrl"
                   :rules="[
-                    { required: true, message: () => $t('v.required') },
+                    { required: !values.baiduPushUrlSet, message: () => $t('v.required') },
                     { pattern: /^https?:\/\/data\.zz\.baidu\.com\/urls\?.+$/, message: () => $t('site.geo.baiduPushUrl.invalid') },
                   ]"
                 >
                   <template #label><label-tip message="site.geo.baiduPushUrl" help /></template>
-                  <el-input v-model="values.baiduPushUrl" maxlength="300" placeholder="http://data.zz.baidu.com/urls?site=https://www.example.com&token=…"></el-input>
+                  <el-input
+                    v-model="values.baiduPushUrl"
+                    maxlength="300"
+                    :placeholder="values.baiduPushUrlSet ? $t('config.secretKeepBlank') : 'http://data.zz.baidu.com/urls?site=https://www.example.com&token=…'"
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="24">
@@ -1109,7 +1154,7 @@ const handleSubmit = () => {
                   <div class="w-full flex items-center gap-2">
                     <span class="text-xs text-gray-500">{{ pushResultText(pushStatus.baidu) }}</span>
                     <el-tooltip :content="$t('site.geo.push.test.tooltip')" placement="top">
-                      <el-button size="small" :loading="pushTesting === 'baidu'" @click="handlePushTest('baidu')">{{ $t('site.geo.push.test') }}</el-button>
+                      <el-button size="small" :loading="pushTesting === 'baidu'" :disabled="unsaved" @click="handlePushTest('baidu')">{{ $t('site.geo.push.test') }}</el-button>
                     </el-tooltip>
                   </div>
                 </el-form-item>
@@ -1142,7 +1187,7 @@ const handleSubmit = () => {
                   <div class="w-full flex items-center gap-2">
                     <span class="text-xs text-gray-500">{{ pushResultText(pushStatus.indexNow) }}</span>
                     <el-tooltip :content="$t('site.geo.push.test.tooltip')" placement="top">
-                      <el-button size="small" :loading="pushTesting === 'indexNow'" @click="handlePushTest('indexNow')">{{ $t('site.geo.push.test') }}</el-button>
+                      <el-button size="small" :loading="pushTesting === 'indexNow'" :disabled="unsaved" @click="handlePushTest('indexNow')">{{ $t('site.geo.push.test') }}</el-button>
                     </el-tooltip>
                   </div>
                 </el-form-item>
@@ -1159,7 +1204,7 @@ const handleSubmit = () => {
           </el-empty>
           <el-row v-else>
             <el-col v-for="field in fields" :key="field.code" :span="field.double ? 12 : 24">
-              <el-form-item :prop="field.code" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+              <el-form-item :prop="field.code" :rules="customFieldRules(field, $t)">
                 <template #label><label-tip :label="field.name" /></template>
                 <field-item v-model="values[field.code]" v-model:model-key="values[field.code + 'Key']" :field="field"></field-item>
               </el-form-item>

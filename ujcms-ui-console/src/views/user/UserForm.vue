@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRefs, watch, type PropType } from 'vue';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
-import { currentUser } from '@/stores/useCurrentUser';
+import { currentUser, isShowTier } from '@/stores/useCurrentUser';
 import { queryUser, createUser, updateUser, deleteUser, usernameExist, emailExist, mobileExist, queryGroupList, queryOrgList } from '@/api/user';
 import { queryModelList } from '@/api/config';
 import { getModelData, mergeModelFields, arr2obj } from '@/data';
@@ -10,6 +10,7 @@ import DialogForm from '@/components/DialogForm.vue';
 import FieldItem from '@/views/config/components/FieldItem.vue';
 import LabelTip from '@/components/LabelTip.vue';
 import { ImageUpload } from '@/components/Upload';
+import { customFieldRules } from '@/views/config/components/fieldRules';
 
 defineOptions({
   name: 'UserForm',
@@ -90,7 +91,7 @@ watch(visible, () => {
     :bean-id="beanId"
     :bean-ids="beanIds"
     :focus="focus"
-    :init-values="() => ({ orgId: org?.id, gender: 0, orgIds: [], customs: {} })"
+    :init-values="() => ({ orgId: org?.id, gender: 0, type: 4, orgIds: [], customs: {} })"
     :to-values="(bean) => ({ ...bean, orgIds: bean.orgList.filter((item) => showGlobalData || orgIds.indexOf(item.id) !== -1).map((item) => item.id), global: showGlobalData, customs: bean.customs ?? {} })"
     :disable-delete="(bean) => bean.id <= 1"
     :disable-edit="(bean) => currentUser.rank > bean.rank"
@@ -133,11 +134,23 @@ watch(visible, () => {
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col v-if="currentUser.commercialTier >= 3" :span="24">
+        <!-- 系统管理员、安全管理员、审计管理员（三权分立）的类型不在这里改 -->
+        <el-col v-if="values.type == null || values.type >= 4" :span="12">
+          <el-form-item prop="type">
+            <template #label><label-tip message="user.accountType" help /></template>
+            <el-radio-group v-model="values.type">
+              <el-radio :value="4">{{ $t('user.accountType.admin') }}</el-radio>
+              <el-radio :value="5">{{ $t('user.accountType.member') }}</el-radio>
+            </el-radio-group>
+          </el-form-item>
+        </el-col>
+        <!-- 扩展组织（高级版）：社区版带版本标记、不可选，基础版、标准版不显示 -->
+        <el-col v-if="isShowTier(3)" :span="24">
           <el-form-item prop="orgIds" :label="$t('user.orgs')">
-            <template #label><label-tip message="user.orgs" help /></template>
+            <template #label><label-tip message="user.orgs" help /><commercial-badge v-if="currentUser.commercialTier < 3" :tier="3" class="ml-1" /></template>
             <el-tree-select
               v-model="values.orgIds"
+              :disabled="currentUser.commercialTier < 3"
               :data="orgList"
               node-key="id"
               :props="{ label: 'name' }"
@@ -157,6 +170,7 @@ watch(visible, () => {
             :label="$t('user.username')"
             :rules="[
               { required: true, message: () => $t('v.required') },
+              { pattern: /^[^\s\p{Cc}]*$/u, message: () => $t('user.error.usernameInvalid') },
               {
                 asyncValidator: async (rule: any, value: any, callback: any) => {
                   if (value && value !== bean.username && (await usernameExist(value))) {
@@ -168,7 +182,7 @@ watch(visible, () => {
               },
             ]"
           >
-            <el-input ref="focus" v-model="values.username" maxlength="50"></el-input>
+            <el-input ref="focus" v-model="values.username" maxlength="30"></el-input>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -195,7 +209,9 @@ watch(visible, () => {
           >
             <el-input v-model="values.mobile" maxlength="50"></el-input>
             <!-- 双因子验证码发往此号码：未登记或登记有误的后台用户将无法登录 -->
-            <div v-if="sysConfig.security.twoFactor" class="text-xs leading-normal text-gray-secondary">{{ $t('user.mobile.twoFactorHint') }}</div>
+            <div v-if="sysConfig.security.twoFactor && sysConfig.security.twoFactorMethod !== 'totp'" class="text-xs leading-normal text-gray-secondary">
+              {{ $t('user.mobile.twoFactorHint') }}
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -203,6 +219,7 @@ watch(visible, () => {
             prop="email"
             :label="$t('user.email')"
             :rules="[
+              { pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: () => $t('user.error.emailFormat') },
               {
                 asyncValidator: async (rule: any, value: any, callback: any) => {
                   if (value && value !== bean.email && (await emailExist(value))) {
@@ -251,7 +268,7 @@ watch(visible, () => {
             :label="mains['location'].name ?? $t('user.location')"
             :rules="mains['location'].required ? { required: true, message: () => $t('v.required') } : undefined"
           >
-            <el-input v-model="values.location" maxlength="255"></el-input>
+            <el-input v-model="values.location" maxlength="200"></el-input>
           </el-form-item>
         </el-col>
         <el-col v-if="mains['bio']?.show" :span="mains['bio'].double ? 12 : 24">
@@ -260,12 +277,12 @@ watch(visible, () => {
             :label="mains['bio'].name ?? $t('user.bio')"
             :rules="mains['bio'].required ? { required: true, message: () => $t('v.required') } : undefined"
           >
-            <el-input v-model="values.bio" type="textarea" :rows="3" maxlength="2000"></el-input>
+            <el-input v-model="values.bio" type="textarea" :rows="3" maxlength="1000"></el-input>
           </el-form-item>
         </el-col>
         <template v-for="field in fields" :key="field.code">
           <el-col :span="field.double ? 12 : 24">
-            <el-form-item :prop="`customs.${field.code}`" :label="field.name" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+            <el-form-item :prop="`customs.${field.code}`" :label="field.name" :rules="customFieldRules(field, $t)">
               <field-item v-model="values.customs[field.code]" v-model:model-key="values.customs[field.code + 'Key']" :field="field"></field-item>
             </el-form-item>
           </el-col>
@@ -279,13 +296,14 @@ watch(visible, () => {
         <el-col v-if="isEdit" :span="12">
           <el-form-item prop="loginDate">
             <template #label><label-tip message="user.loginDate" /></template>
-            <el-date-picker v-model="values.loginDate" type="datetime" disabled></el-date-picker>
+            <!-- 从未登录过（登录次数为 0）时，库里的登录日期、IP 只是建号时的占位值，不显示 -->
+            <el-date-picker :model-value="values.loginCount > 0 ? values.loginDate : null" type="datetime" disabled></el-date-picker>
           </el-form-item>
         </el-col>
         <el-col v-if="isEdit" :span="12">
           <el-form-item prop="loginIp">
             <template #label><label-tip message="user.loginIp" /></template>
-            <el-input v-model="values.loginIp" disabled></el-input>
+            <el-input :model-value="values.loginCount > 0 ? values.loginIp : ''" disabled></el-input>
           </el-form-item>
         </el-col>
         <el-col v-if="isEdit" :span="12">

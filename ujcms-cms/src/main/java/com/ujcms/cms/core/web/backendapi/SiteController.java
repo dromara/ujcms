@@ -4,11 +4,14 @@ import com.fasterxml.jackson.annotation.JsonView;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ujcms.cms.core.component.ThemeMetadata;
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.domain.User;
+import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.SiteService;
 import com.ujcms.cms.core.service.args.SiteArgs;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.UrlConstants;
 import com.ujcms.common.web.Views;
+import com.ujcms.common.web.exception.Http403Exception;
 import com.ujcms.common.web.exception.Http404Exception;
 import org.springframework.core.io.ResourceLoader;
 import org.jspecify.annotations.Nullable;
@@ -36,8 +39,11 @@ public class SiteController {
     private final SiteService service;
     private final ResourceLoader resourceLoader;
     private final ObjectMapper objectMapper;
+    private final OrgService orgService;
 
-    public SiteController(SiteService service, ResourceLoader resourceLoader, ObjectMapper objectMapper) {
+    public SiteController(SiteService service, ResourceLoader resourceLoader, ObjectMapper objectMapper,
+                          OrgService orgService) {
+        this.orgService = orgService;
         this.service = service;
         this.resourceLoader = resourceLoader;
         this.objectMapper = objectMapper;
@@ -58,6 +64,16 @@ public class SiteController {
         }
         if (currentOrg && fullOrgId == null) {
             fullOrgId = currentSite.getOrgId();
+        }
+        // 没有全局数据权限的，只能看与自己组织有上下级关系的站点（能进入的站点同一口径）：不传时按自己的组织，传了无关的组织拒绝
+        User user = Contexts.getCurrentUser();
+        if (!user.hasGlobalPermission()) {
+            if (fullOrgId == null) {
+                fullOrgId = user.getOrgId();
+            } else if (!orgService.isDescendant(user.getOrgId(), fullOrgId)
+                    && !orgService.isDescendant(fullOrgId, user.getOrgId())) {
+                throw new Http403Exception("Org data forbidden. ID: " + fullOrgId);
+            }
         }
         SiteArgs args = SiteArgs.of(getQueryMap(request.getQueryString()));
         args.fullOrgId(fullOrgId);

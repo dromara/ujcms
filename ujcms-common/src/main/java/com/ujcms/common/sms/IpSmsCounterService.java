@@ -40,24 +40,36 @@ public class IpSmsCounterService {
     }
 
     /**
-     * 记录一次成功发送（发送失败不计数）。
+     * 短信验证码的计数渠道
      */
-    public void updateCount(String ip) {
-        String key = key(ip);
+    public static final String CHANNEL_SMS = "sms";
+    /**
+     * 邮件验证码的计数渠道
+     */
+    public static final String CHANNEL_EMAIL = "email";
+
+    /**
+     * 记录一次成功发送（发送失败不计数）。
+     *
+     * @param channel 渠道。短信、邮件各有各的“IP每日最大量”，分开计数
+     */
+    public void updateCount(String channel, String ip) {
+        String key = key(channel, ip);
         cache.updateCount(key, cache.getCount(key) + 1);
     }
 
     /**
-     * 当前 IP 当天的发送次数是否已达上限。
+     * 当前 IP 当天在这个渠道的发送次数是否已达上限。
      *
+     * @param channel  渠道，见 {@link #CHANNEL_SMS}、{@link #CHANNEL_EMAIL}
      * @param maxPerIp 每个 IP 每天允许的最大发送次数，{@code <= 0} 表示不限制
      */
-    public boolean isExcessive(String ip, int maxPerIp) {
-        return maxPerIp > 0 && cache.getCount(key(ip)) >= maxPerIp;
+    public boolean isExcessive(String channel, String ip, int maxPerIp) {
+        return maxPerIp > 0 && cache.getCount(key(channel, ip)) >= maxPerIp;
     }
 
-    private String key(String ip) {
+    private String key(String channel, String ip) {
         // 分隔符不用冒号，避免与 IPv6 键混淆
-        return IpAddresses.throttleKey(ip, ipv6PrefixLength) + '|' + LocalDate.now(clock);
+        return channel + '|' + IpAddresses.throttleKey(ip, ipv6PrefixLength) + '|' + LocalDate.now(clock);
     }
 }

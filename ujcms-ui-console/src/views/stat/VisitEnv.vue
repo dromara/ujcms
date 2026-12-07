@@ -2,9 +2,10 @@
 import { onMounted, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import dayjs from 'dayjs';
-import echarts, { type ECOption } from '@/utils/echarts';
+import echarts from '@/utils/echarts';
 import { queryDeviceStat, queryOsStat, queryBrowserStat } from '@/api/stat';
 import { enumParam, useRouteState } from '@/composables/useRouteState';
+import { visitPieOption } from './visitPie';
 
 const { t, n } = useI18n();
 
@@ -44,20 +45,12 @@ const deviceChartRef = shallowRef<HTMLElement>();
 const initDeviceChart = async (range: string) => {
   const list = await queryDeviceStat({ begin: getBeginByDateRange(range), end: getEndByDateRange(range) });
   const total = list.reduce((acc, curr) => acc + Number(curr.pvCount), 0);
-  const option: ECOption = {
-    title: { text: t('visitDevice.name'), textStyle: { color: '#909399', fontWeight: 'normal', fontSize: 16 } },
-    tooltip: { trigger: 'item', valueFormatter: (value: any) => n((value * 100) / total, 'decimal') + '%' },
-    legend: { type: 'scroll', orient: 'vertical', right: '10%', top: 16, bottom: 16 },
-    series: [
-      {
-        name: t('visitDevice.name'),
-        type: 'pie',
-        radius: '72%',
-        center: ['40%', '56%'],
-        data: list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
-      },
-    ],
-  };
+  const option = visitPieOption(
+    t('visitDevice.name'),
+    list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
+    (value) => n((value * 100) / total, 'decimal') + '%',
+    t('visit.noData'),
+  );
   const chartDom = deviceChartRef.value;
   if (chartDom == null) {
     return;
@@ -66,7 +59,8 @@ const initDeviceChart = async (range: string) => {
   if (chart == null) {
     chart = echarts.init(chartDom);
   }
-  chart.setOption(option);
+  // 不合并：有数据与无数据时的标题个数不同，合并会留下上一次的“暂无数据”
+  chart.setOption(option, true);
   window.addEventListener('resize', function () {
     chart?.resize();
   });
@@ -76,20 +70,12 @@ const osChartRef = shallowRef<HTMLElement>();
 const initOsChart = async (range: string) => {
   const list = await queryOsStat({ begin: getBeginByDateRange(range), end: getEndByDateRange(range) });
   const total = list.reduce((acc, curr) => acc + Number(curr.pvCount), 0);
-  const option: ECOption = {
-    title: { text: t('visitOs.name'), textStyle: { color: '#909399', fontWeight: 'normal', fontSize: 16 } },
-    tooltip: { trigger: 'item', valueFormatter: (value: any) => n((value * 100) / total, 'decimal') + '%' },
-    legend: { type: 'scroll', orient: 'vertical', right: '10%', top: 16, bottom: 16 },
-    series: [
-      {
-        name: t('visitOs.name'),
-        type: 'pie',
-        radius: '72%',
-        center: ['40%', '56%'],
-        data: list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
-      },
-    ],
-  };
+  const option = visitPieOption(
+    t('visitOs.name'),
+    list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
+    (value) => n((value * 100) / total, 'decimal') + '%',
+    t('visit.noData'),
+  );
   const chartDom = osChartRef.value;
   if (chartDom == null) {
     return;
@@ -98,7 +84,8 @@ const initOsChart = async (range: string) => {
   if (chart == null) {
     chart = echarts.init(chartDom);
   }
-  chart.setOption(option);
+  // 不合并：有数据与无数据时的标题个数不同，合并会留下上一次的“暂无数据”
+  chart.setOption(option, true);
   window.addEventListener('resize', function () {
     chart?.resize();
   });
@@ -108,20 +95,12 @@ const browserChartRef = shallowRef<HTMLElement>();
 const initBrowserChart = async (range: string) => {
   const list = await queryBrowserStat({ begin: getBeginByDateRange(range), end: getEndByDateRange(range) });
   const total = list.reduce((acc, curr) => acc + Number(curr.pvCount), 0);
-  const option: ECOption = {
-    title: { text: t('visitBrowser.name'), textStyle: { color: '#909399', fontWeight: 'normal', fontSize: 16 } },
-    tooltip: { trigger: 'item', valueFormatter: (value: any) => n((value * 100) / total, 'decimal') + '%' },
-    legend: { type: 'scroll', orient: 'vertical', right: '10%', top: 16, bottom: 16 },
-    series: [
-      {
-        name: t('visitBrowser.name'),
-        type: 'pie',
-        radius: '72%',
-        center: ['40%', '56%'],
-        data: list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
-      },
-    ],
-  };
+  const option = visitPieOption(
+    t('visitBrowser.name'),
+    list.map((item) => ({ value: Number(item.pvCount), name: item.name })),
+    (value) => n((value * 100) / total, 'decimal') + '%',
+    t('visit.noData'),
+  );
   const chartDom = browserChartRef.value;
   if (chartDom == null) {
     return;
@@ -130,7 +109,8 @@ const initBrowserChart = async (range: string) => {
   if (chart == null) {
     chart = echarts.init(chartDom);
   }
-  chart.setOption(option);
+  // 不合并：有数据与无数据时的标题个数不同，合并会留下上一次的“暂无数据”
+  chart.setOption(option, true);
   window.addEventListener('resize', function () {
     chart?.resize();
   });

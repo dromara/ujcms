@@ -6,11 +6,15 @@
     <result column="site_id_" jdbcType="BIGINT" property="siteId" />
   </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.core.domain.RoleOrg" />
   <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.core.domain.RoleOrg" />
+  <!-- 组织权限与站点无关（site_id_ 只记录在哪个站点勾选的）：按站点组织的子树取，再加前台组织（不在任何站点组织之下） -->
   <select id="listOrgByRoleId" resultType="long">
     select t.org_id_
     from ujcms_role_org t
     where t.role_id_ = #{roleId}
-    <if test="siteId != null">and t.site_id_ = #{siteId}</if>
+    <if test="ancestorOrgId != null">
+      and (t.org_id_ = #{memberOrgId}
+      or t.org_id_ in (select orgTree.descendant_id_ from ujcms_org_tree orgTree where orgTree.ancestor_id_ = #{ancestorOrgId}))
+    </if>
   </select>
   <delete id="deleteByOrgId" parameterType="long">
     delete
@@ -21,13 +25,28 @@
     delete
     from ujcms_role_org
     where role_id_ = #{roleId,jdbcType=BIGINT}
-    <if test="siteId != null">and site_id_ = #{siteId}</if>
   </delete>
+  <delete id="deleteByRoleIdAndAncestorOrgId">
+    delete
+    from ujcms_role_org
+    where role_id_ = #{roleId}
+    <if test="ancestorOrgId != null">
+      and (org_id_ = #{memberOrgId}
+      or org_id_ in (select orgTree.descendant_id_ from ujcms_org_tree orgTree where orgTree.ancestor_id_ = #{ancestorOrgId}))
+    </if>
+  </delete>
+  <!-- 站点删除时只删该站点私有角色的组织权限：全局角色在该站点勾选的组织与站点无关，照样有效（见 moveOffSite） -->
   <delete id="deleteBySiteId" parameterType="long">
     delete
     from ujcms_role_org
-    where site_id_ = #{siteId,jdbcType=BIGINT}
+    where role_id_ in (select r.id_ from ujcms_role r where r.site_id_ = #{siteId,jdbcType=BIGINT})
   </delete>
+  <!-- site_id_ 只记录在哪个站点勾选的，外键非空：站点删除时改记到另一个站点（默认站点删不了，总有另一个） -->
+  <update id="moveOffSite" parameterType="long">
+    update ujcms_role_org
+    set site_id_ = (select min(s.id_) from ujcms_site s where s.id_ &lt;&gt; #{siteId,jdbcType=BIGINT})
+    where site_id_ = #{siteId,jdbcType=BIGINT}
+  </update>
   <select id="select" parameterType="map" resultMap="ResultMap">
     select 
     <include refid="Column_List" />

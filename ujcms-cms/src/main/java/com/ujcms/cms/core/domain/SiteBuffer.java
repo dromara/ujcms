@@ -36,10 +36,10 @@ public class SiteBuffer implements Serializable {
     private Long views = 0L;
 
     /**
-     * 首页浏览次数
+     * 站点自身的浏览次数：“站点浏览计数”接口每调用一次加 1。默认主题在首页，以及搜索、标签等不属于栏目、文章、专题的页面调用它
      */
     @NotNull
-    @Schema(description="首页浏览次数")
+    @Schema(description="站点自身的浏览次数：“站点浏览计数”接口每调用一次加 1。默认主题在首页，以及搜索、标签等不属于栏目、文章、专题的页面调用它")
     private Long selfViews = 0L;
 
     /**

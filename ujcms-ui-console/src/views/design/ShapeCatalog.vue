@@ -106,8 +106,25 @@ const fieldRows = (fields: any): Array<any> => Object.entries(fields ?? {}).map(
           <el-descriptions-item v-if="detail.description" :label="$t('shape.description')" :span="2">{{ detail.description }}</el-descriptions-item>
         </el-descriptions>
 
-        <h4 class="mb-2 font-bold">{{ $t('shape.fields') }}</h4>
-        <el-table :data="fieldRows(detail.definition?.item)" size="small" class="mb-3">
+        <!-- 设置：运营在面板上填写的项；条目字段：面板手动维护的条目（有 item 的组件才有） -->
+        <h4 class="mb-2 font-bold">{{ $t('shape.settings') }}</h4>
+        <el-table :data="fieldRows(detail.definition?.settings)" size="small" class="mb-3">
+          <el-table-column property="name" :label="$t('shape.field.name')" width="130"></el-table-column>
+          <el-table-column property="type" :label="$t('shape.field.type')" width="110">
+            <template #default="{ row }">
+              <el-tag size="small">{{ row.type }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column property="required" :label="$t('shape.field.required')" width="70">
+            <template #default="{ row }">{{ $t(row.required ? 'yes' : 'no') }}</template>
+          </el-table-column>
+          <el-table-column :label="$t('shape.field.constraints')" show-overflow-tooltip>
+            <template #default="{ row }">{{ constraintSummary(row) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <h4 v-if="Object.keys(detail.definition?.item ?? {}).length > 0" class="mb-2 font-bold">{{ $t('shape.itemFields') }}</h4>
+        <el-table v-if="Object.keys(detail.definition?.item ?? {}).length > 0" :data="fieldRows(detail.definition?.item)" size="small" class="mb-3">
           <el-table-column property="name" :label="$t('shape.field.name')" width="130"></el-table-column>
           <el-table-column property="type" :label="$t('shape.field.type')" width="110">
             <template #default="{ row }">
@@ -133,7 +150,6 @@ const fieldRows = (fields: any): Array<any> => Object.entries(fields ?? {}).map(
             <div class="py-3 text-gray-400">{{ $t('shape.usage.empty') }}</div>
           </template>
         </el-table>
-
       </template>
     </el-drawer>
   </div>

@@ -1,3 +1,4 @@
+import { inBackground } from '@/utils/request';
 import { defineStore } from 'pinia';
 import { queryConversationUnreadCount } from '@/api/interaction';
 
@@ -22,7 +23,7 @@ export const useMessageStore = defineStore('ujcmsMessageStore', {
         return;
       }
       this.fetchUnreadCount();
-      this.pollingTimer = setInterval(() => this.fetchUnreadCount(), 60000);
+      this.pollingTimer = setInterval(() => inBackground(() => this.fetchUnreadCount()), 60000);
     },
     stopPolling() {
       if (this.pollingTimer != null) {

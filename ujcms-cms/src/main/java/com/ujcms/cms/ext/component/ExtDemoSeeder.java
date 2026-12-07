@@ -1,5 +1,6 @@
 package com.ujcms.cms.ext.component;
 
+import com.ujcms.cms.core.service.ChannelService;
 import com.ujcms.cms.core.support.FirstInitSeeder;
 import com.ujcms.cms.ext.domain.MessageBoard;
 import com.ujcms.cms.ext.domain.MessageBoardType;
@@ -25,15 +26,21 @@ import java.util.List;
 public class ExtDemoSeeder implements FirstInitSeeder {
     private final MessageBoardService messageBoardService;
     private final MessageBoardTypeService messageBoardTypeService;
+    private final ChannelService channelService;
 
     public ExtDemoSeeder(MessageBoardService messageBoardService,
-                         MessageBoardTypeService messageBoardTypeService) {
+                         MessageBoardTypeService messageBoardTypeService, ChannelService channelService) {
         this.messageBoardService = messageBoardService;
         this.messageBoardTypeService = messageBoardTypeService;
+        this.channelService = channelService;
     }
 
     @Override
     public void seed(Long siteId, Long userId) {
+        // 选了“空站点”（不导入主题种子）的站点一个栏目也没有：演示留言跟着示例内容走，空站点不要
+        if (channelService.countByCreated(siteId, null) == 0) {
+            return;
+        }
         List<MessageBoardType> types = messageBoardTypeService.selectList(
                 MessageBoardTypeArgs.of().siteId(siteId), 0, 1);
         if (types.isEmpty()) {

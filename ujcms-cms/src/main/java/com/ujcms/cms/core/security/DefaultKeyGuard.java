@@ -42,12 +42,12 @@ public class DefaultKeyGuard implements InitializingBean {
         }
         if (StringUtils.isBlank(dataSecretKey) || StaticProps.DEFAULT_DATA_SECRET_KEY.equals(dataSecretKey)) {
             throw new IllegalStateException("ujcms.security.reject-default-key 已开启，但 ujcms.data-secret-key "
-                    + "仍为内置默认值，请改为自定义的 16 字符密钥（见 runbook §2.2）。");
+                    + "仍为内置默认值，请改为自定义的 16 字符密钥。已经保存过数据的不能直接改，按手册《密钥管理》的“更换数据加密密钥”一节操作。");
         }
         if (StringUtils.isBlank(passwordPepper) || StaticProps.DEFAULT_PASSWORD_PEPPER.equals(passwordPepper)) {
             throw new IllegalStateException("ujcms.security.reject-default-key 已开启，但 ujcms.password-pepper "
                     + "仍为内置默认/空值，请改为自定义随机值（建议 ≥32 字符）。注意：变更密码胡椒会使历史口令失效，"
-                    + "统一重置流程见 runbook §2.2。");
+                    + "已有用户的按手册《密钥管理》的“更换密码胡椒值”一节操作。");
         }
     }
 }

@@ -1,10 +1,38 @@
 package com.ujcms.cms.core.web.api;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ujcms.cms.core.component.LoginOutcome;
+import com.ujcms.cms.core.component.LoginService;
+import com.ujcms.cms.core.domain.LoginLog;
+import com.ujcms.cms.core.domain.LoginSession;
+import com.ujcms.cms.core.domain.User;
+import com.ujcms.cms.core.security.LoginTokens;
+import com.ujcms.cms.core.security.LoginTokens.AppToken;
+import com.ujcms.cms.core.security.TokenSigner;
+import com.ujcms.cms.core.service.LoginLogService;
+import com.ujcms.cms.core.service.LoginSessionService;
+import com.ujcms.cms.core.service.LoginSessionService.RefreshOutcome;
+import com.ujcms.cms.core.service.UserService;
+import com.ujcms.cms.core.support.Props;
+import com.ujcms.cms.core.web.api.JwtAuthController.JwtTokenResult;
+import com.ujcms.common.security.jwt.JwtProperties;
+import com.ujcms.common.web.Responses;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import java.time.OffsetDateTime;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyShort;
@@ -13,370 +41,285 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.nio.charset.StandardCharsets;
-
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.http.ResponseEntity;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-
-import com.nimbusds.jose.jwk.JWKSet;
-import com.nimbusds.jose.jwk.OctetSequenceKey;
-import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
-import com.ujcms.cms.core.component.JwtAuthService;
-import com.ujcms.cms.core.component.SmsCodeSender;
-import com.ujcms.cms.core.domain.Config;
-import com.ujcms.cms.core.domain.LoginLog;
-import com.ujcms.cms.core.domain.ShortMessage;
-import com.ujcms.cms.core.domain.User;
-import com.ujcms.cms.core.security.MfaTokenService;
-import com.ujcms.cms.core.security.TwoFactorGuard;
-import com.ujcms.cms.core.security.spi.SecondFactorProvider;
-import com.ujcms.cms.core.service.ConfigService;
-import com.ujcms.cms.core.service.LoginLogService;
-import com.ujcms.cms.core.service.ShortMessageService;
-import com.ujcms.cms.core.service.UserService;
-import com.ujcms.cms.core.support.Props;
-import com.ujcms.cms.core.support.SecurityProperties;
-import com.ujcms.common.captcha.CaptchaTokenService;
-import com.ujcms.common.captcha.IpLoginAttemptService;
-import com.ujcms.common.security.Secures;
-import com.ujcms.common.security.jwt.JwtProperties;
-import com.ujcms.common.sms.IpSmsCounterService;
-import com.ujcms.common.sms.SmsCooldownCache;
-import com.ujcms.common.web.Responses.Body;
-
 /**
- * Verifies the two-step second-factor login: the password is the first factor and is checked
- * first; only then is a challenge issued and a code sent — to the mobile registered on the account,
- * never to a number supplied by the caller. The challenge step must not reset any failure counter,
- * and a wrong code must count toward lockout exactly like a wrong password.
- *
- * <p>Without a web application context {@code Servlets.getMessage} falls back to the message key, so
- * the response message asserted here is the key itself.
+ * 应用的登录接口（docs/spec/login-session/plan.md D5）：登录成功开一个应用会话并返回它的令牌；刷新令牌每个只能用一次，
+ * 响应丢失时重复提交得到同一对令牌，作废之后再提交则结束会话并记入登录日志；退出只结束这一次登录。
+ * 鉴别步骤在 {@code LoginService}（见 {@code LoginServiceTest}），这里只看结果怎样交给客户端。
  */
 class JwtAuthControllerTest {
     private static final String SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    private static final String USERNAME = "editor";
-    private static final String RAW_PASSWORD = "pw";
-    private static final String ENCODED_PASSWORD = "encoded";
-    private static final String MOBILE = "13800138000";
-    private static final String IP = "127.0.0.1";
-    private static final long USER_ID = 2L;
-    private static final long MESSAGE_ID = 9L;
+    private static final String IP = "10.0.0.8";
 
-    private Config.Security security;
-    private User user;
-    private Secures.Pair sm2;
-
-    private UserService userService;
-    private LoginLogService loginLogService;
-    private IpLoginAttemptService ipLoginAttemptService;
-    private CaptchaTokenService captchaTokenService;
-    private SecondFactorProvider secondFactorProvider;
-    private ShortMessageService shortMessageService;
-    private MfaTokenService mfaTokenService;
-    private SecurityProperties securityProperties;
+    private final JwtProperties properties = new JwtProperties();
+    private final LoginService loginService = mock(LoginService.class);
+    private final LoginSessionService loginSessionService = mock(LoginSessionService.class);
+    private final UserService userService = mock(UserService.class);
+    private final LoginLogService loginLogService = mock(LoginLogService.class);
+    private final User alice = new User();
+    private final LoginSession session = new LoginSession();
+    private final MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/jwt/login");
+    private LoginTokens loginTokens;
     private JwtAuthController controller;
 
     @BeforeEach
     void setUp() {
-        security = new Config.Security();
-        security.setTwoFactor(true);
-        security.setUserMaxAttempts(5);
-        Config.Sms sms = new Config.Sms();
-        sms.setProvider(Config.Sms.PROVIDER_ALIYUN);
-        Config config = mock(Config.class);
-        when(config.getSecurity()).thenReturn(security);
-        when(config.getSms()).thenReturn(sms);
-        ConfigService configService = mock(ConfigService.class);
-        when(configService.getUnique()).thenReturn(config);
-
-        sm2 = Secures.generateSm2QdKeyPair();
-        Props props = mock(Props.class);
-        when(props.getClientSm2PrivateKey()).thenReturn(sm2.getPrivateKey());
-
-        user = new User();
-        user.setId(USER_ID);
-        user.setUsername(USERNAME);
-        user.setPassword(ENCODED_PASSWORD);
-        user.setMobile(MOBILE);
-        userService = mock(UserService.class);
-        when(userService.selectByUsername(USERNAME)).thenReturn(user);
-        PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
-        when(passwordEncoder.matches(RAW_PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
-
-        loginLogService = mock(LoginLogService.class);
-        ipLoginAttemptService = mock(IpLoginAttemptService.class);
-        captchaTokenService = mock(CaptchaTokenService.class);
-        secondFactorProvider = mock(SecondFactorProvider.class);
-
-        shortMessageService = mock(ShortMessageService.class);
-        ShortMessage sent = new ShortMessage(ShortMessage.TYPE_MOBILE, MOBILE, "123456", IP,
-                ShortMessage.USAGE_MFA_LOGIN);
-        sent.setId(MESSAGE_ID);
-        when(shortMessageService.insertMobileMessage(anyString(), anyString(), anyString(), anyShort()))
-                .thenReturn(sent);
-        SmsCodeSender smsCodeSender = new SmsCodeSender(shortMessageService, mock(IpSmsCounterService.class),
-                mock(SmsCooldownCache.class));
-
-        SecretKey secretKey = new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSM3");
-        JwtEncoder encoder = new NimbusJwtEncoder(
-                new ImmutableJWKSet<>(new JWKSet(new OctetSequenceKey.Builder(secretKey).build())));
-        JwtProperties jwtProperties = new JwtProperties();
-        jwtProperties.setSecret(SECRET);
-        mfaTokenService = new MfaTokenService(encoder, secretKey, jwtProperties, 600);
-        JwtAuthService jwtAuthService = new JwtAuthService(jwtProperties, encoder, loginLogService, userService,
-                ipLoginAttemptService, props);
-
-        controller = new JwtAuthController(props, jwtProperties, secretKey, jwtAuthService);
-        controller.setConfigService(configService);
-        controller.setUserService(userService);
-        controller.setLoginLogService(loginLogService);
-        controller.setSecondFactorProvider(secondFactorProvider);
-        controller.setMfaTokenService(mfaTokenService);
-        securityProperties = new SecurityProperties();
-        controller.setTwoFactorGuard(new TwoFactorGuard(securityProperties, userService));
-        controller.setSmsCodeSender(smsCodeSender);
-        controller.setShortMessageService(shortMessageService);
-        controller.setPasswordEncoder(passwordEncoder);
-        controller.setCaptchaTokenService(captchaTokenService);
-        controller.setIpLoginAttemptService(ipLoginAttemptService);
-    }
-
-    private static MockHttpServletRequest request() {
-        MockHttpServletRequest request = new MockHttpServletRequest();
+        properties.setSecret(SECRET);
+        loginTokens = new LoginTokens(new TokenSigner(properties), properties);
+        controller = new JwtAuthController(new Props(), loginService, loginSessionService, loginTokens,
+                userService, loginLogService);
+        alice.setId(7L);
+        alice.setUsername("alice");
+        OffsetDateTime now = OffsetDateTime.now();
+        session.setId(200L);
+        session.setUserId(7L);
+        session.setType(LoginSession.TYPE_APP);
+        session.setSalt(LoginTokens.newSalt());
+        session.setGeneration(0);
+        session.setIdleExpires(now.plusDays(30));
+        session.setExpires(now.plusDays(365));
         request.setRemoteAddr(IP);
-        return request;
+        request.addHeader(HttpHeaders.USER_AGENT, "wx-miniprogram");
+        when(userService.select(7L)).thenReturn(alice);
+        when(loginSessionService.selectChecked(200L)).thenReturn(session);
+        when(loginSessionService.openApp(any(), anyString(), anyBoolean(), anyString(), any())).thenReturn(session);
     }
 
-    private ResponseEntity<Body> login(String rawPassword) {
+    private static JwtAuthController.LoginParams loginParams(boolean browser) {
         JwtAuthController.LoginParams params = new JwtAuthController.LoginParams();
-        params.username = USERNAME;
-        params.password = Secures.sm2Encrypt(rawPassword, sm2.getPublicKey());
-        return controller.login(params, request());
+        params.username = "alice";
+        params.password = "sm2-ciphertext";
+        params.browser = browser;
+        return params;
     }
 
-    private ResponseEntity<Body> mfaVerify(String mfaToken, String code) {
-        JwtAuthController.MfaVerifyParams params = new JwtAuthController.MfaVerifyParams();
-        params.mfaToken = mfaToken;
-        params.shortMessageId = MESSAGE_ID;
-        params.code = code;
-        return controller.mfaVerify(params, request());
+    private static JwtAuthController.RefreshTokenParams refreshParams(String refreshToken) {
+        JwtAuthController.RefreshTokenParams params = new JwtAuthController.RefreshTokenParams();
+        params.refreshToken = refreshToken;
+        return params;
     }
 
-    private ResponseEntity<Body> mfaSend(String mfaToken) {
-        JwtAuthController.MfaSendParams params = new JwtAuthController.MfaSendParams();
-        params.mfaToken = mfaToken;
-        return controller.mfaSend(params, request());
-    }
-
-    private static Body body(ResponseEntity<Body> response) {
-        Body body = response.getBody();
+    private static JwtTokenResult tokens(Responses.Body body) {
         assertNotNull(body);
-        return body;
+        assertEquals(Responses.Body.SUCCESS, body.getStatus());
+        return assertInstanceOf(JwtTokenResult.class, body.getResult());
     }
 
-    private static void assertFailure(String messageKey, ResponseEntity<Body> response) {
-        assertEquals(Body.FAILURE, body(response).getStatus());
-        assertEquals(messageKey, body(response).getMessage());
+    // region 登录
+
+    @Test
+    void aLoginOpensAnAppSessionAndReturnsItsTokens() throws Exception {
+        when(loginService.authenticate(any(), eq(LoginService.Policy.APP)))
+                .thenReturn(new LoginOutcome.Success(alice, LoginSession.METHOD_PASSWORD, false, 3));
+
+        JwtTokenResult result = tokens(controller.login(loginParams(false), request).getBody());
+
+        verify(loginSessionService).openApp(alice, LoginSession.METHOD_PASSWORD, false, IP, "wx-miniprogram");
+        AppToken access = LoginTokens.parseApp(result.accessToken());
+        AppToken refresh = LoginTokens.parseApp(result.refreshToken());
+        assertNotNull(access);
+        assertNotNull(refresh);
+        assertTrue(access.isAccess() && loginTokens.verify(access, session));
+        assertTrue(refresh.isRefresh() && loginTokens.verify(refresh, session));
+        assertEquals(properties.getExpiresSeconds(), result.expiresIn());
+        assertEquals(3, result.remainingDays());
+        // 这次登录最长还能保持的时间：会话的到期时间
+        assertTrue(result.refreshExpiresIn() > 364L * 24 * 3600 && result.refreshExpiresIn() <= 365L * 24 * 3600);
+        // 已经取消的字段不再出现
+        String json = new ObjectMapper().writeValueAsString(result);
+        assertFalse(json.contains("remembered"));
+        assertFalse(json.contains("refreshAuthExpiresIn"));
+        assertFalse(json.contains("sessionTimeout"));
     }
 
     @Test
-    void withoutTwoFactorACorrectPasswordCompletesLogin() {
-        security.setTwoFactor(false);
+    void theBrowserFlagAndTheClientAddressReachThePipeline() {
+        when(loginService.authenticate(any(), any()))
+                .thenReturn(new LoginOutcome.Success(alice, LoginSession.METHOD_PASSWORD, true, null));
+        org.mockito.ArgumentCaptor<LoginService.Attempt> attempt =
+                org.mockito.ArgumentCaptor.forClass(LoginService.Attempt.class);
 
-        Body body = body(login(RAW_PASSWORD));
+        controller.login(loginParams(true), request);
 
-        assertEquals(Body.SUCCESS, body.getStatus());
-        assertInstanceOf(JwtAuthController.JwtTokenResult.class, body.getResult());
-        verify(userService).loginSuccess(user.getExt(), IP);
-        verify(loginLogService).loginSuccess(USER_ID, USERNAME, IP);
+        verify(loginService).authenticate(attempt.capture(), eq(LoginService.Policy.APP));
+        assertTrue(attempt.getValue().browser());
+        assertEquals(IP, attempt.getValue().ip());
+        verify(loginSessionService).openApp(eq(alice), anyString(), eq(true), eq(IP), any());
     }
 
     @Test
-    void correctPasswordIssuesAChallengeWithoutTokensSmsOrCounterReset() {
-        Body body = body(login(RAW_PASSWORD));
+    void aFailedLoginOpensNoSession() {
+        when(loginService.authenticate(any(), any()))
+                .thenReturn(new LoginOutcome.Failure(-1, LoginLog.STATUS_PASSWORD_WRONG, "error.loginFailed"));
 
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_REQUIRED, body.getStatus());
-        JwtAuthController.SecondFactorChallenge challenge =
-                assertInstanceOf(JwtAuthController.SecondFactorChallenge.class, body.getResult());
-        // 口令通过后才提示验证码将发往哪个号码，且只给脱敏号码
-        assertEquals("138****8000", challenge.maskedMobile());
-        assertNotNull(mfaTokenService.verify(challenge.mfaToken()));
-        // 第一步不得清零失败计数：否则持有口令者可在两次验证码猜测之间重置锁定计数
-        verify(userService, never()).loginSuccess(any(), anyString());
-        verify(ipLoginAttemptService, never()).success(anyString());
-        verify(loginLogService, never()).loginSuccess(anyLong(), anyString(), anyString());
-        // 验证码由客户端凭挑战令牌另行请求发送
-        verify(shortMessageService, never()).sendMobileMessage(anyString(), anyString(), any());
-    }
+        Responses.Body body = controller.login(loginParams(false), request).getBody();
 
-    @Test
-    void breakGlassPropertySkipsTheSecondFactorButStillRequiresThePassword() {
-        // 运维以 --ujcms.security.disable-two-factor=true 重启：后台开关仍为开启，登录只校验口令
-        securityProperties.setDisableTwoFactor(true);
-
-        assertEquals(Body.FAILURE, body(login("wrong")).getStatus());
-
-        Body body = body(login(RAW_PASSWORD));
-        assertEquals(Body.SUCCESS, body.getStatus());
-        assertInstanceOf(JwtAuthController.JwtTokenResult.class, body.getResult());
-    }
-
-    @Test
-    void breakGlassLetsAnAccountWithoutMobileBackIn() {
-        // 应急开关要解决的正是这种情况：管理员没有可用的手机号码，进不了后台去纠正
-        securityProperties.setDisableTwoFactor(true);
-        user.setMobile(null);
-
-        assertEquals(Body.SUCCESS, body(login(RAW_PASSWORD)).getStatus());
-    }
-
-    @Test
-    void wrongPasswordNeverReachesTheSecondFactor() {
-        ResponseEntity<Body> response = login("wrong");
-
-        assertEquals(Body.FAILURE, body(response).getStatus());
-        assertNull(body(response).getResult());
-        verify(ipLoginAttemptService).failure(IP);
-        verify(userService).loginFailure(eq(user.getExt()), anyInt());
-        verifyNoInteractions(secondFactorProvider);
-    }
-
-    @Test
-    void accountWithoutMobileFailsClosedWithAClearReason() {
-        user.setMobile(null);
-
-        assertFailure("error.twoFactorMobileMissing", login(RAW_PASSWORD));
-
-        verify(loginLogService).loginFailure(USER_ID, USERNAME, IP, LoginLog.STATUS_MOBILE_MISSING);
-        verify(userService, never()).loginSuccess(any(), anyString());
-    }
-
-    @Test
-    void captchaStepUpStillAppliesWhenTwoFactorIsOn() {
-        when(ipLoginAttemptService.isExcessive(IP, security.getIpCaptchaAttempts())).thenReturn(true);
-        when(captchaTokenService.validateCaptcha(any(), any())).thenReturn(false);
-
-        assertFailure("error.captchaIncorrect", login(RAW_PASSWORD));
-    }
-
-    @Test
-    void forcedPasswordChangeComesBeforeTheSecondFactor() {
-        security.setForceChangePasswordOnFirstLogin(true);
-        user.setPwdMustChange(true);
-
-        Body body = body(login(RAW_PASSWORD));
-
-        // 改密接口只需旧口令，先处理可避免白白消耗一条验证码
-        assertEquals(JwtAuthController.STATUS_PASSWORD_CHANGE_REQUIRED, body.getStatus());
+        assertNotNull(body);
+        assertEquals(Responses.Body.FAILURE, body.getStatus());
         assertNull(body.getResult());
+        verify(loginSessionService, never()).openApp(any(), anyString(), anyBoolean(), anyString(), any());
     }
 
     @Test
-    void codeIsSentToTheMobileRegisteredOnTheAccount() {
-        Body body = body(mfaSend(mfaTokenService.mint(USERNAME, true)));
+    void aRequiredPasswordChangeHandsOutTheChangeTokenOnly() {
+        when(loginService.authenticate(any(), any())).thenReturn(new LoginOutcome.ChangeRequired(alice,
+                LoginService.STATUS_PASSWORD_CHANGE_REQUIRED, "error.passwordChangeRequired", "change-token"));
 
-        assertEquals(Body.SUCCESS, body.getStatus());
-        JwtAuthController.MfaSendResult result =
-                assertInstanceOf(JwtAuthController.MfaSendResult.class, body.getResult());
-        assertEquals(MESSAGE_ID, result.shortMessageId());
-        assertEquals("138****8000", result.maskedMobile());
-        assertEquals(SmsCooldownCache.EXPIRES_SECONDS, result.cooldownSeconds());
-        assertEquals(6, result.codeLength());
-        verify(shortMessageService).sendMobileMessage(eq(MOBILE), anyString(), any());
-        verify(shortMessageService).insertMobileMessage(eq(MOBILE), anyString(), eq(IP),
-                eq(ShortMessage.USAGE_MFA_LOGIN));
+        Responses.Body body = controller.login(loginParams(false), request).getBody();
+
+        assertNotNull(body);
+        assertEquals(1010, body.getStatus());
+        assertEquals("change-token",
+                assertInstanceOf(JwtAuthController.PasswordChangeChallenge.class, body.getResult()).changeToken());
+        verify(loginSessionService, never()).openApp(any(), anyString(), anyBoolean(), anyString(), any());
     }
 
     @Test
-    void correctCodeCompletesLogin() {
-        when(secondFactorProvider.validate(eq(MOBILE), eq(MESSAGE_ID), eq("123456"), anyInt())).thenReturn(true);
+    void theSecondFactorStepKeepsTheAppCarrier() {
+        when(loginService.verifySecondFactor("mfa", LoginService.CARRIER_APP, 55L, "386521", IP))
+                .thenReturn(new LoginOutcome.Success(alice, LoginSession.METHOD_SMS, false, null));
+        JwtAuthController.MfaVerifyParams params = new JwtAuthController.MfaVerifyParams();
+        params.mfaToken = "mfa";
+        params.shortMessageId = 55L;
+        params.code = "386521";
 
-        Body body = body(mfaVerify(mfaTokenService.mint(USERNAME, true), "123456"));
+        tokens(controller.mfaVerify(params, request).getBody());
 
-        assertEquals(Body.SUCCESS, body.getStatus());
-        assertInstanceOf(JwtAuthController.JwtTokenResult.class, body.getResult());
-        verify(userService).loginSuccess(user.getExt(), IP);
-        verify(ipLoginAttemptService).success(IP);
-        verify(loginLogService).loginSuccess(USER_ID, USERNAME, IP);
+        verify(loginSessionService).openApp(alice, LoginSession.METHOD_SMS, false, IP, "wx-miniprogram");
+    }
+
+    // endregion
+
+    // region 刷新
+
+    @Test
+    void aRefreshRotatesToTheNextGeneration() {
+        String presented = loginTokens.refreshToken(session, 0);
+        when(loginSessionService.refresh(session, 0, IP)).thenAnswer(invocation -> {
+            session.setGeneration(1);
+            session.setAcknowledged(false);
+            return RefreshOutcome.ROTATED;
+        });
+
+        JwtTokenResult result = tokens(controller.refreshToken(refreshParams(presented), request).getBody());
+
+        assertNotEquals(presented, result.refreshToken());
+        assertEquals(1, LoginTokens.parseApp(result.refreshToken()).generation());
+        assertEquals(1, LoginTokens.parseApp(result.accessToken()).generation());
+        assertNull(result.remainingDays());
     }
 
     @Test
-    void wrongCodeCountsTowardLockoutLikeAWrongPassword() {
-        ShortMessage stillUsable = new ShortMessage();
-        when(shortMessageService.select(MESSAGE_ID)).thenReturn(stillUsable);
+    void aRepeatedRefreshReturnsTheSameRefreshToken() {
+        // 上一次刷新的响应没有到达客户端：客户端拿着上一代再来，得到与上一次完全相同的刷新令牌
+        session.setGeneration(1);
+        session.setAcknowledged(false);
+        String issuedLastTime = loginTokens.refreshToken(session, 1);
+        when(loginSessionService.refresh(session, 0, IP)).thenReturn(RefreshOutcome.REPEATED);
 
-        assertFailure("error.mobileMessageIncorrect", mfaVerify(mfaTokenService.mint(USERNAME, true), "000000"));
+        JwtTokenResult result = tokens(controller.refreshToken(refreshParams(loginTokens.refreshToken(session, 0)),
+                request).getBody());
 
-        verify(ipLoginAttemptService).failure(IP);
-        verify(userService).loginFailure(eq(user.getExt()), anyInt());
-        // 登录日志带用户 ID，便于审计是哪个账号在被猜验证码
-        verify(loginLogService).loginFailure(USER_ID, USERNAME, IP, LoginLog.STATUS_SHORT_MESSAGE_WRONG);
-        verify(userService, never()).loginSuccess(any(), anyString());
+        assertEquals(issuedLastTime, result.refreshToken());
     }
 
     @Test
-    void burnedCodeAsksForANewOneInsteadOfSayingIncorrect() {
-        ShortMessage burned = new ShortMessage();
-        burned.setStatus(ShortMessage.STATUS_EXCEEDED);
-        when(shortMessageService.select(MESSAGE_ID)).thenReturn(burned);
+    void aReusedRefreshTokenEndsTheLoginAndIsLogged() {
+        when(loginSessionService.refresh(session, 0, IP)).thenReturn(RefreshOutcome.REUSED);
 
-        assertFailure("error.mobileMessageExpired", mfaVerify(mfaTokenService.mint(USERNAME, true), "000000"));
+        Responses.Body body = controller.refreshToken(refreshParams(loginTokens.refreshToken(session, 0)), request)
+                .getBody();
+
+        assertNotNull(body);
+        assertEquals(Responses.Body.FAILURE, body.getStatus());
+        assertNull(body.getResult());
+        verify(loginLogService).loginFailure(7L, "alice", IP, LoginLog.STATUS_REFRESH_TOKEN_REUSED);
     }
 
     @Test
-    void lockedUserCanNeitherReceiveNorGuessCodes() {
-        user.getExt().setErrorCount(security.getUserMaxAttempts());
-        String mfaToken = mfaTokenService.mint(USERNAME, true);
+    void aLoginEndedMeanwhileIsRefusedWithoutAnAlarm() {
+        when(loginSessionService.refresh(session, 0, IP)).thenReturn(RefreshOutcome.ENDED);
 
-        assertFailure("error.userExcessiveAttempts", mfaSend(mfaToken));
-        assertFailure("error.userExcessiveAttempts", mfaVerify(mfaToken, "123456"));
+        Responses.Body body = controller.refreshToken(refreshParams(loginTokens.refreshToken(session, 0)), request)
+                .getBody();
 
-        verify(shortMessageService, never()).sendMobileMessage(anyString(), anyString(), any());
-        verifyNoInteractions(secondFactorProvider);
+        assertNotNull(body);
+        assertEquals(Responses.Body.FAILURE, body.getStatus());
+        verify(loginLogService, never()).loginFailure(anyLong(), anyString(), anyString(), anyShort());
     }
 
     @Test
-    void invalidChallengeTokenSendsTheClientBackToThePasswordStep() {
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_EXPIRED, body(mfaSend("not.a.jwt")).getStatus());
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_EXPIRED,
-                body(mfaVerify("not.a.jwt", "123456")).getStatus());
-        verifyNoInteractions(secondFactorProvider);
+    void onlyAGenuineRefreshTokenOfALiveLoginRefreshes() {
+        String access = loginTokens.accessToken(session, 0, OffsetDateTime.now().toEpochSecond() + 1800);
+        String forged = loginTokens.refreshToken(session, 0) + "x";
+        for (String token : new String[]{null, "garbage", "eyJhbGciOiJIUzI1NiJ9.e30.c2ln", access, forged}) {
+            Responses.Body body = controller.refreshToken(refreshParams(token), request).getBody();
+            assertNotNull(body);
+            assertEquals(Responses.Body.FAILURE, body.getStatus(), String.valueOf(token));
+        }
+        verify(loginSessionService, never()).refresh(any(), anyInt(), anyString());
+
+        // 已经结束的登录
+        session.setEnded(OffsetDateTime.now());
+        assertEquals(Responses.Body.FAILURE,
+                controller.refreshToken(refreshParams(loginTokens.refreshToken(session, 0)), request).getBody()
+                        .getStatus());
+        verify(loginSessionService, never()).refresh(any(), anyInt(), anyString());
     }
 
     @Test
-    void challengeIsVoidOnceTheUserIsDisabledOrLosesTheMobile() {
-        String mfaToken = mfaTokenService.mint(USERNAME, true);
+    void aDisabledAccountCannotRefresh() {
+        alice.setStatus(User.STATUS_LOCKED);
 
-        user.setMobile(" ");
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_EXPIRED, body(mfaSend(mfaToken)).getStatus());
+        Responses.Body body = controller.refreshToken(refreshParams(loginTokens.refreshToken(session, 0)), request)
+                .getBody();
 
-        user.setMobile(MOBILE);
-        user.setStatus(User.STATUS_LOCKED);
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_EXPIRED, body(mfaVerify(mfaToken, "123456")).getStatus());
+        assertNotNull(body);
+        assertEquals(Responses.Body.FAILURE, body.getStatus());
+        verify(loginSessionService, never()).refresh(any(), anyInt(), anyString());
+    }
+
+    // endregion
+
+    // region 退出
+
+    @Test
+    void logoutEndsThisLoginOnly() {
+        when(loginSessionService.end(200L, LoginSession.END_LOGOUT)).thenReturn(true);
+
+        Responses.Body body = controller.logout(refreshParams(loginTokens.refreshToken(session, 0)), request)
+                .getBody();
+
+        assertNotNull(body);
+        assertEquals(Responses.Body.SUCCESS, body.getStatus());
+        verify(loginSessionService).end(200L, LoginSession.END_LOGOUT);
+        // 别处的登录不受影响：不结束这个账号的全部会话
+        verify(loginSessionService, never()).endAll(anyLong(), anyShort());
+        verify(loginLogService).logout(7L, IP);
     }
 
     @Test
-    void accessTokenCannotStandInForAChallengeToken() {
-        security.setTwoFactor(false);
-        JwtAuthController.JwtTokenResult tokens =
-                assertInstanceOf(JwtAuthController.JwtTokenResult.class, body(login(RAW_PASSWORD)).getResult());
-        security.setTwoFactor(true);
+    void loggingOutAnAlreadyEndedLoginWritesNoLog() {
+        // 拿着旧令牌的人不能反复往登录日志里写
+        when(loginSessionService.end(200L, LoginSession.END_LOGOUT)).thenReturn(false);
 
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_EXPIRED,
-                body(mfaVerify(tokens.accessToken(), "123456")).getStatus());
-        assertEquals(JwtAuthController.STATUS_SECOND_FACTOR_EXPIRED,
-                body(mfaVerify(tokens.refreshToken(), "123456")).getStatus());
+        Responses.Body body = controller.logout(refreshParams(loginTokens.refreshToken(session, 0)), request)
+                .getBody();
+
+        assertNotNull(body);
+        assertEquals(Responses.Body.SUCCESS, body.getStatus());
+        verify(loginLogService, never()).logout(anyLong(), anyString());
     }
+
+    @Test
+    void logoutWithAnInvalidTokenDoesNothing() {
+        assertEquals(Responses.Body.SUCCESS,
+                controller.logout(refreshParams("garbage"), request).getBody().getStatus());
+
+        verify(loginSessionService, never()).end(anyLong(), anyShort());
+        verify(loginLogService, never()).logout(anyLong(), anyString());
+    }
+
+    // endregion
 }

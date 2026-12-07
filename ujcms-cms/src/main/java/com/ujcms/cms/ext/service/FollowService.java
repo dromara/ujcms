@@ -7,6 +7,7 @@ import com.ujcms.cms.core.listener.ArticleDeleteListener;
 import com.ujcms.cms.core.listener.ChannelDeleteListener;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
 import com.ujcms.cms.core.listener.UserDeleteListener;
+import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.UserService;
 import com.ujcms.cms.ext.domain.Follow;
 import com.ujcms.cms.ext.domain.Notification;
@@ -48,13 +49,15 @@ public class FollowService implements ArticleDeleteListener, ChannelDeleteListen
     private final UserService userService;
     private final FollowMapper mapper;
     private final SnowflakeSequence snowflakeSequence;
+    private final ConfigService configService;
 
     public FollowService(NotificationService notificationService, UserService userService,
-                         FollowMapper mapper, SnowflakeSequence snowflakeSequence) {
+                         FollowMapper mapper, SnowflakeSequence snowflakeSequence, ConfigService configService) {
         this.notificationService = notificationService;
         this.userService = userService;
         this.mapper = mapper;
         this.snowflakeSequence = snowflakeSequence;
+        this.configService = configService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -77,7 +80,8 @@ public class FollowService implements ArticleDeleteListener, ChannelDeleteListen
         if (userRef) {
             // 新增粉丝：同步单条通知被关注用户。与好友申请/通过通知同一事务发送，唯一键兜底回滚时通知一并回滚
             notificationService.send(Notification.TYPE_FOLLOW_USER, bean.getToUserId(), userId,
-                    followerName(userId), null, "/users/" + userId);
+                    followerName(userId), null,
+                    StringUtils.defaultString(configService.getUnique().getContextPath()) + "/users/" + userId);
         }
     }
 

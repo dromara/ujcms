@@ -31,6 +31,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.ujcms.cms.core.composition.SeedAssetCopier;
 import com.ujcms.cms.core.domain.generated.GeneratedSite;
 import com.ujcms.cms.core.support.Anchor;
 import com.ujcms.cms.core.support.Constants;
@@ -64,7 +65,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
      * <p>
      * 动态地址用于拼接动态页面地址，如留言、搜索页面等。PC站和手机站可拥有不同域名，所以不带域名信息。
      */
-    @Schema(description = "动态地址，含部署路径、子目录，不含域名、端口。如：{@code /contextPath/subDir}")
+    @Schema(description = "动态地址，含部署路径、子目录，不含域名、端口。如：`/contextPath/subDir`；部署在根路径的主站点为空字符串")
     public String getDy() {
         UrlBuilder buff = UrlBuilder.of()
                 .appendPath(getConfig().getContextPath());
@@ -77,7 +78,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     /**
      * 获取 API 接口地址。如：{@code /contextPath/frontend}
      */
-    @Schema(description = "API 接口地址。如：{@code /contextPath/frontend}")
+    @Schema(description = "模板中调用接口的地址（`/frontend`，使用登录会话），含部署路径。如：`/frontend`、`/contextPath/frontend`")
     public String getApi() {
         return UrlBuilder.of()
                 .appendPath(getConfig().getContextPath())
@@ -96,6 +97,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         return linkUrl;
     }
 
+    @Schema(description = "首页模板路径，不含扩展名：站点ID/主题名/templates/index，如：`/1/default/templates/index`。手机端访问时取手机端主题的")
     public String getTemplate() {
         return assembleTemplate(getTemplateName());
     }
@@ -175,9 +177,12 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
      */
     @Schema(description = "模板资源路径。如：/themes/1/default/assets")
     public String getAssetsPath() {
+        String storageUrl = getConfig().getTemplateStorage().getUrl();
+        // 模板存储点的访问路径是完整地址（对象存储、FTP）时不加上下文路径
+        boolean absolute = Strings.CS.startsWithAny(storageUrl, "http://", "https://", "//");
         return UrlBuilder.of()
-                .appendPath(getConfig().getContextPath())
-                .appendPath(getConfig().getTemplateStorage().getUrl())
+                .appendPath(absolute ? null : getConfig().getContextPath())
+                .appendPath(storageUrl)
                 .appendPath("/" + (Contexts.isMobile() ? getMobileThemeKey() : getThemeKey()))
                 .appendPath(Constants.TEMPLATE_ASSETS)
                 .toString();
@@ -210,7 +215,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         return parents;
     }
 
-    @Schema(description = "站点层级名称。从一级栏目到当前栏目的名称列表")
+    @Schema(description = "站点层级名称。从一级站点到当前站点的名称列表")
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     public List<String> getNames() {
         return getPaths().stream().map(GeneratedSite::getName).toList();
@@ -229,7 +234,9 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     public List<String> getAttachmentUrls(Model model) {
         List<String> urls = new ArrayList<>();
         Optional.ofNullable(getLogo()).ifPresent(urls::add);
-        // 获取正文中的附件url
+        // 水印图片：被清理后上传的图片不再加水印
+        Optional.ofNullable(getWatermark().getOverlay()).filter(overlay -> !overlay.isBlank()).ifPresent(urls::add);
+        // 获取自定义字段中的url
         urls.addAll(model.getUrlsFromMap(getCustoms()));
         return urls;
     }
@@ -238,14 +245,17 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         return !getTheme().equals(getMobileTheme());
     }
 
+    @Schema(description = "站点是否正常：`status` 为 `0` 时为 `true`")
     public boolean isEnabled() {
         return getStatus() == STATUS_NORMAL;
     }
 
+    @Schema(description = "站点是否已关闭：`status` 为 `1` 时为 `true`，与 `enabled` 相反")
     public boolean isDisabled() {
         return !isEnabled();
     }
 
+    @Schema(description = "是否生成静态页：站点正常且静态页设置中开启了静态化时为 `true`")
     public boolean isHtmlEnabled() {
         return isEnabled() && getHtml().isEnabled();
     }
@@ -330,6 +340,24 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     }
 
     /**
+     * 安装在根目录时写入的演示种子资源，在应用改为子路径部署后按当前路径显示。
+     * 附件表和文章保留导入时的地址，继续按该值维护引用和重新导出。
+     */
+    @Nullable
+    public String seedAssetUrl(@Nullable String url) {
+        String contextPath = getConfig().getContextPath();
+        if (url == null || !url.startsWith("/") || url.startsWith("//") || StringUtils.isBlank(contextPath)) {
+            return url;
+        }
+        Config.Storage storage = getConfig().getUploadStorage();
+        if (storage.getType() == Config.Storage.TYPE_LOCAL && Strings.CS.startsWith(storage.getPath(), SLASH)
+                && url.startsWith(storage.getUrl() + SeedAssetCopier.THEME_SEED_DIR)) {
+            return StringUtils.stripEnd(contextPath, SLASH) + url;
+        }
+        return url;
+    }
+
+    /**
      * 站内资源地址转绝对地址（模板与 sitemap、JSON-LD 共用）：上传文件默认存为根相对路径（{@code /uploads/...}），
      * 补站点动态地址的 origin（{@code scheme://host[:port]}，不含上下文路径与子目录）；已是绝对地址
      * （含配置为 CDN 的上传前缀）原样返回；协议相对地址补协议；其它相对路径无法判定，返回 {@code null}。
@@ -340,7 +368,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
      */
     @Nullable
     public String absoluteUrl(@Nullable String url) {
-        return toAbsoluteUrl(getDynamicFullUrl(), url);
+        return toAbsoluteUrl(getDynamicFullUrl(), seedAssetUrl(url));
     }
 
     /**
@@ -368,6 +396,16 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
             return origin.substring(0, origin.indexOf(':') + 1) + trimmed;
         }
         return trimmed.startsWith("/") ? origin + trimmed : null;
+    }
+
+    /**
+     * 站点地址的来源（{@code scheme://host[:port]}），如 {@code https://www.example.com}。无法解析时返回 {@code null}
+     *
+     * @param dynamicFullUrl 站点完整动态地址（{@link #getDynamicFullUrl()}）
+     */
+    @Nullable
+    public static String originOf(@Nullable String dynamicFullUrl) {
+        return origin(dynamicFullUrl);
     }
 
     /**
@@ -489,6 +527,8 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         return getStaticPath(true, path);
     }
 
+    @Schema(description = "本站静态页在静态页存储中的目录，不以 `/` 开头：子目录站点为子目录，如 `en`；开启多域名时前面加域名，"
+            + "如 `www.example.com/en`。没有子目录的站点为空字符串")
     public String getStaticBase() {
         return getStaticPath(false, "");
     }
@@ -666,6 +706,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     @Nullable
     private Contribute contribute;
 
+    @Schema(description = "投稿设置：是否开启会员投稿、每人每天的投稿上限、是否允许图片")
     @Valid
     public Contribute getContribute() {
         if (contribute != null) {
@@ -852,6 +893,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     @Nullable
     private Ai ai;
 
+    @Schema(description = "AI设置：写作助手、智能SEO、内容筛查、回复拟稿、预翻译、相关文章推荐的开关，AI审核的模式与阈值，以及每日 token 配额")
     @Valid
     public Ai getAi() {
         if (ai != null) {
@@ -878,26 +920,12 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     }
 
     /**
-     * AI设置原始 JSON 字段。映射 ujcms_site.ai_settings_，不放入 GeneratedSite（generated 文件不手工编辑）
-     */
-    @Nullable
-    private String aiSettings;
-
-    @Nullable
-    public String getAiSettings() {
-        return aiSettings;
-    }
-
-    public void setAiSettings(@Nullable String aiSettings) {
-        this.aiSettings = aiSettings;
-    }
-
-    /**
      * GEO设置。整体 JSON 存于 geo_settings_，镜像AI设置的处理方式（见 docs/spec/ai/geo.md §3.1）
      */
     @Nullable
     private Geo geo;
 
+    @Schema(description = "GEO设置：JSON-LD 结构化数据、llms.txt、robots.txt 与搜索引擎推送")
     @Valid
     public Geo getGeo() {
         if (geo != null) {
@@ -924,27 +952,13 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
     }
 
     /**
-     * GEO设置原始 JSON 字段。映射 ujcms_site.geo_settings_，不放入 GeneratedSite（generated 文件不手工编辑）
-     */
-    @Nullable
-    private String geoSettings;
-
-    @Nullable
-    public String getGeoSettings() {
-        return geoSettings;
-    }
-
-    public void setGeoSettings(@Nullable String geoSettings) {
-        this.geoSettings = geoSettings;
-    }
-
-    /**
      * 固定链接设置。整体 JSON 存于 permalink_settings_，镜像 AI 设置的处理方式（docs/spec/permalinks/plan.md D5）。
      * 列表接口需可见（文章表单据此决定是否显示别名字段），故不加 {@code @JsonView(Views.Whole)}
      */
     @Nullable
     private Permalink permalink;
 
+    @Schema(description = "固定链接设置：文章地址的形态，以及自动生成别名时中文标题是否转为拼音。站点列表接口也返回")
     @Valid
     public Permalink getPermalink() {
         if (permalink != null) {
@@ -970,25 +984,11 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         }
     }
 
-    /**
-     * 固定链接设置原始 JSON 字段。映射 ujcms_site.permalink_settings_，不放入 GeneratedSite（generated 文件不手工编辑）
-     */
-    @Nullable
-    private String permalinkSettings;
-
-    @Nullable
-    public String getPermalinkSettings() {
-        return permalinkSettings;
-    }
-
-    public void setPermalinkSettings(@Nullable String permalinkSettings) {
-        this.permalinkSettings = permalinkSettings;
-    }
-
     @Nullable
     private transient Map<String, Object> editor;
 
-    @JsonView(Views.Whole.class)
+    // 列表接口需可见：控制台的“一键排版”按当前站点（取自站点列表接口）的排版规则执行，故不加 @JsonView(Views.Whole)
+    @Schema(description = "编辑器设置：控制台富文本编辑器“一键排版”的规则（字体、字号、行高、空行处理等）。未设置时为空对象")
     public Map<String, Object> getEditor() {
         if (editor != null) {
             return editor;
@@ -1316,6 +1316,9 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         @SuppressWarnings("java:S1075")
         public static final String MOBILE_PATH = "/m";
 
+        /**
+         * 是否开启静态化且自动生成：`enabled` 与 `auto` 都为 `true` 时为 `true`
+         */
         public boolean isEnabledAndAuto() {
             return this.enabled && this.auto;
         }
@@ -1773,12 +1776,14 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
          */
         @Nullable
         @Length(max = 255)
+        @Pattern(regexp = "^$|^(http|/).*$")
         private String helpUrl;
         /**
          * 长者专版/关怀版页面地址；留空使用工具条内置关怀模式
          */
         @Nullable
         @Length(max = 255)
+        @Pattern(regexp = "^$|^(http|/).*$")
         private String elderUrl;
 
         public boolean isEnabled() {
@@ -1847,7 +1852,8 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         public static final String ARTICLE_SLUG = "slug";
 
         /**
-         * 文章固定链接形态
+         * 文章固定链接形态：`id` 数字型（如 `/article/123`）、`id-slug` 混合型（如 `/article/123-hello`，默认）、
+         * `slug` 别名型（如 `/article/hello`）。开启静态化时文章地址以静态页设置的文章路径为准
          */
         @NotNull
         @Pattern(regexp = "^(id|id-slug|slug)$")
@@ -2013,7 +2019,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         @Max(100)
         private int autoApproveBelow = 20;
         /**
-         * 自动拦截阈值。置信度高于该值自动拦截，仅自动处置模式生效。须大于自动通过阈值
+         * 自动拦截阈值。置信度不低于该值自动拦截，仅自动处置模式生效。须大于自动通过阈值
          */
         @Min(0)
         @Max(100)
@@ -2152,6 +2158,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
          * robots.txt 自定义内容。非空则原样输出并忽略生成规则；自身未含 {@code Sitemap:} 行时才追加 Sitemap 行。
          * 长度上限与控制台 textarea 的 maxlength 一致
          */
+        @Schema(description = "robots.txt 自定义内容，最长 30000 个字符。不为空时原样输出，不再按规则生成；内容里没有 `Sitemap:` 行时才在末尾追加 Sitemap 行")
         @Nullable
         @Length(max = 30000)
         private String robotsCustom;
@@ -2159,17 +2166,22 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
          * 禁止抓取的AI爬虫 User-agent 列表。拒绝名单：未列出的默认允许（GEO 默认欢迎AI爬虫收录）。
          * 每项限定 robots.txt product token 字符集：一个换行就能把一项拆成两条指令，故在入口校验
          */
+        @Schema(description = "禁止抓取的AI爬虫 User-agent 列表，最多 100 项，每项只能含字母、数字、下划线、点、连字符。"
+                + "未列出的AI爬虫默认允许抓取。默认为 `[\"Bytespider\"]`")
         @Size(max = 100)
         private List<@Pattern(regexp = AI_AGENT_PATTERN) String> disallowedAiAgents =
                 new ArrayList<>(List.of("Bytespider"));
         /**
          * 是否开启百度普通收录 API 推送（主动推送）：文章发布后自动提交文章地址（docs/spec/sitemap/plan.md D13）
          */
+        @Schema(description = "是否开启百度普通收录 API 推送（主动推送）：文章发布后自动向百度提交文章地址")
         private boolean baiduPushEnabled = false;
         /**
          * 百度推送接口调用地址：搜索资源平台「普通收录 → API提交」页面给出的完整地址（含 site 与 token 参数）。
          * 限定官方域名，防止把站内地址列表投递到任意主机
          */
+        @Schema(description = "百度推送接口调用地址：百度搜索资源平台“普通收录 → API提交”页面给出的完整地址，须为 `http(s)://data.zz.baidu.com/urls?…`。"
+                + "地址中含推送令牌，只在保存设置时提交，接口响应中不返回", accessMode = Schema.AccessMode.WRITE_ONLY)
         @Nullable
         @Length(max = 300)
         @Pattern(regexp = "^https?://data\\.zz\\.baidu\\.com/urls\\?.+$")
@@ -2181,6 +2193,7 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
         /**
          * IndexNow 密钥：8～128 位字母、数字、连字符。密钥文件由本站 {@code /indexnow-{key}.txt} 动态提供
          */
+        @Schema(description = "IndexNow 密钥：8～128 位字母、数字、连字符。本站以 `/indexnow-密钥.txt` 提供密钥文件")
         @Nullable
         @Pattern(regexp = "^[A-Za-z0-9-]{8,128}$")
         private String indexNowKey;
@@ -2254,6 +2267,14 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
 
         public void setBaiduPushEnabled(boolean baiduPushEnabled) {
             this.baiduPushEnabled = baiduPushEnabled;
+        }
+
+        /**
+         * 是否设置了百度推送接口地址。只在 HTTP 响应里输出（地址本身不回显，见 {@code HttpJsonMixins.SiteGeo}），不存库
+         */
+        @JsonIgnore
+        public boolean isBaiduPushUrlSet() {
+            return StringUtils.isNotBlank(baiduPushUrl);
         }
 
         @Nullable

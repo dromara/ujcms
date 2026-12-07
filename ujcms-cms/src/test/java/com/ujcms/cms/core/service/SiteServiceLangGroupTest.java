@@ -1,9 +1,11 @@
 package com.ujcms.cms.core.service;
 
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.mapper.OrgMapper;
 import com.ujcms.cms.core.mapper.SiteMapper;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
+import com.ujcms.common.web.exception.Http400Exception;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +14,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -30,7 +33,7 @@ class SiteServiceLangGroupTest {
     void setUp() {
         mapper = mock(SiteMapper.class);
         service = new SiteService(mock(HtmlSanitizeService.class), mock(AttachmentService.class),
-                mock(ModelService.class), mapper, mock(OrgMapper.class));
+                mock(ModelService.class), mapper, mock(OrgMapper.class), mock(CompositionCacheSync.class));
     }
 
     private static Site site(long id, String lang, Long langParentId) {
@@ -39,6 +42,24 @@ class SiteServiceLangGroupTest {
         site.setLang(lang);
         site.setLangParentId(langParentId);
         return site;
+    }
+
+    @Test
+    void aMasterCannotTakeALanguageItsVariantUses() {
+        // 主站点改语言：与组里的变体重复就拒绝（D089）
+        Site master = site(1L, "en", null);
+        when(mapper.countByLangGroupAndLang(1L, "en", 1L)).thenReturn(1);
+        Http400Exception e = assertThrows(Http400Exception.class, () -> service.validateAddress(master, false));
+        assertEquals("error.siteLangDuplicated", e.getCode());
+    }
+
+    @Test
+    void aMasterWithVariantsCannotJoinAnotherGroup() {
+        // 语言组只有一层：还有变体的主站点不能挂到别的组下（D089）
+        Site master = site(1L, "zh-CN", 9L);
+        when(mapper.countByLangParentId(1L)).thenReturn(2);
+        Http400Exception e = assertThrows(Http400Exception.class, () -> service.validateAddress(master, false));
+        assertEquals("error.siteLangMasterHasVariants", e.getCode());
     }
 
     @Test

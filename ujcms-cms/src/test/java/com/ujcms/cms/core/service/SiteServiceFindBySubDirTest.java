@@ -1,6 +1,7 @@
 package com.ujcms.cms.core.service;
 
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.mapper.OrgMapper;
 import com.ujcms.cms.core.mapper.SiteMapper;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
@@ -27,7 +28,7 @@ class SiteServiceFindBySubDirTest {
     void setUp() {
         mapper = mock(SiteMapper.class);
         service = new SiteService(mock(HtmlSanitizeService.class), mock(AttachmentService.class),
-                mock(ModelService.class), mapper, mock(OrgMapper.class));
+                mock(ModelService.class), mapper, mock(OrgMapper.class), mock(CompositionCacheSync.class));
     }
 
     private static Site site(long id) {

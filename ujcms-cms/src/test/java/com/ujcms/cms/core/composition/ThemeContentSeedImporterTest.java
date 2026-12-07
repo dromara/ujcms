@@ -129,6 +129,9 @@ class ThemeContentSeedImporterTest {
                 default -> List.of();
             };
         });
+        // 新建栏目的默认授权（导入与控制台新建同样授权）
+        when(channelService.defaultGrants(any(), any())).thenReturn(
+                new ChannelService.Grants(List.of(), List.of(), List.of(), List.of()));
         // 服务层插入：分配ID（模拟持久化）
         doAnswer(inv -> {
             Channel c = inv.getArgument(0);

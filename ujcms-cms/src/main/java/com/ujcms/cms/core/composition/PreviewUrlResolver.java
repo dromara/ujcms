@@ -14,6 +14,7 @@ import com.ujcms.cms.core.service.args.ChannelArgs;
 import com.ujcms.cms.core.service.args.TopicArgs;
 import com.ujcms.cms.core.support.Commercial;
 import com.ujcms.cms.core.support.UrlConstants;
+import com.ujcms.cms.ext.domain.Form;
 import com.ujcms.cms.ext.domain.FormType;
 import com.ujcms.cms.ext.service.FormService;
 import com.ujcms.cms.ext.service.FormTypeService;
@@ -29,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -397,7 +399,7 @@ public class PreviewUrlResolver {
 
     /**
      * FormType 反查候选（§3.3）。渲染同径 {@code FormT2Controller}：仅 {@code viewable} 类型；
-     * {@code /form-item/{id}} 以该类型最新表单数据行为代表（无数据行则无候选）。调用方已按 T2 门禁。
+     * {@code /form-item/{id}} 以该类型最新的已审核表单为代表（详情页只显示已审核的表单；无则无候选）。调用方已按 T2 门禁。
      */
     private void collectForms(List<Candidate> out, Site site, String template, int limit) {
         if (out.size() >= limit) {
@@ -418,7 +420,8 @@ public class PreviewUrlResolver {
                 return;
             }
             if (template.equals(type.getItemTemplate())) {
-                formService.selectList(FormArgs.of().siteId(site.getId()).typeId(type.getId()), 0, 1).stream()
+                formService.selectList(FormArgs.of().siteId(site.getId()).typeId(type.getId())
+                                .status(List.of(Form.STATUS_REVIEWED)), 0, 1).stream()
                         .findFirst().ifPresent(form -> out.add(new Candidate(KIND_FORM, type.getName(),
                                 sitePath(site, "/form-item/" + form.getId()), String.valueOf(form.getId()),
                                 template, null)));
@@ -579,28 +582,47 @@ public class PreviewUrlResolver {
         if (channelId != null) {
             ids = ids.contains(channelId) ? List.of(channelId) : List.of();
         }
-        if (ids.isEmpty()) {
-            return;
+        int window = Math.max(Math.max(limit, 1) * ARTICLE_OVERFETCH, ARTICLE_MIN_WINDOW);
+        Set<Long> seen = new HashSet<>();
+        if (!ids.isEmpty()) {
+            // 全站栏目皆候选时省去 IN 限定
+            List<Long> candidateChannelIds = ids.size() == channels.size() ? List.of() : ids;
+            ArticleArgs args = publishedArticleArgs(site, channelId, q);
+            if (!candidateChannelIds.isEmpty()) {
+                args.inChannelIds(candidateChannelIds);
+            }
+            addArticleCandidates(out, site, templates, variant, limit, seen,
+                    articleService.selectList(args, 0, window));
         }
-        // 全站栏目皆候选时省去 IN 限定
-        List<Long> candidateChannelIds = ids.size() == channels.size() ? List.of() : ids;
+        // 文章自己的“独立模板”（逐篇的列，可以直接反查）：模板只经文章选中、没有哪个栏目把它当文章模板时，
+        // 上面按栏目取不到这些文章
+        if (out.size() < limit) {
+            ArticleArgs args = publishedArticleArgs(site, channelId, q);
+            args.getQueryMap().put("In_@articleExt-articleTemplate", List.copyOf(templates));
+            addArticleCandidates(out, site, templates, variant, limit, seen,
+                    articleService.selectList(args, 0, window));
+        }
+    }
+
+    private static ArticleArgs publishedArticleArgs(Site site, @Nullable Long channelId, @Nullable String q) {
         ArticleArgs args = ArticleArgs.of().siteId(site.getId());
-        if (!candidateChannelIds.isEmpty()) {
-            args.inChannelIds(candidateChannelIds);
-        }
+        args.channelId(channelId);
         if (StringUtils.isNotBlank(q)) {
             args.containsTitle(q);
         }
         args.status(List.of(Article.STATUS_PUBLISHED));
         args.getQueryMap().put(QueryParser.ORDER_BY, "publishDate_desc");
-        List<Article> articles = articleService.selectList(args, 0,
-                Math.max(Math.max(limit, 1) * ARTICLE_OVERFETCH, ARTICLE_MIN_WINDOW));
+        return args;
+    }
+
+    private void addArticleCandidates(List<Candidate> out, Site site, Set<String> templates, @Nullable String variant,
+                                      int limit, Set<Long> seen, List<Article> articles) {
         for (Article article : articles) {
             if (out.size() >= limit) {
                 return;
             }
-            // 转向文章不渲染文章模板（控制器直接重定向），不作候选
-            if (StringUtils.isNotBlank(article.getLinkUrl())) {
+            // 两次取数可能取到同一篇；转向文章不渲染文章模板（控制器直接重定向），不作候选
+            if (!seen.add(article.getId()) || StringUtils.isNotBlank(article.getLinkUrl())) {
                 continue;
             }
             LayoutVariantService.EffectiveTemplate effective =

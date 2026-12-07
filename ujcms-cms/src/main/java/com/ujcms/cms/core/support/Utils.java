@@ -2,8 +2,10 @@ package com.ujcms.cms.core.support;
 
 import com.ujcms.common.security.Secures;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.Strings;
 import org.jspecify.annotations.Nullable;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 /**
  * 工具类
@@ -17,14 +19,14 @@ public class Utils {
      * @param id     文章ID
      * @param time   时间
      * @param secret 密钥
-     * @return 使用 SM3 对 secret.id.time 杂凑
+     * @return 以 secret 为密钥、对 id.time 计算的 HMAC-SM3（64 个十六进制字符）
      */
     public static String getDownloadKey(Long id, long time, String secret) {
-        return Secures.sm3Hex(secret + "." + id + "." + time);
+        return Secures.hmacSm3Hex(secret, id + "." + time);
     }
 
     /**
-     * 校验下载KEY是否合法
+     * 校验下载KEY是否合法。按常量时间比较，不因比较的耗时透露正确的前缀
      *
      * @param key    下载KEY
      * @param id     文章ID
@@ -32,11 +34,12 @@ public class Utils {
      * @param secret 密钥
      * @return 是否合法
      */
-    public static boolean validateDownloadKey(String key, Long id, long time, @Nullable String secret) {
-        if (StringUtils.isBlank(secret)) {
+    public static boolean validateDownloadKey(@Nullable String key, Long id, long time, @Nullable String secret) {
+        if (key == null || StringUtils.isBlank(secret)) {
             return false;
         }
-        return Strings.CS.equals(key, getDownloadKey(id, time, secret));
+        return MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8),
+                getDownloadKey(id, time, secret).getBytes(StandardCharsets.UTF_8));
     }
 
     private Utils() {

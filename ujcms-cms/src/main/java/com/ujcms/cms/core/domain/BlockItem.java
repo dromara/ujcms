@@ -53,6 +53,7 @@ public class BlockItem extends GeneratedBlockItem implements Anchor, OrderEntity
         List<String> urls = new ArrayList<>();
         Optional.ofNullable(getImage()).ifPresent(urls::add);
         Optional.ofNullable(getMobileImage()).ifPresent(urls::add);
+        Optional.ofNullable(getVideo()).ifPresent(urls::add);
         Model model = getBlockItemModel();
         if (model != null) {
             urls.addAll(model.getUrlsFromMap(getCustoms()));
@@ -109,11 +110,20 @@ public class BlockItem extends GeneratedBlockItem implements Anchor, OrderEntity
         return getBlock().getBlockItemModel();
     }
 
+    /**
+     * 关联的文章（由文章推送到区块的区块项），只含 `id`、`title`；没有关联文章时为空
+     */
     @Nullable
     @JsonIncludeProperties({"id", "title"})
     private Article article;
+    /**
+     * 所属区块，只含 `id`、`name`、`blockItemModelId`
+     */
     @JsonIncludeProperties({"id", "name", "blockItemModelId"})
     private Block block = new Block();
+    /**
+     * 所属站点，只含 `id`、`name`
+     */
     @JsonIncludeProperties({"id", "name"})
     private Site site = new Site();
 

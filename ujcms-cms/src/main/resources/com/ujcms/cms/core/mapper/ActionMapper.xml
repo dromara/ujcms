@@ -40,6 +40,11 @@
         else 0
         end as non_zero_exists
     </select>
+    <delete id="deleteByRef">
+        delete
+        from ujcms_action
+        where ref_type_ = #{refType} and ref_id_ = #{refId,jdbcType=BIGINT}
+    </delete>
     <delete id="deleteBySiteId">
         delete
         from ujcms_action

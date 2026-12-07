@@ -25,8 +25,11 @@ import java.util.zip.ZipInputStream;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
@@ -55,6 +58,7 @@ import com.ujcms.cms.core.composition.ThemeSeedImporter;
 import com.ujcms.cms.core.composition.ThemeSeedOrchestrator;
 import com.ujcms.cms.core.composition.ThemeSeedOrchestrator.SeedRunResult;
 import com.ujcms.cms.core.composition.ThemeSettingsService;
+import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.Placement;
@@ -100,8 +104,8 @@ import com.ujcms.common.web.PathResolver;
  * Templates live on the local filesystem under {@code Config.templateStorage.path}. The spec
  * commits to "private deployments" with no CDN or remote template store, so this service
  * resolves paths through Spring's {@link ResourceLoader} (matching {@code SiteController}'s
- * theme list) and operates directly on {@link File}. Non-local template storage is not
- * supported in Phase 5.
+ * theme list) and operates directly on {@link File}. Install, update, uninstall and copy refuse a
+ * non-local template storage ({@link #requireLocalTemplateStorage()}).
  *
  * <p>There is intentionally no auto-update path — operators uninstall and reinstall under a
  * different theme name to migrate (per design decision recorded in the plan).
@@ -244,6 +248,7 @@ public class ThemeInstallService {
      */
     public ThemeInstallReport install(MultipartFile zipPart, Long siteId, String themeName,
                                       @Nullable ActivateTarget activate, SeedScope seedScope) {
+        requireLocalTemplateStorage();
         Site site = requireSite(siteId);
         validateThemeName(themeName);
         long start = System.nanoTime();
@@ -264,6 +269,7 @@ public class ThemeInstallService {
      */
     public ThemeInstallReport install(Path zipFile, Long siteId, String themeName,
                                       @Nullable ActivateTarget activate, SeedScope seedScope) {
+        requireLocalTemplateStorage();
         Site site = requireSite(siteId);
         validateThemeName(themeName);
         long start = System.nanoTime();
@@ -342,16 +348,33 @@ public class ThemeInstallService {
             List<String> errors = manifestService.validateThemeArtifacts(siteId + "/" + themeName, themeDir);
             if (errors != null && !errors.isEmpty()) {
                 FileUtils.deleteQuietly(themeDir);
-                throw new ThemeInstallException("theme.install.error.compositionInvalid",
-                        "Theme composition artifacts are invalid: " + String.join("; ", errors));
+                throw ThemeInstallException.compositionInvalid(errors, themeDir);
             }
-            // 重扫并替换注册表快照（新主题的 shapes/pages/settings 生效）
+            // 种子文件同样在提交前校验（不论这次导不导种子）：否则激活之后导种子才抛错，主题已装好、激活
+            List<String> seedErrors = seedOrchestrator.validateSeeds(themeDir);
+            if (!seedErrors.isEmpty()) {
+                FileUtils.deleteQuietly(themeDir);
+                throw ThemeInstallException.seedInvalid(seedErrors);
+            }
+            // Only publish the installed theme to the registry after its version is persisted.
+            try {
+                recordThemeVersion(siteId, themeName, report.getMetadata());
+            } catch (RuntimeException e) {
+                try {
+                    FileUtils.deleteDirectory(themeDir);
+                } catch (IOException cleanupFailure) {
+                    e.addSuppressed(cleanupFailure);
+                }
+                reloadRegistry();
+                throw e;
+            }
             reloadRegistry();
-            recordThemeVersion(siteId, themeName, report.getMetadata());
 
             // 先激活后导种子（A2 调整）：内容种子的布局变体取值按站点目录（生效主题对）校验，
             // 激活在前才能让本主题声明的变体全量通过；构成种子不受此顺序影响。
             if (activate != null) {
+                // 与“激活”一致（D21）：原主题留下的孤立组件归档，重新被声明的归档组件恢复
+                applyPlacementPartition(partitionPlacements(siteId, resultingThemeKeys(site, themeName, activate)));
                 applyActivation(site, themeName, activate);
             }
             if (seedScope.includesComposition()) {
@@ -362,11 +385,11 @@ public class ThemeInstallService {
                 report.setSeed(seed);
                 // 未声明区域插槽的种子跳过明细并入安装报告 warnings（弃警不拒，H5）——控制台既有警告展示直接呈现
                 if (!seed.composition().undeclaredSlots().isEmpty()) {
-                    report.getWarnings().add("seed regions skipped — region slot not declared: "
+                    report.getWarnings().add(ThemeInstallReport.WARNING_UNDECLARED_SLOTS + "|"
                             + String.join(", ", seed.composition().undeclaredSlots()));
                 }
                 if (!seed.composition().sharedSlots().isEmpty()) {
-                    report.getWarnings().add("seed regions skipped — region is shared, seed it on the owner page: "
+                    report.getWarnings().add(ThemeInstallReport.WARNING_SHARED_SLOTS + "|"
                             + String.join(", ", seed.composition().sharedSlots()));
                 }
             }
@@ -399,7 +422,52 @@ public class ThemeInstallService {
      * @param toSiteId   目标站点ID（沙箱站点）
      * @param themeName  主题名称（裸名）
      */
+    /**
+     * 复制站点（连模板）之后登记新站点的主题：与安装、复制主题实例一样记录版本、复制主题设置，并在事务提交后重载构成注册表。
+     * 模板存储点不在本地时跳过（主题目录不在本机，注册表也读不到）。
+     *
+     * @param fromSiteId 源站点ID
+     * @param toSiteId   新站点ID
+     */
+    public void registerCopiedThemes(Long fromSiteId, Long toSiteId) {
+        if (configService.getUnique().getTemplateStorage().getType() != Config.Storage.TYPE_LOCAL) {
+            return;
+        }
+        File[] themeDirs = siteThemesDir(toSiteId).listFiles(File::isDirectory);
+        if (themeDirs == null) {
+            return;
+        }
+        for (File toDir : themeDirs) {
+            String themeName = toDir.getName();
+            if (!THEME_NAME.matcher(themeName).matches()) {
+                continue;
+            }
+            recordThemeVersion(toSiteId, themeName, readMetadata(toDir));
+            ThemeState fromState = themeStateMapper.selectByUnique(fromSiteId, themeName);
+            String settingsJson = fromState != null ? fromState.getSettingsJson() : null;
+            if (settingsJson != null && !settingsJson.isBlank()) {
+                ThemeState toState = themeSettingsService.getOrCreate(toSiteId, themeName);
+                toState.setSettingsJson(settingsJson);
+                toState.setModified(OffsetDateTime.now());
+                themeStateMapper.update(toState);
+                themeSettingsService.recordRefers(toState);
+            }
+        }
+        // 注册表是进程内快照：事务回滚时不该发布新站点的主题，提交后再重载
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    reloadRegistry();
+                }
+            });
+        } else {
+            reloadRegistry();
+        }
+    }
+
     public void copyThemeInstance(Long fromSiteId, Long toSiteId, String themeName) {
+        requireLocalTemplateStorage();
         validateThemeName(themeName);
         lifecycleLock.withSiteLock(fromSiteId, () -> {
             File fromDir = themeDir(fromSiteId, themeName);
@@ -420,8 +488,7 @@ public class ThemeInstallService {
             List<String> errors = manifestService.validateThemeArtifacts(toSiteId + "/" + themeName, toDir);
             if (errors != null && !errors.isEmpty()) {
                 FileUtils.deleteQuietly(toDir);
-                throw new ThemeInstallException("theme.install.error.compositionInvalid",
-                        "Theme composition artifacts are invalid: " + String.join("; ", errors));
+                throw ThemeInstallException.compositionInvalid(errors, toDir);
             }
             reloadRegistry();
             recordThemeVersion(toSiteId, themeName, readMetadata(toDir));
@@ -434,6 +501,7 @@ public class ThemeInstallService {
                 toState.setSettingsJson(settingsJson);
                 toState.setModified(OffsetDateTime.now());
                 themeStateMapper.update(toState);
+                themeSettingsService.recordRefers(toState);
             }
             logger.info("Theme instance copied: {}/{} -> {}/{}", fromSiteId, themeName, toSiteId, themeName);
         });
@@ -465,6 +533,7 @@ public class ThemeInstallService {
      * Guarded by the per-site lifecycle mutex.
      */
     public void uninstall(Long siteId, String themeName, UninstallDataPolicy dataPolicy) {
+        requireLocalTemplateStorage();
         validateThemeName(themeName);
         lifecycleLock.withSiteLock(siteId, () -> doUninstall(siteId, themeName, dataPolicy));
     }
@@ -487,6 +556,7 @@ public class ThemeInstallService {
         applyUninstallDataPolicy(siteId, themeName, dataPolicy);
         ThemeState state = themeStateMapper.selectByUnique(siteId, themeName);
         if (state != null) {
+            themeSettingsService.deleteRefers(state.getId());
             themeStateMapper.delete(state.getId());
         }
         try {
@@ -911,6 +981,7 @@ public class ThemeInstallService {
      */
     public UpdateReport update(MultipartFile zipPart, Long siteId, String themeName, SeedScope seedScope,
                                SeedOverwrite overwrite) {
+        requireLocalTemplateStorage();
         validateThemeName(themeName);
         File tempZip;
         try {
@@ -938,6 +1009,7 @@ public class ThemeInstallService {
      */
     public UpdateReport update(Path zipFile, Long siteId, String themeName, SeedScope seedScope,
                                SeedOverwrite overwrite) {
+        requireLocalTemplateStorage();
         validateThemeName(themeName);
         return lifecycleLock.withSiteLock(siteId, () ->
                 doUpdate(zipFile.toFile(), siteId, themeName, seedScope, overwrite));
@@ -957,6 +1029,8 @@ public class ThemeInstallService {
                 report = validator.validate(in, zipFile.length(), maxSizeBytes());
             }
             String sha256 = sha256Hex(zipFile);
+            // 同一主题才能更新：按主题清单的 themeName 比较（主题可以装在别的目录名下），两边都声明了才比较
+            requireSameTheme(readMetadata(themeDir), report.getMetadata(), themeName);
             // 版本兼容门槛（H2）：替换文件前拦下，旧版本原样保留
             requireVersionCompatible(report.getMetadata(), themeName);
             // 生效中的主题不可换成纯数据包（不变量：纯数据包永不处于激活态）；替换文件前拦下
@@ -973,8 +1047,12 @@ public class ThemeInstallService {
             // 候选快照校验门槛：暂存目录自洽才替换（§12.2 staged validation before replacement）
             List<String> errors = manifestService.validateThemeArtifacts(siteId + "/" + themeName, staging);
             if (errors != null && !errors.isEmpty()) {
-                throw new ThemeInstallException("theme.install.error.compositionInvalid",
-                        "New theme version's composition artifacts are invalid: " + String.join("; ", errors));
+                throw ThemeInstallException.compositionInvalid(errors, staging);
+            }
+            // 种子文件换包前校验：否则换包、记版本之后的种子对比才抛错，报成读写失败
+            List<String> seedErrors = seedOrchestrator.validateSeeds(staging);
+            if (!seedErrors.isEmpty()) {
+                throw ThemeInstallException.seedInvalid(seedErrors);
             }
             // 移旧到一旁 → 移入暂存 → 删旧备份（§12.2 / §21 Q12(d)）。此前是「删旧→移入」，一旦移入失败
             // 或期间崩溃，新旧两份都丢失；改为先备份旧目录、移入成功后才删备份，移入失败则回滚备份。
@@ -1112,14 +1190,31 @@ public class ThemeInstallService {
             manifestService.scanAll(RegistryReload.SOURCE_INSTALL, user == null ? null : user.getUsername());
         } catch (RuntimeException e) {
             // 重扫失败（如另一主题制品损坏）：保留旧快照，记录日志；新主题文件已就位且单独校验通过
-            logger.warn("Registry reload after theme op failed, old snapshot stays: {}", e.getMessage());
+            // ERROR：默认日志级别下 WARN 不输出，而旧定义继续生效是要排查的问题
+            logger.error("Registry reload after theme op failed, old snapshot stays: {}", e.getMessage());
         }
     }
 
-    private void recordThemeVersion(Long siteId, String themeName, @Nullable ThemeMetadata metadata) {
-        if (metadata != null && metadata.getVersion() != null) {
-            themeSettingsService.recordVersion(siteId, themeName, metadata.getVersion());
+    /**
+     * 更新版本时，上传的主题包必须是同一主题：否则目录整个换成另一个主题的文件，在用的站点立刻按另一个主题渲染
+     */
+    static void requireSameTheme(@Nullable ThemeMetadata installed, @Nullable ThemeMetadata uploaded,
+                                 String themeName) {
+        String installedName = installed != null ? installed.getThemeName() : null;
+        String uploadedName = uploaded != null ? uploaded.getThemeName() : null;
+        if (StringUtils.isNotBlank(installedName) && StringUtils.isNotBlank(uploadedName)
+                && !installedName.equals(uploadedName)) {
+            throw new ThemeInstallException("theme.install.error.themeMismatch",
+                    "The uploaded package is theme '" + uploadedName + "', not '" + installedName + "'.",
+                    uploadedName, themeName);
         }
+    }
+
+    /**
+     * 记下主题已安装（主题状态行）及其版本。没有版本的主题包也记：没有状态行的主题在画廊里显示为“未入主题包库”
+     */
+    private void recordThemeVersion(Long siteId, String themeName, @Nullable ThemeMetadata metadata) {
+        themeSettingsService.recordVersion(siteId, themeName, metadata != null ? metadata.getVersion() : null);
     }
 
     /**
@@ -1279,6 +1374,15 @@ public class ThemeInstallService {
      * Resolve {@code templates/{siteId}/{themeName}/} via the configured template storage.
      * Mirrors {@code SiteController.appendTheme} so the picker and installer agree on path.
      */
+    private File siteThemesDir(Long siteId) {
+        try {
+            return resourceLoader.getResource(templateStoragePath() + "/" + siteId).getFile();
+        } catch (IOException e) {
+            throw new ThemeInstallException("theme.install.error.io", "Cannot resolve the themes directory of site "
+                    + siteId + ": " + e.getMessage(), e);
+        }
+    }
+
     public File themeDir(Long siteId, String themeName) {
         String storagePath = templateStoragePath();
         try {
@@ -1302,6 +1406,17 @@ public class ThemeInstallService {
 
     private String templateStoragePath() {
         return configService.getUnique().getTemplateStorage().getPath();
+    }
+
+    /**
+     * 主题的安装、更新、卸载和复制只支持本机的模板存储点：主题按本机目录读写，存储点是 FTP、对象存储时，装好的主题到不了
+     * 模板加载器读的地方（前台提示找不到模板），解出的模板源码却留在网站目录里。存储点不是本机时直接拒绝。
+     */
+    void requireLocalTemplateStorage() {
+        if (configService.getUnique().getTemplateStorage().getType() != Config.Storage.TYPE_LOCAL) {
+            throw new ThemeInstallException("theme.install.error.storageNotLocal",
+                    "Theme install, update, uninstall and copy require a local template storage");
+        }
     }
 
     /** 包内共享（install-flow §14：登记入径的站点在场校验——D41 窄例前提——由 {@link ThemePackageService} 复用）。 */

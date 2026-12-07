@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,7 +50,7 @@ class UserServicePiiLookupTest {
     @Test
     void selectByMobileQueriesByIndex() {
         String mobile = "138 0000 1111";
-        String expectedIndex = PiiBlindIndex.mobileIndex(mobile);
+        List<String> expectedIndex = PiiBlindIndex.mobileIndexes(mobile);
         User stub = new User();
         when(mapper.selectByMobile(expectedIndex)).thenReturn(stub);
 
@@ -61,14 +62,14 @@ class UserServicePiiLookupTest {
     @Test
     void selectByMobileNormalizesBeforeIndexing() {
         // 不同分隔符书写应命中同一索引 → mapper 收到与规范化值一致的索引
-        String expectedIndex = PiiBlindIndex.mobileIndex("13800001111");
+        List<String> expectedIndex = PiiBlindIndex.mobileIndexes("13800001111");
         service.selectByMobile("138-0000-1111");
         verify(mapper).selectByMobile(expectedIndex);
     }
 
     @Test
     void selectByEmailQueriesByIndexCaseInsensitive() {
-        String expectedIndex = PiiBlindIndex.emailIndex("user@example.com");
+        List<String> expectedIndex = PiiBlindIndex.emailIndexes("user@example.com");
         User stub = new User();
         when(mapper.selectByEmail(expectedIndex)).thenReturn(stub);
 

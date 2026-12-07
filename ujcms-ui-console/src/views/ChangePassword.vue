@@ -4,13 +4,16 @@ import { sm2Encrypt } from '@/utils/sm';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
 import { queryClientPublicKey, updatePassword } from '@/api/login';
 
+// 登录时被要求先修改密码（首次登录强制改密、密码已过期）。口令刚在登录时核对过，登录接口给了一个修改密码的凭据
+// （changeToken，10 分钟内有效，只能用一次），这里只输入新密码，凭它提交，不再输一次原密码。
+// 已登录的人修改自己的密码用的是个人设置里的 PasswordForm。
 defineOptions({
   name: 'ChangePassword',
 });
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
   username: { type: String, default: '' },
-  forced: { type: Boolean, default: false },
+  changeToken: { type: String, default: '' },
   reason: { type: String, default: '' },
 });
 const emit = defineEmits({ 'update:modelValue': null, success: null });
@@ -18,7 +21,6 @@ const sysConfig = useSysConfigStore();
 const values = ref<any>({});
 const form = ref<any>();
 const focus = ref<any>();
-const passwordFocus = ref<any>();
 const loading = ref<boolean>(false);
 const buttonLoading = ref<boolean>(false);
 const publicKey = ref<string>('');
@@ -38,22 +40,20 @@ const handleSubmit = () => {
     if (!valid) return;
     buttonLoading.value = true;
     try {
-      const password = sm2Encrypt(values.value.password, publicKey.value);
       const newPassword = sm2Encrypt(values.value.newPassword, publicKey.value);
-      const data = await updatePassword({ ...values.value, password, newPassword, passwordAgain: undefined });
-      // 登录失败，显示错误信息
+      const data = await updatePassword({ changeToken: props.changeToken, newPassword });
+      // 修改失败，显示错误信息。凭据失效（超过 10 分钟、已经用过）时提示重新登录
       if (data.status !== 0) {
         error.value = data.message;
         return;
       }
       error.value = undefined;
-      // resetFields 会清空 values，需先保留用户名与新口令，供父组件改密后自动登录
-      const username = values.value.username;
+      // resetFields 会清空 values，需先保留新口令，供父组件改密后自动登录
       const newPasswordRaw = values.value.newPassword;
       form.value.resetFields();
       emit('update:modelValue', false);
-      // 改密成功后交由父组件处理后续（首次登录/密码过期场景下自动登录或提示重新登录）
-      emit('success', { username, password: newPasswordRaw });
+      // 改密成功后交由父组件处理后续（用新口令自动登录，或提示重新登录）
+      emit('success', { password: newPasswordRaw });
     } finally {
       buttonLoading.value = false;
     }
@@ -69,19 +69,16 @@ const handleSubmit = () => {
     @opened="
       () => {
         form.resetFields();
-        values.username = props.username ?? '';
-        (props.forced ? passwordFocus : focus)?.focus();
+        error = undefined;
+        focus?.focus();
       }
     "
   >
     <el-form ref="form" v-loading="loading" :model="values" label-width="150px" label-position="right">
-      <el-alert v-if="forced && reason" :title="reason" type="warning" class="mb-3" :closable="false" show-icon />
+      <el-alert v-if="reason" :title="reason" type="warning" class="mb-3" :closable="false" show-icon />
       <el-alert v-if="error" :title="error" type="error" class="mb-3" :closable="false" show-icon />
-      <el-form-item prop="username" :label="$t('user.username')" :rules="[{ required: true, message: () => $t('v.required') }]">
-        <el-input ref="focus" v-model="values.username" maxlength="30" :disabled="forced"></el-input>
-      </el-form-item>
-      <el-form-item prop="password" :label="$t('user.origPassword')" :rules="[{ required: true, message: () => $t('v.required') }]">
-        <el-input ref="passwordFocus" v-model="values.password" maxlength="50" show-password></el-input>
+      <el-form-item :label="$t('user.username')">
+        <el-input :model-value="props.username" disabled></el-input>
       </el-form-item>
       <el-form-item
         prop="newPassword"
@@ -96,7 +93,7 @@ const handleSubmit = () => {
           { pattern: new RegExp(sysConfig.security.passwordPattern), message: () => $t(`user.error.passwordPattern.${sysConfig.security.passwordStrength}`) },
         ]"
       >
-        <el-input v-model="values.newPassword" :maxlength="sysConfig.security.passwordMaxLength" show-password></el-input>
+        <el-input ref="focus" v-model="values.newPassword" :maxlength="sysConfig.security.passwordMaxLength" show-password></el-input>
       </el-form-item>
       <el-form-item
         prop="passwordAgain"

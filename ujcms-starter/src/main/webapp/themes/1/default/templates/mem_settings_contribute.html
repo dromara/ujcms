@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'contribute'/]
 [#escape x as (x)!?html]
-[@layout title='我的投稿 - ' + site.title]
+[@layout title='我的投稿 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -77,7 +77,7 @@
       </h1>
       <span class="text-sm text-slate-500" x-show="total !== null" x-text="'(' + total + ')'"></span>
       [#if site.contribute.enabled]
-        <a href="${def}/settings/contribute/create" x-show="channels.length > 0" x-cloak
+        <a href="${dy}/settings/contribute/create" x-show="channels.length > 0" x-cloak
            class="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90">
           <span class="size-4 inline-block">[@icon 'send'/]</span><span>新建投稿</span>
         </a>
@@ -99,7 +99,7 @@
               <span class="font-medium flex-1 truncate" x-text="bean.title"></span>
             </template>
             <span class="px-2 py-0.5 rounded text-xs shrink-0" :class="chip(bean.status)[1]" x-text="chip(bean.status)[0]"></span>
-            <a x-show="editable(bean)" :href="'${def}/settings/contribute/' + bean.id + '/edit'"
+            <a x-show="editable(bean)" :href="'${dy}/settings/contribute/' + bean.id + '/edit'"
                class="shrink-0 px-2 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">编辑</a>
             <button type="button" x-show="editable(bean)" @click="remove(bean)"
                     class="shrink-0 px-2 py-1 rounded border border-rose-200 text-rose-600 text-xs hover:bg-rose-50">删除</button>

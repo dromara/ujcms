@@ -47,7 +47,7 @@ public class TemplateErrorRecorder {
         String id = newId();
         Long siteId = Optional.ofNullable(Contexts.findCurrentSite()).map(Site::getId).orElse(null);
         TemplateError error = new TemplateError(id, OffsetDateTime.now(), siteId, e.getTemplateSourceName(),
-                e.getLineNumber(), e.getColumnNumber(), e.getMessage(), currentPath());
+                e.getLineNumber(), e.getColumnNumber(), describe(e), currentPath());
         entries.addFirst(error);
         while (entries.size() > CAPACITY) {
             entries.pollLast();
@@ -56,6 +56,29 @@ public class TemplateErrorRecorder {
                 error.template(), error.line(), error.column(), error.path(), error.message());
         return error;
     }
+
+    /**
+     * 错误信息：FreeMarker 的信息加上异常链。标签、函数里抛出的 Java 异常，FreeMarker 只报
+     * “Directive has thrown an unchecked exception; see the cause exception.”，真正的原因（缺少标签体、参数转换不了等）
+     * 在异常链里；不接上的话，错误框、日志和“最近错误”都看不到原因。最多接 5 层，信息已在前文出现的不重复。
+     */
+    static String describe(TemplateException e) {
+        StringBuilder buff = new StringBuilder(String.valueOf(e.getMessage()));
+        Throwable cause = e.getCause();
+        for (int depth = 0; cause != null && cause != e && depth < MAX_CAUSE_DEPTH; depth++) {
+            String message = cause.getMessage();
+            if (message == null || !buff.toString().contains(message)) {
+                buff.append("\nCaused by: ").append(cause.getClass().getName());
+                if (message != null) {
+                    buff.append(": ").append(message);
+                }
+            }
+            cause = cause.getCause();
+        }
+        return buff.toString();
+    }
+
+    private static final int MAX_CAUSE_DEPTH = 5;
 
     /**
      * 最近的错误，新的在前。

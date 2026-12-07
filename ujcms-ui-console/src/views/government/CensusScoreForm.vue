@@ -99,7 +99,7 @@ const handleSubmit = async () => {
       <template v-for="group in deductCategories" :key="group.category">
         <h3 class="mb-1 mt-3 font-bold">
           {{ $t('census.indicator.type.2') }} - {{ $t(`census.indicator.category.${group.category}`) }}（{{ categoryMax(group) }}）
-          <span class="ml-2 text-sm font-normal text-gray-500">{{ $t('census.score.categorySubtotal') }}: {{ categorySubtotal(group) }}</span>
+          <span class="ml-2 text-sm font-normal text-gray-500">{{ $t('census.score.categorySubtotal') }}{{ $t('punct.colon') }}{{ categorySubtotal(group) }}</span>
         </h3>
         <el-table :data="group.items" border size="small">
           <el-table-column property="code" :label="$t('census.indicator.code')" width="60"></el-table-column>
@@ -139,14 +139,14 @@ const handleSubmit = async () => {
       <div class="flex items-center justify-between">
         <div class="space-x-3 text-left">
           <el-tag v-if="vetoTriggered" type="danger" disable-transitions>{{ $t('census.score.veto') }}</el-tag>
-          <span>{{ $t('census.score.deduct') }}: <strong>{{ deductScore }}</strong></span>
+          <span>{{ $t('census.score.deduct') }}{{ $t('punct.colon') }}<strong>{{ deductScore }}</strong></span>
           <span>
-            {{ $t('census.score.bonus') }}: <strong>{{ bonusTotal }}</strong>
+            {{ $t('census.score.bonus') }}{{ $t('punct.colon') }}<strong>{{ bonusTotal }}</strong>
             <el-tooltip v-if="!bonusCounted" :content="$t('census.score.bonusNotCounted')" placement="top">
-              <span class="text-orange-500">*</span>
+              <span class="text-warning">*</span>
             </el-tooltip>
           </span>
-          <span>{{ $t('census.score.final') }}: <strong>{{ finalScore }}</strong></span>
+          <span>{{ $t('census.score.final') }}{{ $t('punct.colon') }}<strong>{{ finalScore }}</strong></span>
           <el-tag :type="pass ? 'success' : 'danger'" disable-transitions>{{ $t(pass ? 'census.conclusion.1' : 'census.conclusion.2') }}</el-tag>
         </div>
         <div>

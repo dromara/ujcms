@@ -85,7 +85,7 @@ const handleDelete = async (ids: string[]) => {
       <column-setting name="shortMessage" class="ml-2" />
     </div>
     <div class="mt-3 app-block">
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('shortMessage:show') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="shortMessage">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>
@@ -112,14 +112,14 @@ const handleDelete = async (ids: string[]) => {
           <el-table-column property="attempts" :label="$t('shortMessage.attempts')" sortable="custom" display="none" show-overflow-tooltip></el-table-column>
           <el-table-column property="usage" :label="$t('shortMessage.usage')" sortable="custom" width="100">
             <template #default="{ row }">
-              <el-tag v-if="row.type" size="small">{{ $t(`shortMessage.usage.${row.type}`) }}</el-tag>
+              <el-tag v-if="row.usage != null" size="small">{{ $t(`shortMessage.usage.${row.usage}`) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column property="status" :label="$t('shortMessage.status')" sortable="custom" width="100">
             <template #default="{ row }">
               <el-tag v-if="row.status === 1" type="success" size="small">{{ $t(`shortMessage.status.${row.status}`) }}</el-tag>
-              <el-tag v-else-if="[2, 3].includes(row.status)" type="danger" size="small">{{ $t(`shortMessage.status.${row.status}`) }}</el-tag>
-              <el-tag v-else-if="[4].includes(row.status)" type="warning" size="small">{{ $t(`shortMessage.status.${row.status}`) }}</el-tag>
+              <el-tag v-else-if="[2, 4].includes(row.status)" type="danger" size="small">{{ $t(`shortMessage.status.${row.status}`) }}</el-tag>
+              <el-tag v-else-if="[3].includes(row.status)" type="warning" size="small">{{ $t(`shortMessage.status.${row.status}`) }}</el-tag>
               <el-tag v-else-if="row.status != null" type="info" size="small">{{ $t(`shortMessage.status.${row.status}`) }}</el-tag>
             </template>
           </el-table-column>

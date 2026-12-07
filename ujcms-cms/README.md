@@ -7,7 +7,7 @@ UJCMS 内容管理系统核心模块，实现文章、栏目、用户、权限�
 ```
 com.ujcms.cms
 ├── core                         # 核心 CMS 功能
-│   ├── domain                   # 实体类（MyBatis Generator 生成部分在 generated/ 中）
+│   ├── domain                   # 实体类（与表字段一一对应的属性在 generated/ 中）
 │   ├── mapper                   # MyBatis Mapper 接口及 XML 映射
 │   ├── service                  # 业务服务层，service/args/ 为查询参数类
 │   ├── lucene                   # Lucene 全文检索：索引域定义

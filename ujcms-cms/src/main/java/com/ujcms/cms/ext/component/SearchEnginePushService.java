@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.listener.ArticleDeleteListener;
@@ -127,7 +128,9 @@ public class SearchEnginePushService implements ArticlePublishListener, ArticleD
         // 提交后再读最终行：审批流可能在保存过程中改过状态；地址组装需要栏目别名与站点配置
         afterCommit(() -> {
             Article fresh = articleMapper.select(articleId);
-            if (fresh != null && fresh.isNormal() && !fresh.isLink()) {
+            // 游客浏览不了的栏目里的文章不推送：引擎抓到的是登录页，站点地图同样不列它们
+            if (fresh != null && fresh.isNormal() && !fresh.isLink()
+                    && BrowsePermission.staticAllowed(siteId, fresh.getChannelId())) {
                 fresh.setSite(site);
                 enqueue(siteId, desktopFullUrl(fresh), true, true);
             }
@@ -137,7 +140,8 @@ public class SearchEnginePushService implements ArticlePublishListener, ArticleD
     @Override
     public void preArticleDelete(Long articleId) {
         Article article = articleMapper.select(articleId);
-        if (article == null || !article.isNormal() || article.isLink()) {
+        if (article == null || !article.isNormal() || article.isLink()
+                || !BrowsePermission.staticAllowed(article.getSiteId(), article.getChannelId())) {
             return;
         }
         Site site = siteService.select(article.getSiteId());
@@ -465,7 +469,8 @@ public class SearchEnginePushService implements ArticlePublishListener, ArticleD
     static boolean isBaiduSuccess(String body) {
         try {
             JsonNode node = Constants.MAPPER.readTree(body);
-            return node.has("success");
+            // 百度对每条地址分别判定：success 为接受的条数，not_same_site / not_valid 列出被拒的地址；一条都没接受即为失败
+            return node.path("success").asInt(0) > 0;
         } catch (IOException e) {
             return false;
         }

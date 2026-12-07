@@ -94,7 +94,7 @@ const handleDelete = async (ids: string[]) => {
       <column-setting name="example" class="ml-2" />
     </div>
     <div class="mt-3 app-block">
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('example:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="example">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>
@@ -102,7 +102,7 @@ const handleDelete = async (ids: string[]) => {
           <el-table-column property="description" :label="$t('example.description')" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column property="height" :label="$t('example.height')" sortable="custom" show-overflow-tooltip></el-table-column>
           <el-table-column property="birthday" :label="$t('example.birthday')" sortable="custom" show-overflow-tooltip>
-            <template #default="{ row }">{{ dayjs(row.publishDate).format('YYYY-MM-DD HH:mm') }}</template>
+            <template #default="{ row }">{{ row.birthday ? dayjs(row.birthday).format('YYYY-MM-DD HH:mm') : '' }}</template>
           </el-table-column>
           <el-table-column property="enabled" :label="$t('example.enabled')" sortable="custom">
             <template #default="{ row }">

@@ -258,6 +258,10 @@ databaseChangeLog:
   - changeSet:
       id: 13.0-composition-cache-stamp
       author: PONY
+      # 下面 insert 的 valueDate 没有加引号，YAML 把它读成日期，计算出的校验和随 JVM 时区而变：在一个时区下安装、
+      # 换了时区启动（Jar 改 Docker、补上 -Duser.timezone 等）就报 checksum 不匹配而无法启动。本变更集只建表、写一行初始值，放行任意校验和
+      validCheckSum:
+        - ANY
       changes:
         - createTable:
             columns:

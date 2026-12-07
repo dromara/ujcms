@@ -3,15 +3,8 @@
      每组一个下拉框，向上弹出；无数据时整条隐藏 --]
 [#assign linkBandShown = false/]
 [@LinkGroupList slot='footer-links'; linkGroups]
-[#if linkGroups?size gt 0]
-[#assign linkBandShown = true/]
-<div class="bg-slate-100 border-t border-slate-200 mt-12">
-  <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center gap-3">
-    <span class="inline-flex items-center gap-1.5 font-semibold text-sm shrink-0">
-      <span class="size-4 inline-block text-primary">[@icon 'link'/]</span>
-      <span>友情链接</span>
-    </span>
-    [#list linkGroups as group]
+[#-- 先把各组的下拉框拼好：组里一条可用的链接也没有时不出下拉框，所有组都没有时整条不出 --]
+[#assign bandBody][#list linkGroups as group]
       [@LinkList groupId=group.id; links]
         [#if links?size gt 0]
           <div x-data="{ open: false }" @click.outside="open = false" class="relative flex-1 min-w-40 max-w-64">
@@ -36,7 +29,16 @@
           </div>
         [/#if]
       [/@LinkList]
-    [/#list]
+    [/#list][/#assign]
+[#if bandBody?trim?has_content]
+[#assign linkBandShown = true/]
+<div class="bg-slate-100 border-t border-slate-200 mt-12">
+  <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center gap-3">
+    <span class="inline-flex items-center gap-1.5 font-semibold text-sm shrink-0">
+      <span class="size-4 inline-block text-primary">[@icon 'link'/]</span>
+      <span>友情链接</span>
+    </span>
+    [#noescape]${bandBody}[/#noescape]
   </div>
 </div>
 [/#if]
@@ -84,7 +86,9 @@
       fetch("${api}/visit/online-visitors").then(r => r.json()).then(n => {
         document.getElementById('onlineVisitors').textContent = n;
       }).catch(() => {});
-      fetch("${api}/site/view/${site.id?c}").then(r => r.json()).then(d => {
+      [#-- 文章、栏目、专题页自己调用 article/channel/topic 的 view 接口，那些接口已给站点加 1，页面以 pageViewCounted 声明，
+           这里只读取站点计数（site/buffer）；其余页面由这里给站点加 1（site/view） --]
+      fetch("${api}/site/${(pageViewCounted!false)?then('buffer', 'view')}/${site.id?c}").then(r => r.json()).then(d => {
         document.getElementById('siteTodayViews').textContent = d.todayViews;
         document.getElementById('siteYesterdayViews').textContent = d.yesterdayViews;
         document.getElementById('siteViews').textContent = d.views;

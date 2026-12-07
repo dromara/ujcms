@@ -1,0 +1,40 @@
+# 发布流水线依赖漏洞扫描（Trivy）已接受的条目。流水线对有修复版本的 HIGH、CRITICAL 漏洞判定：不在本文件中的，构建失败、不发布。
+# 每条写明不修复的理由（statement）和到期日（expired_at）：到期后该条不再生效，下一次发布须重新判定——修复、或改写理由并延期。
+# 新增条目须经版本负责人同意，不能为了让构建通过而加入。
+
+vulnerabilities:
+  # Spring Framework 6.2 的这两个漏洞只在 7.0 修复（6.2 的修复版本不开源），升级要随 Spring Boot 4 一起进行。
+  # 本系统不使用 XsltView；SseEmitter 只用于 AI 改写（标准版）发送 JSON 数据，不用视图片段，均不受影响。
+  - id: CVE-2026-47884
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    statement: 只影响 XsltView，本系统没有使用；修复只在 Spring Framework 7.0，待升级 Spring Boot 4
+    expired_at: 2027-03-31
+  - id: CVE-2026-47890
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    statement: 只影响带视图片段的 SSE 输出，本系统的 SSE 只发送 JSON 数据；修复只在 Spring Framework 7.0，待升级 Spring Boot 4
+    expired_at: 2027-03-31
+
+  # TinyMCE 保持 6.8.6（6.x 最后一个 MIT 版本，2026-09-10 的决定）：7.0 起改为 GPL-2.0-or-later 或商业许可。
+  # 编辑器只供已登录的后台用户使用，保存时服务端按白名单清理 HTML。
+  - id: CVE-2026-47759
+    purls:
+      - "pkg:npm/tinymce@6.8.6"
+    statement: TinyMCE 6.x 没有修复版本，7.0 起许可证不兼容；编辑器只供后台用户使用，保存时服务端清理 HTML
+    expired_at: 2027-06-30
+  - id: CVE-2026-47760
+    purls:
+      - "pkg:npm/tinymce@6.8.6"
+    statement: TinyMCE 6.x 没有修复版本，7.0 起许可证不兼容；编辑器只供后台用户使用，保存时服务端清理 HTML
+    expired_at: 2027-06-30
+  - id: CVE-2026-47761
+    purls:
+      - "pkg:npm/tinymce@6.8.6"
+    statement: TinyMCE 6.x 没有修复版本，7.0 起许可证不兼容；编辑器只供后台用户使用，保存时服务端清理 HTML
+    expired_at: 2027-06-30
+  - id: CVE-2026-47762
+    purls:
+      - "pkg:npm/tinymce@6.8.6"
+    statement: TinyMCE 6.x 没有修复版本，7.0 起许可证不兼容；编辑器只供后台用户使用，保存时服务端清理 HTML
+    expired_at: 2027-06-30

@@ -3,7 +3,7 @@ import { ref, toRefs, computed, watch } from 'vue';
 import { useFormItem } from 'element-plus';
 import { Close, Document, CircleCheck, UploadFilled, FolderOpened } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
-import { handleError } from '@/utils/request';
+import { handleUploadError } from '@/utils/request';
 import { getAuthHeaders } from '@/utils/auth';
 import { getSiteHeaders } from '@/utils/common';
 import { getLocaleHeaders } from '@/i18n';
@@ -69,7 +69,7 @@ const beforeUpload = (file: any) => {
   return true;
 };
 const onError = (error: Error) => {
-  handleError(JSON.parse(error.message));
+  handleUploadError(error);
 };
 
 const pickerVisible = ref<boolean>(false);

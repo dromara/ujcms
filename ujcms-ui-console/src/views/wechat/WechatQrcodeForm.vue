@@ -73,7 +73,7 @@ const handleSubmit = async () => {
             <el-input-number
               v-model="values.sceneId"
               :min="1"
-              :max="4294967295"
+              :max="2147483647"
               :step="1"
               step-strictly
               :controls="false"

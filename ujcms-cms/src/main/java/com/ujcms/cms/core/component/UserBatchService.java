@@ -6,6 +6,7 @@ import com.ujcms.cms.core.domain.Org;
 import com.ujcms.cms.core.domain.Role;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.security.PiiBlindIndex;
+import com.ujcms.cms.core.security.RoleAssignment;
 import com.ujcms.cms.core.security.SeparationOfDuties;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.GroupService;
@@ -38,7 +39,8 @@ import java.util.stream.Collectors;
  * 规则与控制台的单个“新增”一致：用户名、手机号、邮箱不能与已有用户重复（手机号、邮箱按盲索引比对，与数据库的唯一规则相同），
  * 也不能在同一批里重复；组织须在操作员的管理范围之内（有全局数据权限，或是操作员组织的下级）；用户组须是常规组；
  * 密码按安全设置的长度与强度核对。新用户的等级是操作员的下一级，首次登录须改密（仅在安全设置开启时于登录处生效）。
- * 角色可选（D8）：给了角色时按“权限设置”的规则核对——角色的等级不能高于新用户、三权分立开启时按用户类型校验；
+ * 角色可选（D8）：给了角色时按“权限设置”的规则核对——角色的等级不能高于新用户、角色的权限不能超出操作员本人
+ * （{@link RoleAssignment}）、三权分立开启时按用户类型校验；
  * 是否允许给角色（须另有权限设置的权限）由控制器判定。
  * <p>
  * 另有给已有用户批量加减角色的核对（D9，{@link #planRoles}）：只加上或去掉指定的角色，其余角色不动，规则同样是“权限设置”的。
@@ -112,7 +114,51 @@ public class UserBatchService {
      * @param skipExisting 用户名已存在的行是跳过（导入）还是算作问题（录入：全有或全无，须改正）
      */
     public record Defaults(@Nullable Long orgId, @Nullable Long groupId, @Nullable String password,
-                           List<Long> roleIds, boolean skipExisting) {
+                           List<Long> roleIds, boolean skipExisting, boolean member) {
+        /**
+         * 后台用户（常规管理员类型）
+         */
+        public Defaults(@Nullable Long orgId, @Nullable Long groupId, @Nullable String password,
+                        List<Long> roleIds, boolean skipExisting) {
+            this(orgId, groupId, password, roleIds, skipExisting, false);
+        }
+    }
+
+    /**
+     * 用户名的长度与字符规则（批量录入、导入用户、单个新增与改名共用）
+     *
+     * @return 问题的文案键（参数见 {@link #usernameProblemArg}）；没问题为 {@code null}
+     */
+    @Nullable
+    public static String usernameProblem(String username) {
+        if (username.length() > USERNAME_MAX) {
+            return "user.batch.row.usernameTooLong";
+        }
+        if (USERNAME_FORBIDDEN.matcher(username).find()) {
+            return "user.batch.row.usernameInvalid";
+        }
+        return null;
+    }
+
+    /**
+     * 邮箱的写法是否正确。单个新增、修改用户与批量录入、导入同一规则
+     */
+    public static boolean isEmail(String email) {
+        return EMAIL.matcher(email).matches();
+    }
+
+    /**
+     * 手机号码的写法是否正确。单个新增、修改用户与批量录入、导入同一规则
+     */
+    public static boolean isMobile(String mobile) {
+        return MOBILE.matcher(mobile).matches();
+    }
+
+    /**
+     * {@link #usernameProblem} 文案的参数：超长时是长度上限，含非法字符时是用户名本身
+     */
+    public static String usernameProblemArg(String code, String username) {
+        return "user.batch.row.usernameTooLong".equals(code) ? String.valueOf(USERNAME_MAX) : username;
     }
 
     /**
@@ -126,9 +172,20 @@ public class UserBatchService {
     }
 
     /**
-     * 核对通过、可以创建的一行：{@code user} 已填好（密码已散列），{@code roleIds} 是核对过的角色，直接交给 {@link #create}
+     * 核对通过、可以创建的一行：{@code user} 已填好，{@code roleIds} 是核对过的角色，直接交给 {@link #create}。
+     * 密码这时还是明文：算一次散列要迭代十万次（{@code ujcms.password-iterations}），只核对不创建（预检）时不算，
+     * 创建之前由 {@link #encodePasswords} 一并算好
+     *
+     * @param password 明文密码。这一行没有密码时为 {@code null}
      */
-    public record Prepared(int row, User user, List<Long> roleIds) {
+    public record Prepared(int row, User user, List<Long> roleIds, @Nullable String password) {
+        /**
+         * 不带密码：免得哪天被整个打进日志
+         */
+        @Override
+        public String toString() {
+            return "Prepared[row=" + row + ", username=" + user.getUsername() + ", roleIds=" + roleIds + "]";
+        }
     }
 
     /**
@@ -179,10 +236,27 @@ public class UserBatchService {
     }
 
     /**
-     * 创建一个用户。走与控制台新增相同的保存路径（自定义字段拆存、盲索引、附件引用）
+     * 给一批将要创建的用户算好密码的散列值，各行并行。创建之前调用，不放在事务里：一千行在两核的服务器上要算几十秒，
+     * 一行一行地算更久，数据库连接不该被占这么长时间
+     */
+    public void encodePasswords(List<Prepared> prepared) {
+        prepared.parallelStream().forEach(this::encodePassword);
+    }
+
+    private void encodePassword(Prepared prepared) {
+        User user = prepared.user();
+        if (prepared.password() != null && !user.isHasPassword()) {
+            user.setPassword(passwordEncoder.encode(prepared.password()));
+        }
+    }
+
+    /**
+     * 创建一个用户。走与控制台新增相同的保存路径（自定义字段拆存、盲索引、附件引用）。
+     * 密码还没有散列的（没有先调用 {@link #encodePasswords}）在这里算
      */
     @Transactional(rollbackFor = Exception.class)
     public void create(Prepared prepared) {
+        encodePassword(prepared);
         User user = prepared.user();
         userService.insert(user, user.getExt(), List.of(), prepared.roleIds());
     }
@@ -242,7 +316,8 @@ public class UserBatchService {
 
     /**
      * 核对给一批已有用户加上或去掉几个角色（D9）。不写库。只加减指定的角色，各人其余的角色不动——不是整体替换。
-     * 规则与单个“权限设置”相同：用户须在操作员的管理范围之内（组织在范围内、等级不高于操作员），要加的角色等级不能高于用户，
+     * 规则与单个“权限设置”相同：用户须在操作员的管理范围之内（组织在范围内、等级不高于操作员），要加的角色等级不能高于用户、
+     * 权限不能超出操作员本人，
      * 三权分立开启时按用户类型对改写后的全部角色校验；移除角色只会减少权限，不经三权分立。
      * 角色已持有（添加）或本来就没有（移除）的用户不算问题，计入 {@link RolesPlan#unchanged()}
      *
@@ -283,6 +358,14 @@ public class UserBatchService {
                 if (tooHigh != null) {
                     addIssue(issues, userId, user.getUsername(),
                             new Refusal("user.batchRoles.roleRankTooHigh", tooHigh.getName(), user.getUsername()), locale);
+                    continue;
+                }
+                // 新分配的角色，权限不能超出操作员本人
+                Role beyond = adding.stream().filter(role -> !RoleAssignment.withinOperator(role, operator))
+                        .findFirst().orElse(null);
+                if (beyond != null) {
+                    addIssue(issues, userId, user.getUsername(),
+                            new Refusal("user.batchRoles.roleBeyondOperator", beyond.getName()), locale);
                     continue;
                 }
                 target = new ArrayList<>(held);
@@ -452,13 +535,9 @@ public class UserBatchService {
         // 密码：行里的优先，其次是统一的初始密码；都没有就不设密码
         String password = StringUtils.defaultIfBlank(row.password(), run.defaults.password());
         if (StringUtils.isNotBlank(password)) {
-            Config.Security security = run.security;
-            if (password.length() < security.getPasswordMinLength() || password.length() > security.getPasswordMaxLength()) {
-                return Verdict.reject("user.batch.row.passwordLength", security.getPasswordMinLength(),
-                        security.getPasswordMaxLength());
-            }
-            if (!Pattern.matches(security.getPasswordPattern(), password)) {
-                return Verdict.reject("user.batch.row.passwordStrength." + security.getPasswordStrength());
+            PasswordService.PolicyViolation violation = PasswordService.checkPolicy(password, run.security);
+            if (violation != null) {
+                return Verdict.reject(violation.code(), violation.args());
             }
         }
         // 组织
@@ -502,9 +581,16 @@ public class UserBatchService {
             if (role.getRank() < rank) {
                 return Verdict.reject("user.batch.row.roleRankTooHigh", role.getName());
             }
+            if (!RoleAssignment.withinOperator(role, run.operator)) {
+                return Verdict.reject("user.batch.row.roleBeyondOperator", role.getName());
+            }
             roles.add(role);
         }
         User user = new User();
+        // 账号类型：前台会员，或后台用户（常规管理员，缺省）
+        if (run.defaults.member()) {
+            user.setType(User.TYPE_MEMBER);
+        }
         if (!roles.isEmpty()) {
             try {
                 separationOfDuties.check(user.getType(), roles);
@@ -522,9 +608,7 @@ public class UserBatchService {
         user.setRank(rank);
         // 后台批量新建的用户与单个新增相同：标记首次登录强制改密（仅在安全设置开启时于登录处生效）
         user.setPwdMustChange(true);
-        if (StringUtils.isNotBlank(password)) {
-            user.setPassword(passwordEncoder.encode(password));
-        }
-        return Verdict.ok(new Prepared(row.number(), user, roles.stream().map(Role::getId).distinct().toList()));
+        return Verdict.ok(new Prepared(row.number(), user, roles.stream().map(Role::getId).distinct().toList(),
+                StringUtils.isNotBlank(password) ? password : null));
     }
 }

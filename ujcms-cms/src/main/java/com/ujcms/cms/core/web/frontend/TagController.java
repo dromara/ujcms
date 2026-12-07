@@ -34,7 +34,8 @@ public class TagController {
     @GetMapping("/tag/{id}")
     public String show(Site site, @PathVariable Long id, Map<String, Object> modelMap) {
         Tag tag = service.select(id);
-        if (tag == null) {
+        // 别的站点的 TAG 不在本站的地址下显示
+        if (tag == null || !site.getId().equals(tag.getSiteId())) {
             throw new Http404Exception("Tag not found. ID=" + id);
         }
         modelMap.put("tag", tag);

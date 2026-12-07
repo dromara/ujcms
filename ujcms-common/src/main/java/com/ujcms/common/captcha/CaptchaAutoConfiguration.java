@@ -1,9 +1,11 @@
 package com.ujcms.common.captcha;
 
 import com.nimbusds.jose.KeyLengthException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -73,8 +75,8 @@ public class CaptchaAutoConfiguration {
     }
 
     @Bean
-    public CaptchaCache captchaCache() {
-        return new CaptchaCache();
+    public CaptchaCache captchaCache(ObjectProvider<CacheManager> cacheManager) {
+        return new CaptchaCache(cacheManager::getIfAvailable);
     }
 
     @Bean

@@ -40,8 +40,10 @@
         <nav aria-label="登录与注册" class="flex gap-7 border-b border-slate-200 text-xl font-bold font-display">
           <a href="${def}/login"[#if tab == 'login'] aria-current="page"[/#if]
              class="-mb-px border-b-2 pb-3 transition-colors ${(tab == 'login')?then(tabOn, tabOff)}">登录</a>
+          [#if config.register.enabled]
           <a href="${def}/register"[#if tab == 'register'] aria-current="page"[/#if]
              class="-mb-px border-b-2 pb-3 transition-colors ${(tab == 'register')?then(tabOn, tabOff)}">注册</a>
+          [/#if]
         </nav>
       [#else]
         <div class="flex border-b border-slate-200">

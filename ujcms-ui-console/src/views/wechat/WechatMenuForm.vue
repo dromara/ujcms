@@ -25,7 +25,13 @@ const loadedSnapshot = ref<string>('[]');
 const snapshot = (): string => JSON.stringify(buttons.value);
 const dirty = computed(() => snapshot() !== loadedSnapshot.value);
 
-// 仅保留微信菜单创建接口支持的字段
+// 带 key 的按钮类型（点击、扫码、拍照发图、发送位置）
+const KEY_TYPES = ['click', 'scancode_push', 'scancode_waitmsg', 'pic_sysphoto', 'pic_photo_or_album', 'pic_weixin', 'location_select'];
+// 带素材的按钮类型：media_id、view_limited 用 media_id，article_id、article_view_limited 用 article_id
+const MEDIA_TYPES = ['media_id', 'view_limited'];
+const ARTICLE_TYPES = ['article_id', 'article_view_limited'];
+// 仅保留微信菜单创建接口支持的字段。这里只能编辑 view、click、miniprogram 三种，其它类型（接口创建的扫码、发送位置、素材等按钮）
+// 原样保留它们的参数，否则发布时缺参数，微信拒绝整个菜单
 const cleanButton = (button: any): any => {
   const result: any = { name: button.name };
   if ((button.sub_button?.length ?? 0) > 0) {
@@ -35,8 +41,12 @@ const cleanButton = (button: any): any => {
   result.type = button.type ?? 'view';
   if (result.type === 'view') {
     result.url = button.url;
-  } else if (result.type === 'click') {
+  } else if (KEY_TYPES.includes(result.type)) {
     result.key = button.key;
+  } else if (MEDIA_TYPES.includes(result.type)) {
+    result.media_id = button.media_id;
+  } else if (ARTICLE_TYPES.includes(result.type)) {
+    result.article_id = button.article_id;
   } else if (result.type === 'miniprogram') {
     result.appid = button.appid;
     result.pagepath = button.pagepath;

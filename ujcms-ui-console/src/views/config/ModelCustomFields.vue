@@ -290,6 +290,10 @@ const handleCancel = () => handleBeforeClose(close);
   :deep(.el-form-item) {
     margin-bottom: 14px;
   }
+  // 校验提示正好 14px 高，会贴着下一行：出错的行恢复 Element Plus 默认的 18px
+  :deep(.el-form-item.is-error) {
+    margin-bottom: 18px;
+  }
 }
 
 .drawing-board {

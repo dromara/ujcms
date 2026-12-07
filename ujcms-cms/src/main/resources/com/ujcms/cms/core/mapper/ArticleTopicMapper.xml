@@ -40,6 +40,18 @@
         order by t.order_ asc
     </select>
 
+    <select id="listTopicIdsByArticleId" resultType="long">
+        select t.topic_id_
+        from ujcms_article_topic t
+        where t.article_id_ = #{articleId,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectMaxOrderByTopicId" resultType="java.lang.Integer">
+        select max(t.order_)
+        from ujcms_article_topic t
+        where t.topic_id_ = #{topicId,jdbcType=BIGINT}
+    </select>
+
     <select id="listTopicsByArticleId" resultMap="com.ujcms.cms.core.mapper.TopicMapper.BaseResultMap">
         select tp.id_, tp.site_id_, tp.parent_id_, tp.topic_model_id_, tp.title_, tp.slug_,
                tp.image_, tp.page_size_, tp.order_desc_, tp.topic_static_path_,

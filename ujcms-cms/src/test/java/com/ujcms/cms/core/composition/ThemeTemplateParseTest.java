@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -122,6 +123,86 @@ class ThemeTemplateParseTest {
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             collectUnescapedInterpolations((TemplateElement) node.getChildAt(i), covered, name, failures);
+        }
+    }
+
+    /**
+     * 原样输出的白名单：{@code [#noescape]} 里的每一个插值表达式（去掉空白后的规范写法）。
+     * {@code [#noescape]} 只说明“这里是刻意不转义的”，说明不了“这个值不转义是安全的”——搜索结果页曾把
+     * {@code ${bean.highlightTitle!bean.title!}} 放在里面：高亮串是转义过的，没有命中时退回的标题却是原样的用户输入。
+     * 所以每一处都在这里登记：新增一处原样输出，要有人确认这个值在保存时净化过（富文本正文、答复）、
+     * 是函数转义后的结果（{@code bbcode}）、或是模板自己拼出来的片段，再加进来。
+     */
+    private static final Set<String> RAW_OUTPUTS = Set.of(
+            // 模板自己拼出来的片段（[#assign] 捕获的 HTML）
+            "${extraHead}", "${extraScripts}", "${bandBody}",
+            // 保存时按富文本策略净化过的 HTML：正文、栏目正文、访谈正文、工作人员的答复、富文本自定义字段
+            "${article.text!}", "${channel.text!}", "${channel.text}", "${interview.text}",
+            "${mailbox.replyText!}", "${messageBoard.replyText!}", "${messageBoard.replyText}",
+            "${article.customs[\"specifications\"]!}",
+            // 纯文本经 bbcode() 逐字符转义后的 HTML
+            "${bbcode(mailbox.text)}", "${bbcode(messageBoard.text)}",
+            // 搜索高亮：高亮串由检索端转义（只留 <em>），没有命中时退回的原文必须 ?html
+            "${bean.highlightTitle!((bean.title!\"\")?html)}",
+            "${bean.highlightBody!((substring(bean.body,200,\"...\")!\"\")?html)}",
+            "${bean.highlightBody!((substring(bean.body,100,\"…\")!\"\")?html)}",
+            // JSON-LD（<script type="application/ld+json"> 里）：?json_string 转义引号、反斜杠和 </，日期与序号不含标记
+            "${article.title?json_string}", "${article.description?json_string}",
+            "${(article.description!\"\")?json_string}", "${article.author?json_string}",
+            "${(article.user.nickname?has_content)?then(article.user.nickname,article.user.username)?json_string}",
+            "${article.fullUrl?json_string}", "${site.name?json_string}", "${site.fullUrl?json_string}",
+            "${jsonLdLogo?json_string}", "${jsonLdImage?json_string}", "${ogImage?json_string}",
+            "${c.name?json_string}", "${c.fullUrl?json_string}", "${c?index+1}",
+            "${format(article.publishDate,\"yyyy-MM-dd'T'HH:mm:ssXXX\")}",
+            "${format(article.modified,\"yyyy-MM-dd'T'HH:mm:ssXXX\")}");
+
+    /**
+     * 原样输出护栏：随发行版交付的主题里，{@code [#noescape]} 中的插值只能是 {@link #RAW_OUTPUTS} 登记过的表达式。
+     */
+    @Test
+    @SuppressWarnings("deprecation") // AST 遍历 API 标记弃用但无替代品
+    void rawOutputsAreTheReviewedOnes() throws IOException {
+        Configuration cfg = new Configuration(Configuration.VERSION_2_3_31);
+        cfg.setTagSyntax(Configuration.SQUARE_BRACKET_TAG_SYNTAX);
+        cfg.setTemplateLoader(new FileTemplateLoader(templatesRoot.toFile()));
+        cfg.setDefaultEncoding("UTF-8");
+
+        List<String> failures = new ArrayList<>();
+        try (Stream<Path> stream = Files.walk(templatesRoot)) {
+            stream.filter(p -> p.getFileName().toString().endsWith(".html"))
+                    .filter(p -> !p.toString().contains("node_modules"))
+                    .sorted()
+                    .forEach(p -> {
+                        String name = templatesRoot.relativize(p).toString().replace('\\', '/');
+                        Template template;
+                        try {
+                            template = cfg.getTemplate(name);
+                        } catch (IOException e) {
+                            // 解析/IO 失败由 allFreemarkerTemplatesParse 负责报告
+                            return;
+                        }
+                        collectRawOutputs(template.getRootTreeNode(), false, name, failures);
+                    });
+        }
+        assertEquals(List.of(), failures,
+                "[#noescape] 里出现了未登记的原样输出：确认该值不转义是安全的之后，把表达式加进 RAW_OUTPUTS");
+    }
+
+    /**
+     * 深度优先遍历模板 AST，收集 {@code NoEscapeBlock} 子树里不在白名单内的插值
+     */
+    @SuppressWarnings("deprecation") // 同上
+    private static void collectRawOutputs(TemplateElement node, boolean raw, String name, List<String> failures) {
+        String kind = node.getClass().getSimpleName();
+        boolean inRaw = raw || "NoEscapeBlock".equals(kind);
+        if (inRaw && ("DollarVariable".equals(kind) || "NumericalOutput".equals(kind))) {
+            String expression = node.getCanonicalForm().replaceAll("\\s+", "");
+            if (!RAW_OUTPUTS.contains(expression)) {
+                failures.add(name + ":" + node.getBeginLine() + " " + expression);
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            collectRawOutputs((TemplateElement) node.getChildAt(i), inRaw, name, failures);
         }
     }
 }

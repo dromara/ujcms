@@ -7,12 +7,14 @@
   <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.core.domain.OrgPerm" />
   <cache type="com.ujcms.cms.core.domain.cache.SiteCache" />
 
+  <!-- 按站点组织的子树取，另加前台组织（不在任何站点组织之下，组织树里单列一个根） -->
   <select id="listPermOrgByOrgId" resultType="long">
     select t.perm_org_id_
     from ujcms_org_perm t
     where t.org_id_ = #{orgId}
     <if test="ancestorOrgId != null">
-      and t.perm_org_id_ in (select orgTree.descendant_id_ from ujcms_org_tree orgTree where orgTree.ancestor_id_ = #{ancestorOrgId})
+      and (t.perm_org_id_ = #{memberOrgId}
+      or t.perm_org_id_ in (select orgTree.descendant_id_ from ujcms_org_tree orgTree where orgTree.ancestor_id_ = #{ancestorOrgId}))
     </if>
   </select>
 
@@ -26,7 +28,8 @@
     from ujcms_org_perm
     where org_id_ = #{orgId}
     <if test="ancestorOrgId != null">
-      and perm_org_id_ in (select orgTree.descendant_id_ from ujcms_org_tree orgTree where orgTree.ancestor_id_ = #{ancestorOrgId})
+      and (perm_org_id_ = #{memberOrgId}
+      or perm_org_id_ in (select orgTree.descendant_id_ from ujcms_org_tree orgTree where orgTree.ancestor_id_ = #{ancestorOrgId}))
     </if>
   </delete>
 

@@ -58,7 +58,8 @@ const fetchPermissions = async () => {
           queryOrgPermPermissions(id, props.showGlobalData),
           // 早先保存的角色里，组织的权限设置可能还不带栏目列表权限（channel:list），没有就不请求，栏目树为空
           hasPermission('channel:list') ? queryChannelList() : [],
-          queryOrgList({ current: true }),
+          // 前台组织不在站点组织之下，另加为一个根
+          queryOrgList({ current: true, includeMemberOrg: true }),
         ]),
       () => {
         if (seq === loadSeq) emit('update:modelValue', false);

@@ -5,6 +5,10 @@ import { currentUser } from '@/stores/useCurrentUser';
 // 商业版功能的版本说明：CommercialNotice、锁定操作的悬停提示、没有独立页面的锁定功能弹窗共用同一套文案——
 // 总是写明所需版本（商业版 · 名称）与当前版本，并指向版本与价格页。界面只用版本名称：T1–T4 是内部代号，价格页上没有
 export const PRICING_URL = 'https://www.ujcms.com/price/';
+/**
+ * 付费主题的授权协议全文（手册页）。应用市场的店面条目页没有条款，购买对话框的“查看条款”链到这里
+ */
+export const THEME_LICENSE_AGREEMENT_URL = 'https://docs.ujcms.com/theme/theme-license-agreement.html';
 
 /** 皇冠图形（viewBox 0 0 24 24，颜色取 currentColor）：CommercialBadge 与编辑器锁定按钮（Tinymce/lockedButtons.ts）共用 */
 export const CROWN_SVG_SHAPES =

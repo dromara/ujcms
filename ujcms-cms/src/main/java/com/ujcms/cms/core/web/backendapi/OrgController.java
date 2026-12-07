@@ -2,11 +2,14 @@ package com.ujcms.cms.core.web.backendapi;
 
 import com.ujcms.cms.core.aop.annotations.OperationLog;
 import com.ujcms.cms.core.aop.enums.OperationType;
+import com.ujcms.cms.core.component.ArticleDataPermission;
 import com.ujcms.cms.core.domain.*;
 import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.args.OrgArgs;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.web.support.MoveParams;
+import com.ujcms.cms.core.web.support.ValidUtils;
+import com.ujcms.common.db.tree.TreeMoveType;
 import com.ujcms.common.db.tree.TreeSortEntity;
 import com.ujcms.common.web.Entities;
 import com.ujcms.common.web.Responses;
@@ -34,17 +37,24 @@ import static com.ujcms.common.query.QueryUtils.getQueryMap;
 @RestController("backendOrgController")
 @RequestMapping(BACKEND_API + "/core/org")
 public class OrgController {
+    private final ArticleDataPermission dataPermission;
     private final OrgService service;
 
-    public OrgController(OrgService service) {
+    public OrgController(ArticleDataPermission dataPermission, OrgService service) {
+        this.dataPermission = dataPermission;
         this.service = service;
     }
 
+    /**
+     * @param includeMemberOrg 另加前台组织：它不在任何站点组织之下，是单独的一个根。授“有权限的组织”的组织树要用，
+     *                         否则访客、前台会员提交的数据没法授给按“有权限的组织”的角色、组织
+     */
     @GetMapping
     @PreAuthorize("hasAnyAuthority('org:list','*')")
     public Object list(@RequestParam(defaultValue = "false") boolean current,
                        @RequestParam(defaultValue = "true") boolean isIncludeChildren,
                        @RequestParam(defaultValue = "false") boolean isIncludeSelf,
+                       @RequestParam(defaultValue = "false") boolean includeMemberOrg,
                        @Nullable Long parentId,
                        HttpServletRequest request) {
         User user = Contexts.getCurrentUser();
@@ -62,7 +72,15 @@ public class OrgController {
         } else {
             args.parentId(parentId);
         }
-        return service.selectList(args);
+        List<Org> list = service.selectList(args);
+        if (includeMemberOrg && list.stream().noneMatch(org -> Org.MEMBER_ORG_ID.equals(org.getId()))) {
+            Org memberOrg = service.select(Org.MEMBER_ORG_ID);
+            if (memberOrg != null) {
+                list = new ArrayList<>(list);
+                list.add(memberOrg);
+            }
+        }
+        return list;
     }
 
     @GetMapping("{id}")
@@ -83,6 +101,7 @@ public class OrgController {
     @PreAuthorize("hasAnyAuthority('org:create','*')")
     @OperationLog(module = "org", operation = "create", type = OperationType.CREATE)
     public ResponseEntity<Body> create(@RequestBody Org bean) {
+        ValidUtils.properties(bean, null, TEXT_FIELDS);
         Org org = new Org();
         Entities.copy(bean, org);
         Site site = Contexts.getCurrentSite();
@@ -102,6 +121,7 @@ public class OrgController {
             return Responses.notFound(ORG_NOT_FOUND + bean.getId());
         }
         Long origParentId = org.getParentId();
+        ValidUtils.properties(bean, org, TEXT_FIELDS);
         Entities.copy(bean, org, "parentId", "order");
         List<Long> ancestorIds = service.listByAncestorId(org.getId());
         if (ancestorIds.contains(org.getParentId())) {
@@ -150,6 +170,11 @@ public class OrgController {
                         params.getFromId(), params.getToId()));
             }
         }
+        // 移动的组织、目标组织和移动后的上级组织都要在操作者的组织范围内，与修改上级组织同一口径；
+        // 放在目标前后时，新的上级是目标的上级（目标是顶级组织时为空，没有全局数据权限的不能移到顶级）
+        User user = Contexts.getCurrentUser();
+        Long newParentId = params.getType() == TreeMoveType.INNER ? to.getId() : to.getParentId();
+        validateDataPermission(service.listByAncestorId(user.getOrgId()), user, from.getId(), to.getId(), newParentId);
         service.move(from, to, params.getType());
         return Responses.ok();
     }
@@ -182,25 +207,14 @@ public class OrgController {
             if (bean == null) {
                 continue;
             }
+            // 前台组织（0）和总部（1）是内置组织，与控制台一样不能删除
+            if (bean.getId() <= 1) {
+                throw new Http400Exception("Built-in org cannot be deleted: " + bean.getId());
+            }
             validateDataPermission(orgIds, user, bean.getId());
-            delete(bean);
+            service.deleteTree(bean);
         }
         return Responses.ok();
-    }
-
-    /**
-     * 递归删除组织。不能放到Service里面递归，这样会因事务太大，导致性能低下。
-     *
-     * @param bean 组织
-     * @return 删除条数
-     */
-    private int delete(Org bean) {
-        int deleted = 0;
-        for (Org o : service.listChildren(bean.getId())) {
-            deleted += delete(o);
-        }
-        deleted = service.delete(bean);
-        return deleted;
     }
 
     @GetMapping("article-permissions")
@@ -226,11 +240,9 @@ public class OrgController {
     @PreAuthorize("hasAnyAuthority('org:list','*')")
     public Collection<Long> permissions() {
         User user = Contexts.getCurrentUser();
-        if (user.getDataScope() == Role.DATA_SCOPE_PERM_ORG) {
-            return service.listPermissions(user.fetchRoleIds(), user.fetchAllOrgIds());
-        } else {
-            return user.fetchAllOrgIds();
-        }
+        // 与保存时的校验同一集合：本人的各组织，“有权限的组织”另加获授权的组织。数据范围为全部时不限，也给本人的组织
+        Set<Long> orgIds = dataPermission.dataScopeOrgIds(user);
+        return orgIds != null ? orgIds : user.fetchAllOrgIds();
     }
 
     private void validateDataPermission(List<Long> permissionOrgIds, User currentUser, Long... orgIds) {
@@ -245,6 +257,10 @@ public class OrgController {
     }
 
     private static final String ORG_NOT_FOUND = "Org not found. ID = ";
+    /**
+     * 按实体的 {@code @NotNull}、{@code @Length} 检查的属性：新增、修改都不整体校验请求体，缺少名称、这几项超长时也不能进数据库
+     */
+    private static final String[] TEXT_FIELDS = {"name", "phone", "address", "contacts"};
 
     public static class OrgParams extends Org {
         private static final long serialVersionUID = 1L;

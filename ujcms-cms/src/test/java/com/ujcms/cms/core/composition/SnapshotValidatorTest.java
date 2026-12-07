@@ -107,6 +107,20 @@ class SnapshotValidatorTest {
     }
 
     @Test
+    void rejectsUnknownFieldTypeInShapeSettings() {
+        // 面板设置块与条目字段同一注册表：拼错的设置类型在加载期报出，而不是等到构建器保存时才 400
+        Shape shape = shapeLoader.load("""
+                { "name": "Demo", "version": "1.0.0",
+                  "settings": { "channel": { "type": "channelRf" } } }
+                """, "theme:1/test", "demo.json");
+        RegistrySnapshot snapshot = RegistrySnapshot.builder()
+                .addThemeShape("default", shape, "{}", "demo.json").build();
+        List<String> errors = validator.validate(snapshot);
+        assertEquals(1, errors.size(), errors.toString());
+        assertTrue(errors.get(0).contains("设置 channel") && errors.get(0).contains("channelRf"), errors.toString());
+    }
+
+    @Test
     void manifestSchemaRejectsRetiredSectionFields() {
         // sectionFields 已随经典插槽于 Phase D 退役：Schema additionalProperties=false 直接拒绝
         assertThrows(CompositionLoadException.class, () -> manifest("""

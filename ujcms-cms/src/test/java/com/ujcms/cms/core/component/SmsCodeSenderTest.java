@@ -38,6 +38,8 @@ import com.ujcms.common.sms.SmsCooldownCache;
  */
 class SmsCodeSenderTest {
     private static final String MOBILE = "13800138000";
+    /** 双因子登录验证码自己的冷却键 */
+    private static final String MFA_COOLDOWN = "mfa:" + MOBILE;
     private static final String IP = "127.0.0.1";
 
     private Config.Sms sms;
@@ -81,7 +83,7 @@ class SmsCodeSenderTest {
         assertSame(inserted, result.getMessage());
         assertEquals(SmsCooldownCache.EXPIRES_SECONDS, result.getCooldownSeconds());
         verify(shortMessageService).sendMobileMessage(eq(MOBILE), anyString(), eq(sms));
-        verify(smsCooldownCache).start(MOBILE);
+        verify(smsCooldownCache).start(MFA_COOLDOWN);
         // 整个单位常共用一个出口 IP：双因子验证码不查、不计 IP 每日限额
         verifyNoInteractions(ipSmsCounterService);
     }
@@ -118,10 +120,60 @@ class SmsCodeSenderTest {
     @Test
     void cooldownStillAppliesWhenTheRecentCodeWasAlreadyUsed() {
         // 刚登录成功又重新登录：冷却期内的验证码已被消费，没有可复用的，仍需等冷却结束
-        when(smsCooldownCache.isCoolingDown(MOBILE)).thenReturn(true);
+        when(smsCooldownCache.isCoolingDown(MFA_COOLDOWN)).thenReturn(true);
 
         assertEquals("error.codeSendCooldown", failureKey(sender.sendMfaCode(MOBILE, IP, sms)));
         verify(shortMessageService, never()).sendMobileMessage(anyString(), anyString(), any());
+    }
+
+    /**
+     * 公开接口（注册、找回密码）发给同一个号码的验证码，冷却与登录验证码分开计：否则知道某个管理员号码的人
+     * 每分钟往这个号码发一条注册验证码，就能让他一直收不到登录验证码
+     */
+    @Test
+    void aPublicCodeToTheSameNumberDoesNotHoldBackTheLoginCode() {
+        when(smsCooldownCache.isCoolingDown(MOBILE)).thenReturn(true);
+        when(shortMessageService.insertMobileMessage(anyString(), anyString(), anyString(), anyShort()))
+                .thenReturn(message(9L, OffsetDateTime.now()));
+
+        assertTrue(sender.sendMfaCode(MOBILE, IP, sms).isSuccess());
+        verify(shortMessageService).sendMobileMessage(eq(MOBILE), anyString(), eq(sms));
+    }
+
+    @Test
+    void aLoginCodeDoesNotStartTheCooldownOfPublicCodes() {
+        when(shortMessageService.insertMobileMessage(anyString(), anyString(), anyString(), anyShort()))
+                .thenReturn(message(9L, OffsetDateTime.now()));
+
+        sender.sendMfaCode(MOBILE, IP, sms);
+
+        verify(smsCooldownCache, never()).start(MOBILE);
+    }
+
+    /**
+     * 公开接口匿名可以调用：同一个号码 24 小时内最多几条（不含登录验证码），以发送记录为准
+     */
+    @Test
+    void publicCodesToOneNumberAreCappedPerDay() {
+        when(shortMessageService.countPublicSince(eq(MOBILE), any()))
+                .thenReturn((long) SmsCodeSender.RECEIVER_DAILY_LIMIT);
+
+        assertEquals("error.receiverSendExcessive",
+                failureKey(sender.sendMobileCode(MOBILE, ShortMessage.USAGE_REGISTER, IP, sms)));
+        verify(shortMessageService, never()).sendMobileMessage(anyString(), anyString(), any());
+        verify(smsCooldownCache, never()).start(anyString());
+    }
+
+    @Test
+    void aPublicCodeBelowTheCapIsSentAndStartsItsOwnCooldown() {
+        when(shortMessageService.countPublicSince(eq(MOBILE), any()))
+                .thenReturn((long) SmsCodeSender.RECEIVER_DAILY_LIMIT - 1);
+        when(shortMessageService.insertMobileMessage(anyString(), anyString(), anyString(), anyShort()))
+                .thenReturn(message(9L, OffsetDateTime.now()));
+
+        assertTrue(sender.sendMobileCode(MOBILE, ShortMessage.USAGE_REGISTER, IP, sms).isSuccess());
+        verify(smsCooldownCache).start(MOBILE);
+        verify(smsCooldownCache, never()).start(MFA_COOLDOWN);
     }
 
     @Test
@@ -138,6 +190,6 @@ class SmsCodeSenderTest {
         sms.setProvider(Config.Sms.PROVIDER_NONE);
 
         assertEquals("error.smsNotEnabled", failureKey(sender.sendMfaCode(MOBILE, IP, sms)));
-        verify(ipSmsCounterService, never()).isExcessive(anyString(), anyInt());
+        verify(ipSmsCounterService, never()).isExcessive(anyString(), anyString(), anyInt());
     }
 }

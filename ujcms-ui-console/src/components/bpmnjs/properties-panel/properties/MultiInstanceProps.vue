@@ -4,6 +4,7 @@ import { is, getBusinessObject } from 'bpmn-js/lib/util/ModelUtil';
 import { Orange } from '@element-plus/icons-vue';
 import { createElement } from '../utils';
 import LabelTip from '@/components/LabelTip.vue';
+import { currentUser } from '@/stores/useCurrentUser';
 
 const props = defineProps<{
   modeler: any;
@@ -48,13 +49,26 @@ const changeMultiType = (multiTypeValue: string) => {
     modeling.updateModdleProperties(props.selection, businessObject, { loopCharacteristics: undefined });
     return;
   }
+  const isSequential = multiTypeValue === 'sequential';
+  const existing = businessObject.get('loopCharacteristics');
+  // 并行、串行之间切换：只改 isSequential（布尔值），保留完成条件、循环基数等已有设置
+  if (existing) {
+    modeling.updateModdleProperties(props.selection, existing, { isSequential });
+    return;
+  }
   const loopCharacteristics = createElement(
     'bpmn:MultiInstanceLoopCharacteristics',
-    { isSequential: multiTypeValue === 'sequential' ? 'true' : 'false', collection: propertyCollection.value, elementVariable: propertyElementVariable.value },
+    { isSequential, collection: propertyCollection.value, elementVariable: propertyElementVariable.value },
     businessObject,
     bpmnFactory,
   );
   modeling.updateModdleProperties(props.selection, businessObject, { loopCharacteristics });
+  if (propertyLoopCardinality.value) {
+    changeLoopCardinality(propertyLoopCardinality.value);
+  }
+  if (propertyCompletionCondition.value) {
+    changeCompletionCondition(propertyCompletionCondition.value);
+  }
 };
 
 const changeCollection = (collection: string) => {
@@ -86,7 +100,8 @@ const changeCompletionCondition = (completionConditionValue: string) => {
 </script>
 
 <template>
-  <el-collapse-item v-if="is(selection, 'bpmn:UserTask')" :name="collapseItemName">
+  <!-- 会签（多实例）与完成条件里的 multiInstance 工具需要高级版，与“处理人”“候选用户”一致 -->
+  <el-collapse-item v-if="is(selection, 'bpmn:UserTask') && currentUser.commercialTier >= 3" :name="collapseItemName">
     <template #title>
       <el-icon class="text-base"><Orange /></el-icon>
       <span class="ml-1 text-sm font-bold">{{ $t('flowable.groups.multiInstance') }}</span>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { toRefs, watch, ref, shallowRef } from 'vue';
+import { computed, toRefs, watch, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import echarts, { type ECOption } from '@/utils/echarts';
 import { querySystemInfo } from '@/api/personal';
+import { currentUser } from '@/stores/useCurrentUser';
 import LabelTip from '@/components/LabelTip.vue';
 
 defineOptions({
@@ -16,6 +17,17 @@ const { modelValue: visible } = toRefs(props);
 const loading = ref<boolean>(false);
 const values = ref<any>({});
 const title = import.meta.env.VITE_APP_NAME || 'UJCMS';
+// 与供方联络的途径（GB/T 25000.51 5.3.11.2）：与用户手册首页“遇到问题”一节写的相同
+const SUPPORT = {
+  website: 'https://www.ujcms.com',
+  phone: '0791-85271700',
+  email: 'ujcms@foxmail.com',
+  docs: 'https://docs.ujcms.com',
+};
+// 社区版的开源仓库：装上社区版用起来的人才是请 Star 的对象，只在这里放一个链接，不弹窗。
+// 商业版不显示；演示站的只读账号也不显示（演示站只把访客引到售前）
+const REPOSITORY = 'https://gitee.com/dromara/ujcms';
+const showRepository = computed(() => currentUser.commercialTier === 0 && !currentUser.readOnlyDemo);
 
 const memoryChart = shallowRef<HTMLElement>();
 
@@ -132,6 +144,36 @@ watch(visible, async () => {
         </el-col>
         <el-col :span="12" class="flex items-center justify-center">
           <div ref="memoryChart" class="w-60 h-60"></div>
+        </el-col>
+      </el-row>
+      <el-divider content-position="left">{{ $t('systemInfo.support') }}</el-divider>
+      <el-row>
+        <el-col :span="12">
+          <el-form-item :label="$t('systemInfo.support.supplier')">{{ $t('systemInfo.support.supplierName') }}</el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="$t('systemInfo.support.website')">
+            <a :href="SUPPORT.website" target="_blank" rel="noopener" class="text-primary hover:underline">{{ SUPPORT.website }}</a>
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="$t('systemInfo.support.phone')">{{ SUPPORT.phone }}</el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="$t('systemInfo.support.email')">
+            <a :href="`mailto:${SUPPORT.email}`" class="text-primary hover:underline">{{ SUPPORT.email }}</a>
+          </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item :label="$t('systemInfo.support.docs')">
+            <a :href="SUPPORT.docs" target="_blank" rel="noopener" class="text-primary hover:underline">{{ SUPPORT.docs }}</a>
+          </el-form-item>
+        </el-col>
+        <el-col v-if="showRepository" :span="24">
+          <el-form-item :label="$t('systemInfo.support.repository')">
+            <a :href="REPOSITORY" target="_blank" rel="noopener" class="text-primary hover:underline">{{ REPOSITORY }}</a>
+            <span class="ml-3 text-gray-secondary">{{ $t('systemInfo.support.star') }}</span>
+          </el-form-item>
         </el-col>
       </el-row>
     </el-form>

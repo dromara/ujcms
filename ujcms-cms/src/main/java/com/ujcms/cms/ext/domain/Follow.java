@@ -33,13 +33,13 @@ public class Follow extends GeneratedFollow {
      * 关注用户（本关注行的所有者，即粉丝）。供"我的粉丝"列表展示
      */
     @Nullable
-    @JsonIncludeProperties({"id", "username", "nickname", "avatar"})
+    @JsonIncludeProperties({"id", "username", "nickname", "avatar", "smallAvatar"})
     private User user;
     /**
      * 被关注的用户(type=3)。供"我的关注-用户"列表展示
      */
     @Nullable
-    @JsonIncludeProperties({"id", "username", "nickname", "avatar"})
+    @JsonIncludeProperties({"id", "username", "nickname", "avatar", "smallAvatar"})
     private User toUser;
 
     @Nullable

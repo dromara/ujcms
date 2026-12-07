@@ -61,13 +61,15 @@ public interface BlockMapper {
                           @Nullable @Param("itemCountSiteId") Long itemCountSiteId);
 
     /**
-     * 根据别名和站点ID计数
+     * 别名是否已被占用（本站区块与全局区块之间也不能重复）
      *
-     * @param alias  别名
-     * @param siteId 站点ID
-     * @return 数据条数
+     * @param alias     别名
+     * @param siteId    站点ID；{@code null} 表示全局区块
+     * @param excludeId 排除的区块ID（修改区块时排除自身）
+     * @return 存在为 1，否则为 0
      */
-    int existsByAlias(@Param("alias") String alias, @Param("siteId") @Nullable Long siteId);
+    int existsByAlias(@Param("alias") String alias, @Param("siteId") @Nullable Long siteId,
+                      @Param("excludeId") @Nullable Long excludeId);
 
     /**
      * 根据 站点ID 删除数据

@@ -243,6 +243,21 @@ export default defineComponent({
           },
         });
         editor.on('init', (event) => initEditor(event, props, ctx, editor, modelValue, formItem));
+        // 社区语言包 zh-Hans 缺少工具栏的几条文字（溢出按钮、带当前值的下拉按钮、表情），语言包加载后、界面渲染前补上，
+        // 不改动按原样分发的语言包文件
+        editor.on('ScriptsLoaded', () => {
+          if (locale.value.startsWith('zh')) {
+            tinymce.addI18n('zh-Hans', {
+              'Reveal or hide additional toolbar items': '显示或隐藏更多工具栏按钮',
+              'Text color {0}': '文本颜色 {0}',
+              'Background color {0}': '背景颜色 {0}',
+              'Block {0}': '样式 {0}',
+              'Font {0}': '字体 {0}',
+              'Font size {0}': '字体大小 {0}',
+              Emojis: '表情',
+            });
+          }
+        });
         if (props.init && typeof props.init.setup === 'function') {
           props.init.setup(editor);
         }
@@ -311,12 +326,31 @@ export default defineComponent({
               }
               return false;
             });
+            // 一次粘贴里没能保存到本站的图片合起来提示一次（端口、IP 地址、内网、非图片、对方拒绝等），原因写在浏览器控制台
+            let pending = images.length;
+            let failed = 0;
+            const settle = () => {
+              pending -= 1;
+              if (pending === 0 && failed > 0) {
+                ElMessage.warning(t('editor.imageFetchFailed', { count: failed }));
+              }
+            };
             images.forEach(async (image) => {
-              const data = await fetchImage(image.src);
-              if (data.status === -1) {
-                console.warn(data.message);
+              let data: any;
+              try {
+                data = await fetchImage(image.src);
+              } catch {
+                failed += 1;
+                settle();
                 return;
               }
+              if (data.status === -1) {
+                console.warn(data.message);
+                failed += 1;
+                settle();
+                return;
+              }
+              settle();
               const resultUri = data.result.url;
               const src = editor.convertURL(resultUri, 'src');
               replaceUrlInUndoStack(image.src, resultUri);
@@ -372,7 +406,10 @@ export default defineComponent({
         font_family_formats:
           '宋体=SimSun; 仿宋GB2312=FangSong_GB2312,FangSong,STFangsong; 微软雅黑=Microsoft YaHei; 楷体=SimKai,KaiTi; 黑体=SimHei; 隶书=SimLi,LiSu; Andale Mono=andale mono,times;Arial=arial,helvetica,sans-serif;' +
           'Arial Black=arial black,avant garde;Comic Sans MS=comic sans ms,sans-serif;Helvetica=helvetica;Impact=impact,chicago;Times New Roman=times new roman,times',
-        font_size_formats: '8px 10px 12px 14px 16px 18px 24px 36px 48px 64px 72px 96px',
+        // 正文常用区间（12–36px）逐档给出，与「站点设置 › 编辑器设置」一键排版的字号（含小三 20px、三号 22px、二号 28px）对齐
+        font_size_formats: '8px 10px 12px 14px 16px 18px 20px 22px 24px 28px 32px 36px 48px 64px 72px 96px',
+        // TinyMCE 默认为 '1 1.1 1.2 1.3 1.4 1.5 2'：缺中文正文常用的 1.6 / 1.8，也缺 2 倍以上的行距
+        line_height_formats: '1 1.1 1.2 1.3 1.4 1.5 1.6 1.8 2 2.5 3 3.5 4',
         // quickbars_selection_toolbar: 'bold italic | h2 h3 blockquote | link',
         // 选中文字时的快捷工具栏；AI 按钮仅含选区模式（润色/扩写/校对），与主工具栏的 ai 同一开关
         quickbars_selection_toolbar: ['bold italic', 'quicklink h2 h3 blockquote quickimage quicktable', ...(aiWriting ? ['aiselection'] : [])].join(' | '),
@@ -454,6 +491,6 @@ export default defineComponent({
     <!-- 初始隐藏 textarea，避免 TinyMCE 初始化前的短暂闪烁；init 完成后由 initWrapper 重置可见性。-->
     <textarea :id="elementId" ref="element" style="visibility: hidden"></textarea>
     <!-- z-index 高于 TinyMCE 对话框层（.tox-tinymce-aux=1300），否则选择器会被“插入图片/媒体/链接”弹窗盖住 -->
-    <file-picker v-model="pickerVisible" :accept="pickAccept" :multiple="pickMultiple" :z-index="2000" @pick="handlePick" />
+    <file-picker v-model="pickerVisible" :accept="pickAccept" :multiple="pickMultiple" :z-index="2000" watermark @pick="handlePick" />
   </div>
 </template>

@@ -205,6 +205,8 @@ class ContributeServiceTest {
         assertEquals(UgcSubmission.TYPE_ARTICLE, captor.getValue().type());
         assertEquals(MEMBER, captor.getValue().userId());
         assertEquals(STATUS_PENDING, captor.getValue().heldStatus());
+        // 交给词库筛查与审核流水线的文字含标题、摘要、正文
+        assertTrue(captor.getValue().text().contains("摘要"), captor.getValue().text());
     }
 
     @Test

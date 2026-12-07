@@ -77,4 +77,16 @@ class InstallControllerPrefillTest {
         assertEquals("cms.example.com", p.domain());
         assertEquals(8080, p.port());
     }
+
+    /**
+     * 代理只给协议（不给 Host）：不用后端自己的端口，有 X-Forwarded-Port 用它，默认端口不填（D111）
+     */
+    @Test
+    void protoOnlyProxyDoesNotPrefillTheBackendPort() {
+        InstallController.Prefill p = prefill(null, null, "https");
+        assertEquals("https", p.protocol());
+        assertNull(p.port());
+        assertEquals(8443, prefill(null, "8443", "https").port());
+        assertNull(prefill(null, "443", "https").port());
+    }
 }

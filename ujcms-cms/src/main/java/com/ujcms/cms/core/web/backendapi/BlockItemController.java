@@ -2,9 +2,11 @@ package com.ujcms.cms.core.web.backendapi;
 
 import com.ujcms.cms.core.aop.annotations.OperationLog;
 import com.ujcms.cms.core.aop.enums.OperationType;
+import com.ujcms.cms.core.domain.Block;
 import com.ujcms.cms.core.domain.BlockItem;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.service.BlockItemService;
+import com.ujcms.cms.core.service.BlockService;
 import com.ujcms.cms.core.service.args.BlockItemArgs;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.web.support.ValidUtils;
@@ -37,9 +39,11 @@ import static com.ujcms.common.query.QueryUtils.getQueryMap;
 @RequestMapping(BACKEND_API + "/core/block-item")
 public class BlockItemController {
     private final BlockItemService service;
+    private final BlockService blockService;
 
-    public BlockItemController(BlockItemService service) {
+    public BlockItemController(BlockItemService service, BlockService blockService) {
         this.service = service;
+        this.blockService = blockService;
     }
 
     @GetMapping
@@ -87,7 +91,7 @@ public class BlockItemController {
         // 校验已存储的数据而非请求体：请求体里的 siteId 由调用方给出，据它校验等于不校验
         ValidUtils.dataInSite(blockItem.getSiteId(), Contexts.getCurrentSiteId());
         // siteId 不可改投别站；order 只经排序接口改写——列表的行内开关回传整行，带着旧 order 会把刚拖好的顺序改回去
-        Entities.copy(bean, blockItem, "siteId", "order");
+        Entities.copy(bean, blockItem, "siteId", "order", "blockId");
         // customs 是 Map，Entities.copy 不复制非简单值类型，需显式赋值
         blockItem.setCustoms(bean.getCustoms());
         service.update(blockItem);
@@ -126,6 +130,15 @@ public class BlockItemController {
     }
 
     private void validateBean(BlockItem bean) {
+        // 区块要存在、属于当前站点（全局共享区块的站点ID为空，各站点都能用），且没有停用
+        Block block = blockService.select(bean.getBlockId());
+        if (block == null) {
+            throw new Http400Exception("Block not found. ID = " + bean.getBlockId());
+        }
+        ValidUtils.dataInSite(block.getSiteId(), Contexts.getCurrentSiteId());
+        if (!Boolean.TRUE.equals(block.getEnabled())) {
+            throw new Http400Exception("Block is disabled. ID = " + bean.getBlockId());
+        }
         Long articleId = bean.getArticleId();
         if (articleId != null && service.countByBlockIdAndArticleId(bean.getBlockId(), articleId)) {
             throw new Http400Exception("BlockItem duplicate: blockId=" + bean.getBlockId()

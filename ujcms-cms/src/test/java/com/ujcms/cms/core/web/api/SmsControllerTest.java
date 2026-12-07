@@ -105,7 +105,7 @@ class SmsControllerTest {
         assertNotNull(body);
         assertEquals(Body.SUCCESS, body.getStatus());
         verify(smsCooldownCache).start(MOBILE);
-        verify(ipSmsCounterService).updateCount(IP);
+        verify(ipSmsCounterService).updateCount(IpSmsCounterService.CHANNEL_SMS, IP);
     }
 
     @Test
@@ -143,7 +143,7 @@ class SmsControllerTest {
 
     @Test
     void excessiveIpIsRejectedBeforeCallingProvider() {
-        when(ipSmsCounterService.isExcessive(eq(IP), anyInt())).thenReturn(true);
+        when(ipSmsCounterService.isExcessive(eq(IpSmsCounterService.CHANNEL_SMS), eq(IP), anyInt())).thenReturn(true);
 
         assertFailure("error.ipSendSmsExcessive", send());
         verify(shortMessageService, never()).sendMobileMessage(anyString(), anyString(), any());
@@ -157,7 +157,7 @@ class SmsControllerTest {
         assertFailure("error.smsPlatformRateLimited", send());
         // 发送失败不计数、不冷却、不入库
         verify(smsCooldownCache, never()).start(anyString());
-        verify(ipSmsCounterService, never()).updateCount(anyString());
+        verify(ipSmsCounterService, never()).updateCount(anyString(), anyString());
         verify(shortMessageService, never()).insertMobileMessage(anyString(), anyString(), anyString(), anyShort());
     }
 

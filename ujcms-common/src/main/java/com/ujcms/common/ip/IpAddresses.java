@@ -17,8 +17,9 @@ import java.util.Locale;
  * 规范化文本不含方括号、端口与 {@code %网卡标识}，IPv6 为小写压缩形式（最长 39 字符），
  * IPv4 映射地址（{@code ::ffff:a.b.c.d}）按 IPv4 处理。
  * <p>
- * 内网判定与后续 HTTP 连接时的域名解析存在时间差（DNS rebinding 的残留风险），
- * 完全消除需在连接层校验，超出本工具范围。
+ * {@link #isInternalHost(String)} 的判定与后续 HTTP 连接时的域名解析是两次查询，结果可能不同（DNS rebinding）。
+ * 按外部给出的地址发起请求时，用 {@link com.ujcms.common.file.RemoteFetch}：它把 {@link #isInternal(InetAddress)}
+ * 放在建立连接时的解析上，判定过的地址就是连接的地址。
  *
  * @author PONY
  */

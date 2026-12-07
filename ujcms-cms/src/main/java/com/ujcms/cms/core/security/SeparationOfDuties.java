@@ -129,9 +129,23 @@ public class SeparationOfDuties {
         return EnumSet.of(Power.SYSTEM);
     }
 
-    /** 公共/个人类权限：菜单可见性、后台通用、口令/主页/机器码等——不代表任何权能。 */
+    /**
+     * 个人收件箱权限（我的私信、我的通知）：只涉及操作者本人的会话与通知，任何管理员都可持有。
+     * 群发私信（{@code message:bulkSend}）、发送通知（{@code notification:send}）面向其他用户，不在此列，仍属系统权能。
+     */
+    private static final Set<String> PERSONAL_INBOX = Set.of(
+            "message:page", "message:list", "message:send", "message:delete", "notification:page");
+
+    /**
+     * 用户、角色、组织、用户组的只读列表：许多功能的界面靠它们填下拉框（文章管理、站点管理选组织，栏目管理选投稿用户组，
+     * 文章审核的委托、转办选用户……），权限树把它们带在这些功能的项里。它们不是安全类的功能，不计入任何一类；
+     * 安全类的各项（用户管理、角色管理、组织管理、用户组）都另有自己的权限码（如 user:page），照样归为安全。
+     */
+    private static final Set<String> READ_ONLY_DEPENDENCIES = Set.of("user:list", "role:list", "org:list", "group:list");
+
+    /** 公共/个人类权限：菜单可见性、后台通用、口令/主页/机器码、个人收件箱、只读的列表依赖等——不代表任何权能。 */
     static boolean isUnrestricted(String perm) {
-        if (perm.startsWith("menu.")) {
+        if (perm.startsWith("menu.") || PERSONAL_INBOX.contains(perm) || READ_ONLY_DEPENDENCIES.contains(perm)) {
             return true;
         }
         String module = moduleOf(perm);
@@ -145,13 +159,17 @@ public class SeparationOfDuties {
         return "operationLog".equals(module) || "loginLog".equals(module);
     }
 
-    /** 安全 / 授权权能：用户、角色、组织、用户组管理，以及安全设置（{@code config:security:*}）。 */
+    /**
+     * 安全 / 授权权能：用户、角色、组织、用户组管理，在线会话（查看各账号的登录、强制下线：决定谁能留在系统里），
+     * 以及安全设置（{@code config:security:*}）。
+     */
     static boolean isSecurity(String perm) {
         if (perm.startsWith("config:security")) {
             return true;
         }
         String module = moduleOf(perm);
-        return "user".equals(module) || "role".equals(module) || "org".equals(module) || "group".equals(module);
+        return "user".equals(module) || "role".equals(module) || "org".equals(module) || "group".equals(module)
+                || "loginSession".equals(module);
     }
 
     /** 取权限的模块名（首个冒号之前）；无冒号则为整串。 */

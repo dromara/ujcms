@@ -72,10 +72,9 @@ public interface TagMapper {
      *
      * @param siteId 站点ID
      * @param name   名称
-     * @return 实体对象。没有找到数据，则返回 {@code null}
+     * @return 同名的标签，按ID排序。正常只有一个；以前允许重名时留下的，取第一个，不至于因重名报错
      */
-    @Nullable
-    Tag selectByName(@Param("siteId") Long siteId, @Param("name") String name);
+    List<Tag> selectByName(@Param("siteId") Long siteId, @Param("name") String name);
 
     /**
      * 根据文章ID减少Tag的引用数

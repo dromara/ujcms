@@ -3,6 +3,7 @@ package com.ujcms.cms.core.web.api;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.ujcms.cms.core.component.ArticleAccessGuard;
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.component.IpInteractionCounterService;
 import com.ujcms.cms.core.component.ViewCountService;
 import com.ujcms.cms.core.domain.Article;
@@ -88,7 +89,7 @@ class PublicArticleControllerTest {
         controller = new ArticleController(siteResolver, mock(ActionService.class), mock(ChannelService.class),
                 articleService, bufferService, viewCountService, mock(Props.class),
                 mock(IpInteractionCounterService.class), mock(ArticleRelatedService.class), accessGuard,
-                articleLucene);
+                articleLucene, mock(BrowsePermission.class));
     }
 
     @AfterEach
@@ -203,6 +204,8 @@ class PublicArticleControllerTest {
         assertEquals("marathon", search.getValue().getTitle());
         assertEquals("marathon", search.getValue().getBody());
         assertEquals(SITE, search.getValue().getSiteId());
+        // 只取命中的ID：不数总数（总数由随后的文章列表数）
+        assertFalse(search.getValue().isCountTotal());
         // 只在已发布的文章里搜
         assertEquals(List.of((int) Article.STATUS_PUBLISHED), search.getValue().getStatus());
 

@@ -20,7 +20,6 @@ const TASK_WAITING = 0;
 const TASK_RUNNING = 1;
 const TASK_ERROR = 2;
 const TASK_STOP = 3;
-const MAX_ISSUES = 200;
 
 const running = computed<boolean>(() => props.task != null && [TASK_WAITING, TASK_RUNNING].includes(props.task.status));
 const percentage = computed<number>(() => {
@@ -72,7 +71,7 @@ const previewLabels = computed<string[]>(() => (props.preview?.columns ?? []).ma
       <template v-if="issues.length > 0">
         <div class="mb-1 text-sm">
           {{ $t('importData.run.issues') }}
-          <span v-if="task.report.failed > issues.length" class="ml-2 text-xs text-gray-secondary">{{ $t('importData.run.issues.more', { max: MAX_ISSUES }) }}</span>
+          <span v-if="task.report.failed > issues.length" class="ml-2 text-xs text-gray-secondary">{{ $t('importData.run.issues.more', { max: issues.length }) }}</span>
         </div>
         <el-table :data="issues" size="small" max-height="320" border>
           <el-table-column property="row" :label="$t('importData.run.row')" width="70" />

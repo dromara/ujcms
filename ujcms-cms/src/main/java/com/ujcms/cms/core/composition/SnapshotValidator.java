@@ -102,6 +102,8 @@ public class SnapshotValidator {
     private void validateShape(String namespace, Shape shape, List<String> errors) {
         String prefix = String.format("[%s] Shape %s", namespace, shape.getName());
         shape.getFields().forEach((name, def) -> validateFieldDef(prefix + " 字段 " + name, def, errors));
+        // 面板设置（settings 块）同一字段类型注册表：拼错的类型在加载期报出，而不是等到构建器保存时报“面板设置非法”
+        shape.getSettings().forEach((name, def) -> validateFieldDef(prefix + " 设置 " + name, def, errors));
         validateMigrations(prefix, shape, errors);
     }
 

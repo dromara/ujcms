@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.composition;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.Placement;
 import com.ujcms.cms.core.service.ArticleService;
@@ -44,6 +45,7 @@ class PanelResolverTest {
     private ArticleService articleService;
     private ChannelService channelService;
     private PanelResolver resolver;
+    private ThemeSettingsService themeSettingsService;
 
     @BeforeEach
     void setUp() {
@@ -51,7 +53,7 @@ class PanelResolverTest {
         channelService = mock(ChannelService.class);
         BlockItemService blockItemService = mock(BlockItemService.class);
         ManifestService manifestService = mock(ManifestService.class);
-        ThemeSettingsService themeSettingsService = mock(ThemeSettingsService.class);
+        themeSettingsService = mock(ThemeSettingsService.class);
 
         ShapeLoader loader = new ShapeLoader(new CompositionSchemas());
         Shape rankedList = loader.load("""
@@ -67,20 +69,26 @@ class PanelResolverTest {
                   "item": { "headline": { "type": "text", "required": true },
                             "link":     { "type": "link" } } }
                 """, Shape.SOURCE_THEME_PREFIX + THEME, "x");
+        Shape accented = loader.load("""
+                { "name": "Accented", "version": "1.0.0",
+                  "settings": { "accent": { "type": "themeColor" } } }
+                """, Shape.SOURCE_THEME_PREFIX + THEME, "y");
         RegistrySnapshot snapshot = RegistrySnapshot.builder()
-                .addThemeShape(THEME, rankedList, "{}", "x").build();
+                .addThemeShape(THEME, rankedList, "{}", "x")
+                .addThemeShape(THEME, accented, "{}", "y").build();
         when(manifestService.getSnapshot()).thenReturn(snapshot);
 
         QuerySourceResolver querySourceResolver = new QuerySourceResolver(articleService, channelService,
-                blockItemService, mock(TagService.class), manifestService);
+                blockItemService, mock(TagService.class), manifestService, mock(BrowsePermission.class));
         resolver = new PanelResolver(manifestService,
                 new SettingsResolver(articleService, channelService, mock(BlockService.class),
                         mock(com.ujcms.cms.ext.service.VoteService.class)),
-                new DataTemplateResolver(querySourceResolver, articleService, channelService),
+                new DataTemplateResolver(querySourceResolver, articleService, channelService,
+                        mock(BrowsePermission.class)),
                 themeSettingsService,
                 new RefResolver(articleService, channelService),
                 new PanelResolveCache(new SimpleMeterRegistry(), 60),
-                new SimpleMeterRegistry());
+                new SimpleMeterRegistry(), mock(BrowsePermission.class));
     }
 
     private Placement panel(long id, String component, Map<String, Object> settings) {
@@ -136,6 +144,15 @@ class PanelResolverTest {
         verify(articleService).selectList(captor.capture(), eq(0), eq(2));
         assertEquals(List.of(12L), List.copyOf(captor.getValue().getChannelAncestorIds()));
         verify(channelService, never()).findBySiteIdAndSlug(any(), any());
+    }
+
+    @Test
+    void themeColorSettingGetsResolvedValue() {
+        // 面板设置里的 themeColor 与条目字段一样补 resolvedValue（D009），模板直接写 settings.accent.resolvedValue
+        when(themeSettingsService.paletteByThemeKey(THEME)).thenReturn(Map.of("primary", "#0a58ca"));
+        ResolvedRegion.Panel panel = resolver.resolve(
+                panel(9002L, "Accented", Map.of("accent", Map.of("token", "primary"))), ctx());
+        assertEquals("#0a58ca", ((Map<?, ?>) panel.settings().get("accent")).get("resolvedValue"));
     }
 
     @Test

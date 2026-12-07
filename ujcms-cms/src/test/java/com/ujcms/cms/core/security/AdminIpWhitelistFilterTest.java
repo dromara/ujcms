@@ -78,6 +78,14 @@ class AdminIpWhitelistFilterTest {
     }
 
     @Test
+    void whitelistEntriesMustBeAddressLiteralsWithValidPrefixLengths() {
+        for (String invalid : new String[]{"localhost", "10.0.0.300", "127.0.0.1/-1",
+                "127.0.0.1/33", "::1/129", "127.0.0.1/", "127.0.0.1/8/9"}) {
+            assertThrows(IllegalArgumentException.class, () -> new AdminIpWhitelistFilter(invalid, 0), invalid);
+        }
+    }
+
+    @Test
     void ipv6_matchesCanonicalizedForms() throws Exception {
         AdminIpWhitelistFilter loopback = new AdminIpWhitelistFilter("::1", 0);
         // Tomcat 给出未压缩形式，规范化后命中
@@ -108,6 +116,36 @@ class AdminIpWhitelistFilterTest {
         // 合法条目回落：直连地址在白名单内 → 放行
         AdminIpWhitelistFilter direct = new AdminIpWhitelistFilter("10.0.0.0/8", 1);
         assertEquals(HttpServletResponse.SC_OK, run(direct, "/cp/index", "10.1.2.3", "not-an-ip"));
+    }
+
+    @Test
+    void contextPath_stillChecked() throws Exception {
+        // 部署在子路径下：getRequestURI() 带着部署路径，仍要按后台路径判定
+        AdminIpWhitelistFilter filter = new AdminIpWhitelistFilter("10.0.0.0/8", 0);
+        for (String path : new String[]{"/cp/index", "/api/backend/core/user"}) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/ujcms" + path);
+            req.setContextPath("/ujcms");
+            req.setServletPath(path);
+            req.setRemoteAddr("203.0.113.9");
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            filter.doFilter(req, resp, new MockFilterChain());
+            assertEquals(HttpServletResponse.SC_FORBIDDEN, resp.getStatus(), path);
+        }
+    }
+
+    @Test
+    void forwardedPrefixAndForwardedFor_cannotBypass() throws Exception {
+        // forward-headers-strategy: framework：访客自带的 X-Forwarded-Prefix 改写路径、X-Forwarded-For 冒充白名单地址，都不能绕过
+        AdminIpWhitelistFilter filter = new AdminIpWhitelistFilter("10.0.0.0/8", 0);
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/backend/core/user");
+        req.setServletPath("/api/backend/core/user");
+        req.setRemoteAddr("203.0.113.9");
+        req.addHeader("X-Forwarded-Prefix", "/x");
+        req.addHeader("X-Forwarded-For", "10.1.2.3");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new ClientAddressKeepingForwardedHeaderFilter().doFilter(req, resp,
+                (request, response) -> filter.doFilter(request, response, new MockFilterChain()));
+        assertEquals(HttpServletResponse.SC_FORBIDDEN, resp.getStatus());
     }
 
     @Test

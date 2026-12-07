@@ -168,7 +168,18 @@ public class MarketplaceConnectionService {
         MarketplaceConnection connection = new MarketplaceConnection(tokens.accessToken(), expiresAt,
                 refreshToken, tokens.scope(), accountEmail, accountPhone, accountName, instanceId, instanceName,
                 OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), false);
+        MarketplaceConnection previous = store.load();
         store.save(connection);
+        // 重新连接（D-C4-4）：旧连接的授权尽力吊销，市场“连接的站点”里不留下一条本站再也用不上的授权
+        if (previous != null && previous.refreshToken() != null
+                && !previous.refreshToken().equals(connection.refreshToken())) {
+            try {
+                client.revokeToken(previous.refreshToken(), "refresh_token");
+            } catch (RuntimeException e) {
+                logger.warn("Marketplace revocation of the previous connection failed on reconnect: {}",
+                        e.getMessage());
+            }
+        }
         logger.info("Marketplace account connected: account={} instance={}",
                 accountEmail != null ? maskEmail(accountEmail) : maskPhone(accountPhone), instanceName);
         return connection;
@@ -350,7 +361,8 @@ public class MarketplaceConnectionService {
     private String refreshTokens(String staleAccessToken) {
         refreshLock.lock();
         try {
-            MarketplaceConnection connection = store.load();
+            // 本节点内由锁串行；跨节点靠直接读库：别的节点刚轮换过，这里就能看到新令牌而不去用作废的 refresh token
+            MarketplaceConnection connection = store.loadFresh();
             if (connection == null) {
                 throw new MarketplaceException("marketplace.error.notConnected",
                         "No marketplace account connected");
@@ -365,7 +377,13 @@ public class MarketplaceConnectionService {
             try {
                 tokens = client.refreshAccessToken(connection.refreshToken());
             } catch (MarketplaceOAuthException e) {
-                // invalid_grant：refresh token 已死（远程吊销/轮换竞态）——终局，须重连
+                // 集群里两个节点同时刷新：先到的轮换成功、后到的被拒。再读一次库，别的节点已换上新令牌对就沿用，不必重连
+                MarketplaceConnection latest = store.loadFresh();
+                if (latest != null && !latest.reconnectRequired()
+                        && !latest.refreshToken().equals(connection.refreshToken())) {
+                    return latest.accessToken();
+                }
+                // invalid_grant：refresh token 已死（远程吊销）——终局，须重连
                 logger.warn("Marketplace token refresh rejected ({}); reconnect required", e.getError());
                 store.save(connection.asReconnectRequired());
                 throw reconnectRequired();

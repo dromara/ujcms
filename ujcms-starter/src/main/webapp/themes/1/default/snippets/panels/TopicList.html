@@ -1,5 +1,5 @@
 [#--
-  面板片段：精选专题（TopicList）。纯设置组件（vote-micro-region §5 先例）：最新专题经
+  面板片段：精选专题（TopicList）。纯设置组件（vote-micro-region §5 先例）：一级专题按专题管理中的顺序经
   [@TopicList] 自取，条数由 settings.limit 控制。视觉复刻原 right.html 硬编码模块。
   商业版 T2 功能（2026-09-15 起 /topic 与 [@TopicList] 由 T2 提供）——社区版/基础版不输出，
   门禁与 SurveyList.html、FormTypeList.html 一致（CommercialDirectiveGuardTest 校验）。
@@ -20,7 +20,7 @@
       <div class="space-y-1">
         [#if bean.image?has_content]
           <a href="${bean.url}" class="block overflow-hidden rounded">
-            <img src="${bean.image}" alt="${bean.title}" class="w-full aspect-video object-cover" loading="lazy" decoding="async">
+            <img src="${site.seedAssetUrl(bean.image)}" alt="${bean.title}" class="w-full aspect-video object-cover" loading="lazy" decoding="async">
           </a>
         [/#if]
         <a href="${bean.url}" class="cm-link text-sm">${bean.title}</a>

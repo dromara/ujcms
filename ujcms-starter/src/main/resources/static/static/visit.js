@@ -10,7 +10,8 @@
  *    避免在页面卸载（visibilitychange:hidden）阶段再发起异步请求导致信标丢失。
  *  - 隐私同意：默认 off（不提供同意功能，与多数站点习惯一致）。通过脚本标签的
  *    data-consent="optional|required" 一键启用，启用后弹出参考同意条并尊重 GPC/DNT。
- *  - 服务器契约保持不变：请求 URL 与 count=1/count=0 语义与历史完全一致。
+ *  - 服务器契约：请求 URL 与 count=1/count=0 语义与历史一致；newVisitor 在一次会话的
+ *    每次上报（含 count=0 的离开上报）中都相同，与接口说明一致。
  */
 ;(function () {
     'use strict';
@@ -19,7 +20,7 @@
     var me = document.currentScript ||
         document.querySelector('script[src*="visit.js"][data-site-id]') ||
         document.querySelector('script[src*="visit.js"]');
-    var API = (me && me.dataset.api) || window.visitApi || '/api';
+    var API = (me && me.dataset.api) || window.visitApi || '/frontend';
     var SITE_ID = (me && me.dataset.siteId) || window.visitSiteId;
     if (!SITE_ID) {
         return;
@@ -185,10 +186,11 @@
     function setDuration(d) {
         writeItem(KEY_DURATION, String(d));
     }
-    // 超过 2 小时无任何打开/可见动作，视为新一次访问会话
+    // 超过 2 小时无任何打开/可见动作，视为新一次访问会话；入口页面随之重记为新会话打开的第一个页面
     function resetSession() {
         writeItem(KEY_NEW, 'false');
         removeItem(KEY_SI);
+        removeItem(KEY_ENTRY);
         removeItem(KEY_START);
         removeItem(KEY_DURATION);
     }
@@ -226,8 +228,9 @@
         return getDuration();
     }
     // 请求 URL 格式与服务器契约保持完全一致
+    // 离开页面的上报（count=0）也带本次会话的新访客标记，否则新访客的访问时长会记到老访客名下
     function buildUrl(count) {
-        var newVisitor = count >= 1 ? String(getNewVisitor()) : 'false';
+        var newVisitor = String(getNewVisitor());
         return API + '/visit/' + SITE_ID +
             '?url=' + encodeURIComponent(document.location.href) +
             '&entryUrl=' + encodeURIComponent(getEntryUrl()) +
@@ -360,7 +363,7 @@
 
         var text = document.createElement('span');
         text.style.flex = '1 1 240px';
-        text.textContent = txt('consentText', '本站使用本地存储进行匿名访问统计，以改进内容与体验。');
+        text.textContent = txt('consentText', '本站统计页面访问（记录访问的页面、IP 地址和浏览器信息，并在本地存储中保存访客标识），用于改进内容与体验。');
         var link = me && me.dataset.consentLink;
         if (link) {
             var a = document.createElement('a');
@@ -392,7 +395,8 @@
 
     // ── 启动 ─────────────────────────────────────────────────────────────────
     evaluateConsent();
-    if (CONSENT_POLICY !== 'off' && readConsent() == null) {
+    // optional 模式下浏览器的“请勿跟踪”/GPC 已按拒绝处理，点“同意”也不改变，不再显示同意条
+    if (CONSENT_POLICY !== 'off' && readConsent() == null && !(CONSENT_POLICY === 'optional' && privacySignal())) {
         whenBodyReady(showBanner);
     }
     if (enabled) {

@@ -89,6 +89,15 @@ public interface ActionMapper {
     int deleteBySiteId(Long siteId);
 
     /**
+     * 删除某个对象（如投票）的全部行为记录
+     *
+     * @param refType 对象类型
+     * @param refId   对象ID
+     * @return 删除条数
+     */
+    int deleteByRef(@Param("refType") String refType, @Param("refId") Long refId);
+
+    /**
      * 根据用户ID删除数据
      *
      * @param userId 用户ID

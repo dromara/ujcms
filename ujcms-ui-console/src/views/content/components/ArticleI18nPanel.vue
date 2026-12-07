@@ -178,7 +178,9 @@ const openCreate = async (row: any) => {
   createProvider.value = undefined;
   createVisible.value = true;
   const list = await queryChannelList({ siteId: row.siteId });
-  createChannelId.value = props.channelSlug != null ? list.find((item: any) => item.slug === props.channelSlug)?.id : undefined;
+  const match = props.channelSlug != null ? list.find((item: any) => item.slug === props.channelSlug) : undefined;
+  // 只预选末级栏目：有下级栏目的不能放文章（树里是灰的）
+  createChannelId.value = match != null && !list.some((item: any) => item.parentId === match.id) ? match.id : undefined;
   createChannelData.value = disableParentTree(toTree(list));
 };
 

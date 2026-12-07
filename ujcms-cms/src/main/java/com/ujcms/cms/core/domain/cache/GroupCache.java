@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.domain.cache;
 
+import com.ujcms.common.db.StatementCacheScope;
 import org.apache.commons.lang3.SerializationUtils;
 import org.apache.ibatis.cache.Cache;
 import org.jspecify.annotations.Nullable;
@@ -25,27 +26,30 @@ public class GroupCache implements Cache {
 
     @Override
     public void putObject(Object key, Object value) {
+        StatementCacheScope.forget(key);
         getSpringCache().putObject(key, SerializationUtils.serialize((Serializable) value));
     }
 
     @Override
     @Nullable
     public Object getObject(Object key) {
-        Object value = getSpringCache().getObject(key);
-        if (value == null) {
-            return null;
-        }
-        return deserialize((byte[]) value);
+        // 同一条语句之内同一个键只反序列化一次，见 StatementCacheScope
+        return StatementCacheScope.read(key, () -> {
+            Object value = getSpringCache().getObject(key);
+            return value == null ? null : deserialize((byte[]) value);
+        });
     }
 
     @Override
     @Nullable
     public Object removeObject(Object key) {
+        StatementCacheScope.forget(key);
         return getSpringCache().removeObject(key);
     }
 
     @Override
     public void clear() {
+        StatementCacheScope.forgetAll();
         getSpringCache().clear();
     }
 

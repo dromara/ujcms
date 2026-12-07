@@ -31,6 +31,21 @@
         from ujcms_attachment_refer
         where attachment_id_ in (select t.id_ from ujcms_attachment t where t.site_id_ = #{siteId,jdbcType=BIGINT})
     </delete>
+    <select id="listOrphanAttachmentIds" resultType="java.lang.Long">
+        select distinct r.attachment_id_
+        from ujcms_attachment_refer r
+        where r.refer_type_ = #{referType,jdbcType=VARCHAR}
+          and not exists (select 1 from ${table} o where o.id_ = r.refer_id_)
+    </select>
+    <delete id="deleteOrphans">
+        delete
+        from ujcms_attachment_refer
+        where refer_type_ = #{referType,jdbcType=VARCHAR}
+          and not exists (select 1 from ${table} o where o.id_ = ujcms_attachment_refer.refer_id_)
+    </delete>
+    <select id="listReferTypes" resultType="java.lang.String">
+        select distinct t.refer_type_ from ujcms_attachment_refer t
+    </select>
     <select id="select" resultMap="ResultMap">
         select
         <include refid="Column_List" />

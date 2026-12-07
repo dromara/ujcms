@@ -18,17 +18,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * 发行版随附文本守卫校验。
  * <p>
- * 发行版只携带 {@code docs/guide/}，{@code docs/spec/}、{@code docs/decisions/}、{@code docs/archive/} 与
- * {@code docs/tender/} 不随任何版本发布。客户的采购、法务与运维人员会直接阅读的随附文本——NOTICE、LICENSE、
+ * {@code docs/} 整个目录不随任何版本发布：设计文档（{@code docs/spec/}、{@code docs/decisions/}、{@code docs/archive/}、
+ * {@code docs/delivery/}）是内部记录，用户手册（{@code docs/guide/}）发布在文档站 docs.ujcms.com。
+ * 客户的采购、法务与运维人员会直接阅读的随附文本——NOTICE、LICENSE、
  * {@code licenses/}、license-maven-plugin 的输入表、主题包内的许可证、第三方声明与素材来源（主题市场的包也是发行物）、应用配置、Docker 契约——
- * 因此不得引用这些目录：引用在客户手中是断链。主题包内的模板、片段、布局、页面与形状定义同样受检：主题包经主题市场独立发行，
+ * 因此不得引用这些目录：引用在客户手中是断链，指向手册时写文档站的完整地址（{@code docs/guide/ops/captcha.zh.md} 即
+ * {@code https://docs.ujcms.com/ops/captcha.html}）。主题包内的模板、片段、布局、页面与形状定义同样受检：主题包经主题市场独立发行，
  * 运营人员在控制台模板编辑器里直接阅读其中的注释。Java 注释与 CLAUDE.md 可以引用设计文档（面向本仓库的开发者），
  * 不在本测试范围。发行版仓库不携带被检查的文件时跳过。
  *
  * @author PONY
  */
 class ShippedNoticeGuardTest {
-    private static final Pattern UNSHIPPED_DOCS = Pattern.compile("docs/(spec|decisions|archive|tender)/");
+    private static final Pattern UNSHIPPED_DOCS = Pattern.compile("docs/(spec|decisions|archive|delivery|guide)/");
 
     /** 根目录下的文件或目录（目录递归） */
     private static final List<String> SHIPPED_PROSE = List.of(
@@ -95,7 +97,7 @@ class ShippedNoticeGuardTest {
             }
         }
         assertEquals(List.of(), offending,
-                "随发行版交付的文本引用了不随发行版发布的 docs/ 目录（客户手中是断链），改为自足的说明");
+                "随发行版交付的文本引用了不随发行版发布的 docs/ 目录（客户手中是断链），改为自足的说明或文档站的完整地址");
     }
 
     private static boolean isText(Path file) {

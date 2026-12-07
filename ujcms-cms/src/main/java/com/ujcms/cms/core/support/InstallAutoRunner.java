@@ -101,7 +101,7 @@ public class InstallAutoRunner implements ApplicationRunner, Ordered {
         try {
             InstallService.CompleteResult result = installService.complete();
             report.ok("complete", "seeders=" + result.seeders() + " alreadyInstalled=" + result.alreadyInstalled()
-                    + (result.warning() != null ? " warning=" + result.warning() : ""));
+                    + (result.warning() != null ? " warning=" + result.warning().describe() : ""));
             logger.info("Auto install completed.\n{}", report.format());
         } catch (RuntimeException e) {
             report.failed("complete", String.valueOf(e));

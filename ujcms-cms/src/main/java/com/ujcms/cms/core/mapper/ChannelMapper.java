@@ -70,6 +70,17 @@ public interface ChannelMapper extends TreeEntityMapper<Channel> {
     int existsBySlug(@Param("slug") String slug, @Param("siteId") Long siteId);
 
     /**
+     * 站点内是否有其他栏目使用这个栏目静态路径
+     *
+     * @param siteId    站点ID
+     * @param path      栏目静态路径
+     * @param excludeId 不计入的栏目ID（修改时为栏目自身）
+     * @return 有为 1，没有为 0
+     */
+    int existsByStaticPath(@Param("siteId") Long siteId, @Param("path") String path,
+                           @Param("excludeId") @Nullable Long excludeId);
+
+    /**
      * 根据 栏目别名 查询栏目ID。别名唯一性校验用：只取 ID，不装配关联对象
      *
      * @param siteId 站点ID
@@ -128,15 +139,6 @@ public interface ChannelMapper extends TreeEntityMapper<Channel> {
      * @param values 目标主题对模板名集合（须非空，空集合由调用方短路）
      */
     int countArticleTemplateNotIn(@Param("siteId") Long siteId, @Param("values") Collection<String> values);
-
-    /**
-     * 根据上级ID获取第一个子栏目
-     *
-     * @param parentId 上级栏目ID
-     * @return 第一个子栏目
-     */
-    @Nullable
-    Channel findFirstByParentId(Long parentId);
 
     /**
      * 根据 父栏目ID 获取子栏目列表

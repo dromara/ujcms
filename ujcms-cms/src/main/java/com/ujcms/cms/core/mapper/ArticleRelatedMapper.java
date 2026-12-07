@@ -53,6 +53,14 @@ public interface ArticleRelatedMapper {
     int exists(@Param("articleId") Long articleId, @Param("relatedId") Long relatedId);
 
     /**
+     * 文章的相关文章数（出向行）
+     *
+     * @param articleId 文章ID
+     * @return 相关文章数
+     */
+    int countByArticleId(@Param("articleId") Long articleId);
+
+    /**
      * 文章列表内最大排序值
      *
      * @param articleId 文章ID

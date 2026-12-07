@@ -93,6 +93,41 @@ class TwoFactorGuardTest {
         assertDoesNotThrow(() -> guard.requireConsistent(security));
     }
 
+    /**
+     * 动态口令不依赖短信，也不依赖手机号码：没有登记的账号在下一次登录控制台时自己登记，开启不会把谁锁在门外
+     */
+    @Test
+    void theAuthenticatorAppNeedsNeitherSmsNorAMobile() {
+        security.setTwoFactorMethod(Config.Security.TWO_FACTOR_TOTP);
+        sms.setProvider(Config.Sms.PROVIDER_NONE);
+        actor.setMobile(null);
+
+        assertDoesNotThrow(() -> guard.requireReady(security, sms, actor));
+        // 仍然要求登录失败锁定：6 位数字同样可以被无限次猜测
+        security.setUserMaxAttempts(0);
+        assertEquals("error.twoFactorRequiresUserMaxAttempts", refusal(() -> guard.requireConsistent(security)));
+    }
+
+    /**
+     * 手机号码只在短信双因子生效时才是第二因子的通道：换成动态口令之后，后台账号换绑手机、用短信找回密码都不再受限
+     */
+    @Test
+    void theMobileIsTheFactorChannelOnlyUnderSms() {
+        assertTrue(guard.usesSms(security));
+
+        security.setTwoFactorMethod(Config.Security.TWO_FACTOR_TOTP);
+        assertFalse(guard.usesSms(security));
+        assertTrue(guard.isEnabled(security));
+
+        security.setTwoFactorMethod(Config.Security.TWO_FACTOR_SMS);
+        security.setTwoFactor(false);
+        assertFalse(guard.usesSms(security));
+
+        security.setTwoFactor(true);
+        securityProperties.setDisableTwoFactor(true);
+        assertFalse(guard.usesSms(security), "应急开关生效时视为未开启");
+    }
+
     @Test
     void breakGlassPropertyMakesTwoFactorIneffectiveWithoutTouchingTheSetting() {
         assertTrue(guard.isEnabled(security));

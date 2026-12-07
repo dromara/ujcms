@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'history'/]
 [#escape x as (x)!?html]
-[@layout title='最近浏览 - ' + site.title]
+[@layout title='最近浏览 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">

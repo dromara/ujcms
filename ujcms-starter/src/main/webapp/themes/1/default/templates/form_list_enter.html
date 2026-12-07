@@ -29,6 +29,7 @@
     <a href="${createUrl}" class="px-3 py-1.5 rounded bg-primary text-primary-foreground text-sm hover:opacity-90">在线报名</a>
   </div>
 
+  [#-- 公开页面只展示可以公开的内容：联系电话、电子邮箱打码，不列地址。完整内容在后台表单管理里查看 --]
   [@FormPage typeId=formType.id; pagedList]
   [#if pagedList.totalElements == 0]
     <p class="py-8 text-center text-slate-500">暂无表单提交记录</p>
@@ -41,7 +42,6 @@
             <th scope="col" class="px-3 py-2 text-left font-semibold">姓名</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">性别</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">出生日期</th>
-            <th scope="col" class="px-3 py-2 text-left font-semibold">地址</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">联系电话</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">电子邮箱</th>
           </tr>
@@ -53,9 +53,8 @@
               <td class="px-3 py-2">${form.customs['name']}</td>
               <td class="px-3 py-2">${form.customs['gender']}</td>
               <td class="px-3 py-2 text-slate-500">[#if form.customs['birthday']??]${format(form.customs['birthday'], 'yyyy-MM-dd')}[/#if]</td>
-              <td class="px-3 py-2 text-slate-500">${form.customs['address']}</td>
-              <td class="px-3 py-2 text-slate-500">${form.customs['phone']}</td>
-              <td class="px-3 py-2 text-slate-500">${form.customs['email']}</td>
+              <td class="px-3 py-2 text-slate-500">${(form.customs['phone']!'')?replace('^(.{3}).+(.{4})$', '$1****$2', 'r')}</td>
+              <td class="px-3 py-2 text-slate-500">${(form.customs['email']!'')?replace('^(.).*@', '$1***@', 'r')}</td>
             </tr>
           [/#list]
         </tbody>

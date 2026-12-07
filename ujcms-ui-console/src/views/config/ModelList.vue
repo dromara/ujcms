@@ -143,7 +143,8 @@ const move = async (selected: any[], type: 'top' | 'up' | 'down' | 'bottom') => 
       </el-tooltip>
       <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleDelete(selection.map((row) => row.id))">
         <template #reference>
-          <el-button :disabled="!batchDeletable || perm('model:delete')" :icon="Delete">{{ $t('delete') }}</el-button>
+          <!-- 前面是包着“新增”的 span，Element Plus 的 .el-button + .el-button 间距不生效，补上同样的 12px -->
+          <el-button :disabled="!batchDeletable || perm('model:delete')" :icon="Delete" class="ml-3">{{ $t('delete') }}</el-button>
         </template>
       </el-popconfirm>
       <list-move v-if="!singleton" :disabled="movable.length <= 0 || filtering || perm('model:update')" class="ml-2" @move="(type) => move(movable, type)" />
@@ -215,7 +216,8 @@ const move = async (selected: any[], type: 'top' | 'up' | 'down' | 'bottom') => 
               </el-button>
               <el-button v-if="!singleton" type="primary" :disabled="perm('model:create')" size="small" link @click="() => handleCopy(row.id)">{{ $t('copy') }}</el-button>
               <el-tooltip :content="deleteTip(row)" :disabled="deleteTip(row) == null" placement="top">
-                <span class="inline-flex">
+                <!-- span 才是前一个按钮的相邻元素，.el-button + .el-button 的 12px 间距不生效，在这里补上 -->
+                <span class="inline-flex ml-3">
                   <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleDelete([row.id])">
                     <template #reference>
                       <el-button type="primary" :disabled="!deletable(row) || perm('model:delete')" size="small" link>{{ $t('delete') }}</el-button>

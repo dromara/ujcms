@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#escape x as (x)!?html]
 [#assign mbUrl = dy + '/message-board'/]
-[@layout title='我要留言 - ' + site.title keywords='留言,' + (site.seoKeywords!'') description=site.seoDescription!'']
+[@layout title='我要留言 - ' + site.title keywords='留言,' + (site.seoKeywords!'') description=site.seoDescription!'' noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -33,7 +33,7 @@
       cap: null,
       submitting: false,
       initCaptcha() {
-        // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
+        // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
         this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', scope: 'messageBoard', popup: true });
       },
       async submit() {
@@ -102,7 +102,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label for="contact" class="block text-sm font-medium text-slate-700 mb-1.5">联系人</label>
-        <input id="contact" type="text" maxlength="50" x-model="contact"
+        <input id="contact" type="text" maxlength="30" x-model="contact"
                class="block w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none">
       </div>
       <div>

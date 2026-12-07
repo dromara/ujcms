@@ -5,11 +5,16 @@ import com.ujcms.cms.core.aop.enums.OperationType;
 import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.ShortMessage;
+import com.ujcms.cms.core.security.HtmlSanitizeService;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.ModelService;
 import com.ujcms.cms.core.service.ShortMessageService;
+import com.ujcms.cms.core.service.SiteService;
+import com.ujcms.cms.core.support.Commercial;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.cms.core.support.UrlConstants;
+import com.ujcms.cms.core.web.support.FrontendRouteWords;
+import com.ujcms.cms.core.web.support.RecentLogin;
 import com.ujcms.common.captcha.CaptchaProvider;
 import com.ujcms.common.captcha.CaptchaTokenService;
 import com.ujcms.common.file.FilesEx;
@@ -17,14 +22,15 @@ import com.ujcms.common.security.Secures;
 import com.ujcms.common.sms.SmsError;
 import com.ujcms.common.web.Entities;
 import com.ujcms.common.web.PathResolver;
-import com.ujcms.common.web.Responses;
 import com.ujcms.common.web.Responses.Body;
+import com.ujcms.common.web.Responses;
 import com.ujcms.common.web.Servlets;
 import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.common.web.exception.LogicException;
-import org.apache.commons.lang3.StringUtils;
-import com.ujcms.cms.core.security.HtmlSanitizeService;
+import com.ujcms.common.web.Uploads;
+
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.lang.Nullable;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -32,10 +38,14 @@ import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * 全局设置 Controller
@@ -50,17 +60,24 @@ public class GlobalSettingsController {
     private final ShortMessageService shortMessageService;
     private final ConfigService service;
     private final CaptchaTokenService captchaTokenService;
+    /**
+     * FTP 服务器、对象存储所需版本：标准版
+     */
+    private static final int STORAGE_REMOTE_TIER = 2;
+
     private final Props props;
+    private final SiteService siteService;
 
     public GlobalSettingsController(HtmlSanitizeService sanitizeService, ModelService modelService,
                                     ShortMessageService shortMessageService, ConfigService service,
-                                    CaptchaTokenService captchaTokenService, Props props) {
+                                    CaptchaTokenService captchaTokenService, Props props, SiteService siteService) {
         this.sanitizeService = sanitizeService;
         this.modelService = modelService;
         this.shortMessageService = shortMessageService;
         this.service = service;
         this.captchaTokenService = captchaTokenService;
         this.props = props;
+        this.siteService = siteService;
     }
 
     @GetMapping
@@ -80,13 +97,24 @@ public class GlobalSettingsController {
     @OperationLog(module = "config", operation = "updateBase", type = OperationType.UPDATE)
     public ResponseEntity<Body> updateBase(@RequestBody @Valid Config bean) {
         Config config = service.getUnique();
+        // 自定义栏目 / 文章 / 专题访问地址的首段成了路由保留字，不能与已有站点的子目录同名（否则该站点的页面被转发走）
+        validateUrlPrefixNotSubDir(bean.getChannelUrl());
+        validateUrlPrefixNotSubDir(bean.getArticleUrl());
+        validateUrlPrefixNotSubDir(bean.getTopicUrl());
+        // 关闭多域名后子目录在全部站点中须唯一：先改开共用的子目录
+        if (Boolean.TRUE.equals(config.getMultiDomain()) && !Boolean.TRUE.equals(bean.getMultiDomain())) {
+            List<String> shared = siteService.listSharedSubDirs();
+            if (!shared.isEmpty()) {
+                throw new Http400Exception("error.multiDomainSubDirShared", String.join(", ", shared));
+            }
+        }
         // Entities.copy 连 null 一并拷贝：各设置块的原始列都要排除。其中凭据类（短信、邮件、存储点、AI、第三方登录）的原始列
         // 与类型化对象均不随 Config 序列化，请求体里必然为空——漏排除即“保存基础设置清空该项设置”
         Entities.copy(bean, config, "id", "uploadSettings", "securitySettings", "registerSettings", "smsSettings",
                 "emailSettings", "uploadStorageSettings", "htmlStorageSettings", "templateStorageSettings",
                 "packageStorageSettings", "aiSettings", "oauthSettings", "marketplaceSettings", "customsSettings",
                 "captchaSettings");
-        service.update(config);
+        service.updateBase(config);
         return Responses.ok();
     }
 
@@ -95,6 +123,13 @@ public class GlobalSettingsController {
     @OperationLog(module = "config", operation = "updateUpload", type = OperationType.UPDATE)
     public ResponseEntity<Body> updateUpload(@RequestBody @Valid Config.Upload bean) {
         Config config = service.getUnique();
+        // 允许的类型里不能有上传黑名单中的后缀（exe、jsp、html……）：控制台的表单会拦，直接调接口时这里兜底
+        for (String types : List.of(bean.getImageTypes(), bean.getVideoTypes(), bean.getAudioTypes(),
+                bean.getLibraryTypes(), bean.getDocTypes(), bean.getFileTypes())) {
+            for (String type : types.split(",")) {
+                Uploads.validateNotBlacklisted(config.getUploadsExtensionBlacklist(), type.trim());
+            }
+        }
         config.setUpload(bean);
         service.update(config);
         return Responses.ok();
@@ -105,6 +140,12 @@ public class GlobalSettingsController {
     @OperationLog(module = "config", operation = "updateRegister", type = OperationType.UPDATE)
     public ResponseEntity<Body> updateRegister(@RequestBody @Valid Config.Register bean) {
         Config config = service.getUnique();
+        // 用户名正则在注册时用于校验，写错会让注册一律 500：保存前先编译
+        try {
+            Pattern.compile(bean.getUsernameRegex());
+        } catch (PatternSyntaxException e) {
+            throw new Http400Exception("error.usernameRegexInvalid", e.getDescription());
+        }
         config.setRegister(bean);
         service.update(config);
         return Responses.ok();
@@ -123,7 +164,7 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("captcha")
-    @OperationLog(module = "config", operation = "updateCaptcha", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updateCaptcha", type = OperationType.UPDATE, body = false)
     @PreAuthorize("hasAnyAuthority('config:captcha:update','*')")
     public ResponseEntity<Body> updateCaptcha(@RequestBody @Valid Config.Captcha bean) {
         Config config = service.getUnique();
@@ -162,16 +203,23 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("sms")
-    @OperationLog(module = "config", operation = "updateSms", type = OperationType.UPDATE)
+    @RecentLogin
+    @OperationLog(module = "config", operation = "updateSms", type = OperationType.UPDATE, body = false)
     @PreAuthorize("hasAnyAuthority('config:sms:update','*')")
     public ResponseEntity<Body> updateSms(@RequestBody @Valid Config.Sms bean) {
         Config config = service.getUnique();
-        // 双因子认证依赖短信：开启期间关闭短信服务，所有人都将无法登录
-        if (bean.getProvider() == Config.Sms.PROVIDER_NONE && config.getSecurity().isTwoFactor()) {
+        // 短信双因子认证依赖短信：开启期间关闭短信服务，后台用户都将无法登录。方式是动态口令时不依赖短信
+        Config.Security security = config.getSecurity();
+        if (bean.getProvider() == Config.Sms.PROVIDER_NONE && security.isTwoFactor() && !security.isTwoFactorTotp()) {
             throw new LogicException("error.twoFactorRequiresSms");
         }
         // 写时合并：表单留空的密钥沿用库中原值（配合 showSms 的“只写不回显”脱敏）
         mergeSmsSecrets(bean, config.getSms());
+        // 第一次配置时没有已存的密钥可沿用：密钥空着保存，每次发短信都会被服务商拒绝
+        if ((bean.getProvider() == Config.Sms.PROVIDER_ALIYUN && StringUtils.isBlank(bean.getAccessKeySecret()))
+                || (bean.getProvider() == Config.Sms.PROVIDER_TENCENTCLOUD && StringUtils.isBlank(bean.getSecretKey()))) {
+            throw new Http400Exception("error.smsSecretRequired");
+        }
         config.setSms(bean);
         service.update(config);
         return Responses.ok();
@@ -179,7 +227,7 @@ public class GlobalSettingsController {
 
     @PostMapping("sms/send")
     @PreAuthorize("hasAnyAuthority('config:sms:update','*')")
-    @OperationLog(module = "config", operation = "sendSms", type = OperationType.CREATE)
+    @OperationLog(module = "config", operation = "sendSms", type = OperationType.CREATE, body = false)
     public ResponseEntity<Body> sendSms(@RequestBody @Valid Config.Sms bean, HttpServletRequest request) {
         // 表单未重新录入密钥时，测试发送沿用库中原值
         mergeSmsSecrets(bean, service.getUnique().getSms());
@@ -207,7 +255,7 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("ai")
-    @OperationLog(module = "config", operation = "updateAi", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updateAi", type = OperationType.UPDATE, body = false)
     @PreAuthorize("hasAnyAuthority('config:ai:update','*')")
     public ResponseEntity<Body> updateAi(@RequestBody @Valid Config.Ai bean) {
         Config config = service.getUnique();
@@ -261,8 +309,9 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("email")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('config:email:update','*')")
-    @OperationLog(module = "config", operation = "updateEmail", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updateEmail", type = OperationType.UPDATE, body = false)
     public ResponseEntity<Body> updateEmail(@RequestBody @Valid Config.Email bean) {
         Config config = service.getUnique();
         // 写时合并：表单留空的邮箱密码沿用库中原值（配合 showEmail 的“只写不回显”脱敏）；服务器地址已变更则不沿用、以空密码保存
@@ -274,7 +323,7 @@ public class GlobalSettingsController {
 
     @PostMapping("email/send")
     @PreAuthorize("hasAnyAuthority('config:email:update','*')")
-    @OperationLog(module = "config", operation = "sendEmail", type = OperationType.CREATE)
+    @OperationLog(module = "config", operation = "sendEmail", type = OperationType.CREATE, body = false)
     public ResponseEntity<Body> sendEmail(@RequestBody @Valid Config.Email bean, HttpServletRequest request) {
         // 表单未重新录入密码时，测试发送沿用库中原值；服务器地址改过则不沿用、不发信，直接提示重新填写
         if (bean.fillStoredSecrets(service.getUnique().getEmail())) {
@@ -293,13 +342,15 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("upload-storage")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('config:uploadStorage:update','*')")
-    @OperationLog(module = "config", operation = "updateUploadStorage", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updateUploadStorage", type = OperationType.UPDATE, body = false)
     public ResponseEntity<Body> updateUploadStorage(@RequestBody @Valid Config.Storage bean) {
         Config config = service.getUnique();
         bean.fillStoredSecrets(config.getUploadStorage());
         config.setUploadStorage(bean);
-        validateStoragePath(bean.getPath());
+        validateStorageType(bean.getType());
+        validateStoragePath(bean.getPath(), false);
         service.update(config);
         return Responses.ok();
     }
@@ -308,17 +359,23 @@ public class GlobalSettingsController {
     @PreAuthorize("hasAnyAuthority('config:htmlStorage:show','*')")
     public Config.Storage showHtmlStorage() {
         Config config = service.getUnique();
-        return maskStorage(config.getHtmlStorage());
+        Config.Storage masked = maskStorage(config.getHtmlStorage());
+        // 此表单以空串表示程序目录和本站访问路径。Entities.copy 将空串转为 null，原样回存会违反 @NotNull。
+        masked.setPath(Objects.toString(masked.getPath(), ""));
+        masked.setUrl(Objects.toString(masked.getUrl(), ""));
+        return masked;
     }
 
     @PutMapping("html-storage")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('config:htmlStorage:update','*')")
-    @OperationLog(module = "config", operation = "updateHtmlStorage", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updateHtmlStorage", type = OperationType.UPDATE, body = false)
     public ResponseEntity<Body> updateHtmlStorage(@RequestBody @Valid Config.Storage bean) {
         Config config = service.getUnique();
         bean.fillStoredSecrets(config.getHtmlStorage());
         config.setHtmlStorage(bean);
-        validateStoragePath(bean.getPath());
+        validateStorageType(bean.getType());
+        validateStoragePath(bean.getPath(), true);
         service.update(config);
         return Responses.ok();
     }
@@ -331,13 +388,15 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("template-storage")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('config:templateStorage:update','*')")
-    @OperationLog(module = "config", operation = "updateTemplateStorage", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updateTemplateStorage", type = OperationType.UPDATE, body = false)
     public ResponseEntity<Body> updateTemplateStorage(@RequestBody @Valid Config.Storage bean) {
         Config config = service.getUnique();
         bean.fillStoredSecrets(config.getTemplateStorage());
         config.setTemplateStorage(bean);
-        validateStoragePath(bean.getPath());
+        validateStorageType(bean.getType());
+        validateStoragePath(bean.getPath(), false);
         service.update(config);
         return Responses.ok();
     }
@@ -350,13 +409,15 @@ public class GlobalSettingsController {
     }
 
     @PutMapping("package-storage")
+    @RecentLogin
     @PreAuthorize("hasAnyAuthority('config:packageStorage:update','*')")
-    @OperationLog(module = "config", operation = "updatePackageStorage", type = OperationType.UPDATE)
+    @OperationLog(module = "config", operation = "updatePackageStorage", type = OperationType.UPDATE, body = false)
     public ResponseEntity<Body> updatePackageStorage(@RequestBody @Valid Config.Storage bean) {
         Config config = service.getUnique();
         bean.fillStoredSecrets(config.getPackageStorage());
         config.setPackageStorage(bean);
-        validateStoragePath(bean.getPath());
+        validateStorageType(bean.getType());
+        validateStoragePath(bean.getPath(), false);
         service.update(config);
         return Responses.ok();
     }
@@ -421,7 +482,32 @@ public class GlobalSettingsController {
     }
     // endregion
 
-    private void validateStoragePath(String path) {
+    /**
+     * FTP 服务器、对象存储需要标准版（控制台只在标准版起列出这两种类型，服务端同样拒绝）
+     */
+    private static void validateStorageType(int type) {
+        if (type != Config.Storage.TYPE_LOCAL && Commercial.getTier() < STORAGE_REMOTE_TIER) {
+            throw new Http400Exception("error.storageTypeLocked");
+        }
+    }
+
+    private void validateUrlPrefixNotSubDir(@Nullable String url) {
+        String word = url != null ? FrontendRouteWords.firstLiteralSegment(url) : null;
+        if (word != null && siteService.existsSubDir(word)) {
+            throw new Http400Exception("error.urlPrefixIsSubDir", word);
+        }
+    }
+
+    /**
+     * 存储路径校验。静态页存储点的路径默认留空（即程序目录），留空可以保存；其它存储点必须填写
+     */
+    private void validateStoragePath(@Nullable String path, boolean blankAllowed) {
+        if (StringUtils.isBlank(path)) {
+            if (!blankAllowed) {
+                throw new Http400Exception("Storage path not allowed: " + path);
+            }
+            return;
+        }
         if (!storagePathAllowed(path)) {
             throw new Http400Exception("Storage path not allowed: " + path);
         }
@@ -429,9 +515,10 @@ public class GlobalSettingsController {
 
     @GetMapping("storage-path-allowed")
     @PreAuthorize("hasAnyAuthority('config:uploadStorage:update','config:htmlStorage:update','config:templateStorage:update','config:packageStorage:update','*')")
-    public boolean storagePathAllowed(String path) {
+    public boolean storagePathAllowed(@Nullable String path) {
+        // 只判断 file: 白名单；留空是否允许由各存储点自己决定（静态页存储点可以留空）
         if (StringUtils.isBlank(path)) {
-            return false;
+            return true;
         }
         path = path.trim();
         if (!path.startsWith(PathResolver.FILE_PREFIX)) {

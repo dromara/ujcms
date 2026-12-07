@@ -2,7 +2,9 @@ package com.ujcms.cms.core.composition;
 
 import com.ujcms.cms.core.composition.PageManifest.SlotDef;
 import com.ujcms.cms.core.domain.Placement;
+import com.ujcms.cms.core.domain.generated.GeneratedPlacement;
 import com.ujcms.cms.core.mapper.PlacementMapper;
+import com.ujcms.cms.core.service.AttachmentService;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.web.exception.Http400Exception;
 import org.jspecify.annotations.Nullable;
@@ -26,12 +28,14 @@ public class PlacementService {
     private final PlacementMapper mapper;
     private final CompositionCacheSync cacheSync;
     private final SnowflakeSequence snowflakeSequence;
+    private final AttachmentService attachmentService;
 
     public PlacementService(PlacementMapper mapper, CompositionCacheSync cacheSync,
-                            SnowflakeSequence snowflakeSequence) {
+                            SnowflakeSequence snowflakeSequence, AttachmentService attachmentService) {
         this.mapper = mapper;
         this.cacheSync = cacheSync;
         this.snowflakeSequence = snowflakeSequence;
+        this.attachmentService = attachmentService;
     }
 
     /**
@@ -86,6 +90,9 @@ public class PlacementService {
                 mapper.update(bean);
             }
         }
+        // 组件设置里的图片、文件：记录引用，否则“清理未使用”会删除它们
+        attachmentService.updateRefer(GeneratedPlacement.TABLE_NAME, bean.getId(),
+                AttachmentService.urlsInJson(bean.getSettingsJson()));
         cacheSync.invalidateAll("placement");
         return bean.getId();
     }
@@ -126,6 +133,7 @@ public class PlacementService {
      */
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
+        attachmentService.deleteRefer(GeneratedPlacement.TABLE_NAME, id);
         int count = mapper.delete(id);
         cacheSync.invalidateAll("placement");
         return count;

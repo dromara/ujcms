@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.composition;
 
+import com.ujcms.cms.core.service.AttachmentService;
 import com.ujcms.cms.core.domain.ThemeState;
 import com.ujcms.cms.core.mapper.ThemeStateMapper;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,6 +53,8 @@ class ThemeSettingsServiceTest {
                 .build();
     }
 
+    private final AttachmentService attachmentService = mock(AttachmentService.class);
+
     @BeforeEach
     void setUp() {
         manifestService = mock(ManifestService.class);
@@ -58,7 +62,7 @@ class ThemeSettingsServiceTest {
         cacheSync = mock(CompositionCacheSync.class);
         when(manifestService.getSnapshot()).thenReturn(snapshotWithSettings());
         service = new ThemeSettingsService(manifestService, mapper, cacheSync,
-                FieldTypeMatrixTest.registry(), new SnowflakeSequence(0, 0));
+                FieldTypeMatrixTest.registry(), new SnowflakeSequence(0, 0), attachmentService);
     }
 
     @Test
@@ -101,6 +105,9 @@ class ThemeSettingsServiceTest {
         assertTrue(service.save(SITE, THEME, values, null, null).isEmpty());
         verify(mapper).update(any(ThemeState.class));
         verify(cacheSync).invalidateAll("theme-settings");
+        // 设置值里的附件记为引用（D022）
+        verify(attachmentService).updateRefer(org.mockito.ArgumentMatchers.eq("theme_state"), any(),
+                org.mockito.ArgumentMatchers.anyList());
     }
 
     @Test
@@ -264,6 +271,22 @@ class ThemeSettingsServiceTest {
         assertTrue(!service.pageConfig(SITE, THEME, "channel", null).containsKey("grid"));
         // 无匹配页面无变体 → 空
         assertTrue(service.pageConfig(SITE, THEME, null, null).isEmpty());
+    }
+
+    @Test
+    void pageConfigByTemplateFindsThePageThroughItsTemplate() {
+        // 动态渲染与静态页生成共用：未组装模板名 → 页面清单 → 页面作用域设置，再叠加变体
+        when(manifestService.getSnapshot()).thenReturn(snapshotWithScopedSettings());
+        when(mapper.selectByUnique(SITE, THEME)).thenReturn(null);
+        Map<String, Map<String, Object>> config =
+                service.pageConfigByTemplate(SITE, THEME, "channel", "channel:grid");
+        assertEquals("2", config.get("listing").get("columns"));
+        assertEquals("4", config.get("grid").get("gap"));
+        // 没有页面清单绑定的模板：只有变体设置
+        Map<String, Map<String, Object>> variantOnly =
+                service.pageConfigByTemplate(SITE, THEME, "channel_grid", "channel:grid");
+        assertEquals(Set.of("grid"), variantOnly.keySet());
+        assertTrue(service.pageConfigByTemplate(SITE, THEME, null, null).isEmpty());
     }
 
     @Test

@@ -5,19 +5,27 @@ import com.ujcms.cms.core.aop.annotations.OperationLog;
 import com.ujcms.cms.core.aop.enums.OperationType;
 import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.domain.User;
+import com.ujcms.cms.core.generator.HtmlGenerator;
 import com.ujcms.cms.core.service.ConfigService;
+import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.SiteService;
+import com.ujcms.cms.core.service.ThemeInstallService;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.UrlConstants;
 import com.ujcms.common.web.Entities;
 import com.ujcms.common.web.Responses;
+import com.ujcms.common.web.Servlets;
 import com.ujcms.common.web.Responses.Body;
 import com.ujcms.common.web.exception.Http400Exception;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -30,10 +38,18 @@ import java.util.Map;
 public class SiteSettingsController {
     private final SiteService service;
     private final ConfigService configService;
+    private final ThemeInstallService themeInstallService;
+    private final HtmlGenerator htmlGenerator;
+    private final OrgService orgService;
 
-    public SiteSettingsController(SiteService service, ConfigService configService) {
+    public SiteSettingsController(SiteService service, ConfigService configService,
+                                  ThemeInstallService themeInstallService, HtmlGenerator htmlGenerator,
+                                  OrgService orgService) {
+        this.orgService = orgService;
         this.service = service;
         this.configService = configService;
+        this.themeInstallService = themeInstallService;
+        this.htmlGenerator = htmlGenerator;
     }
 
     @GetMapping()
@@ -45,15 +61,32 @@ public class SiteSettingsController {
     @PutMapping("base")
     @PreAuthorize("hasAnyAuthority('siteSettings:base:update','*')")
     @OperationLog(module = "siteSettings", operation = "updateBase", type = OperationType.UPDATE)
-    public ResponseEntity<Body> updateBase(@RequestBody @Valid Site bean) {
+    public ResponseEntity<Body> updateBase(@RequestBody @Valid Site bean, HttpServletRequest request) {
         Site site = Contexts.getCurrentSite();
         // 改换自定义设置模型时校验绑定（本站或全局的站点设置模型）；未改时不校验，存量数据照常保存
         if (!Objects.equals(bean.getModelId(), site.getModelId())) {
             service.validateModel(site.getId(), bean.getModelId());
         }
+        // 所属组织改了：与站点管理的编辑同一口径——须是已存在的后台组织，并且在操作者的组织范围之内。
+        // 站点的所属组织决定谁能进入这个站点，也是用户列表、在线会话等的组织范围；不检查就能把站点交给任意组织。
+        // 与上面的模型一样在写入之前校验：拒绝时当前站点对象不被改写
+        if (!Objects.equals(bean.getOrgId(), site.getOrgId())) {
+            service.validateOrg(bean);
+            orgService.requireWithinOperatorRange(Contexts.getCurrentUser(), bean.getOrgId());
+        }
+        Short origStatus = site.getStatus();
         Entities.copy(bean, site, "id", "parentId", "order", "watermark", "html", "customs");
+        // 站点保存是激活的等价写入面（与站点管理的编辑一致）：纯数据包、要求更高版本的主题不能绑定
+        themeInstallService.validateThemeAssignable(site.getId(), site.getTheme());
+        themeInstallService.validateThemeAssignable(site.getId(), site.getMobileTheme());
         service.validateAddress(site, Boolean.TRUE.equals(site.getConfig().getMultiDomain()));
         service.update(site);
+        // 开启、关闭站点时与站点管理的开启、关闭一致：已开启静态化的站点关闭时删除静态页，开启时重新生成
+        if (!Objects.equals(origStatus, site.getStatus()) && site.getHtml().isEnabled()) {
+            User user = Contexts.getCurrentUser();
+            htmlGenerator.updateAllHtml(site.getId(), user.getId(), Servlets.getMessage(request, "task.html.all"),
+                    List.of(site));
+        }
         return Responses.ok();
     }
 
@@ -111,6 +144,11 @@ public class SiteSettingsController {
     @PreAuthorize("hasAnyAuthority('siteSettings:mailbox:update','*')")
     @OperationLog(module = "siteSettings", operation = "updateMailbox", type = OperationType.UPDATE)
     public ResponseEntity<Body> updateMailbox(@RequestBody @Valid Site.Mailbox bean) {
+        // 延期是为了多给时间：延期后的期限不比原期限长，延期的信件反而更早超期
+        if (bean.getExtendedDays() <= bean.getHandlingDays()) {
+            throw new Http400Exception("error.site.mailbox.extendedDays", String.valueOf(bean.getExtendedDays()),
+                    String.valueOf(bean.getHandlingDays()));
+        }
         Site site = Contexts.getCurrentSite();
         site.setMailbox(bean);
         service.update(site);
@@ -199,9 +237,13 @@ public class SiteSettingsController {
 
     @PutMapping("geo")
     @PreAuthorize("hasAnyAuthority('siteSettings:geo:update','*')")
-    @OperationLog(module = "siteSettings", operation = "updateGeo", type = OperationType.UPDATE)
+    @OperationLog(module = "siteSettings", operation = "updateGeo", type = OperationType.UPDATE, body = false)
     public ResponseEntity<Body> updateGeo(@RequestBody @Valid Site.Geo bean) {
         Site site = Contexts.getCurrentSite();
+        // 百度推送接口地址带令牌，接口不回显：留空表示沿用已存的地址
+        if (StringUtils.isBlank(bean.getBaiduPushUrl())) {
+            bean.setBaiduPushUrl(site.getGeo().getBaiduPushUrl());
+        }
         site.setGeo(bean);
         service.update(site);
         return Responses.ok();
@@ -238,8 +280,7 @@ public class SiteSettingsController {
     @OperationLog(module = "siteSettings", operation = "updateHtml", type = OperationType.UPDATE)
     public ResponseEntity<Body> updateHtml(@RequestBody @Valid Site.Html bean) {
         Site site = Contexts.getCurrentSite();
-        site.setHtml(bean);
-        service.update(site);
+        service.updateHtml(site, bean);
         return Responses.ok();
     }
 }

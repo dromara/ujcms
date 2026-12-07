@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://www.ujcms.com/schema/composition/page-manifest.schema.json",
   "title": "UJCMS Page Manifest",
-  "description": "页面清单。声明页面的稳定标识（name）、绑定的模板名、区域与页面作用域设置（manifest 2.0 §4.2）。位于主题 pages/ 目录或与 SSR 页面同目录。slots 自 2.0 起可省略——仅声明 settings 的页面清单是合法的；每个条目都是区域（kind: region 必填，经典插槽已于 component-settings Phase D 退役）。",
+  "description": "页面清单。声明页面的稳定标识（name）、绑定的模板名、区域与页面作用域设置（manifest 2.0 §4.2）。位于主题 pages/ 目录。slots 自 2.0 起可省略——仅声明 settings 的页面清单是合法的；每个条目都是区域（kind: region 必填，经典插槽已于 component-settings Phase D 退役）。",
   "type": "object",
   "required": [
     "name"
@@ -38,7 +38,7 @@
     },
     "route": {
       "type": "string",
-      "description": "仅文档/SSR 校验元数据，不用于匹配"
+      "description": "仅作文档的元数据，不用于匹配"
     },
     "order": {
       "type": "integer",

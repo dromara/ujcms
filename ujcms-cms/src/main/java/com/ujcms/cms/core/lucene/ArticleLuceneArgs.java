@@ -25,6 +25,16 @@ public class ArticleLuceneArgs {
      */
     private int fragmentSize = 100;
     /**
+     * 是否生成高亮的标题与正文片段（默认生成）。只取命中文章的ID时关闭：高亮要把每条命中的标题和正文重新分词一遍，
+     * 正文长、命中多时比检索本身慢得多
+     */
+    private boolean highlight = true;
+    /**
+     * 是否数出全部命中的条数（默认数全）。翻页条和“找到多少篇”要用它；只取排在前面几条、不用总数的检索关闭：
+     * 数全时每一条命中都要算分，命中多的检索（如按文章标题找相关文章）慢得多
+     */
+    private boolean countTotal = true;
+    /**
      * 是否每个分词都必须匹配
      */
     private boolean operatorAnd = false;
@@ -82,6 +92,11 @@ public class ArticleLuceneArgs {
      */
     @Nullable
     private List<Long> excludeIds;
+    /**
+     * 只在这些栏目里检索（访问者的用户组可以浏览的栏目，前台浏览权限）。{@code null} 不限，空集合检索不到任何文章
+     */
+    @Nullable
+    private Collection<Long> browsableChannelIds;
     /**
      * 状态
      */
@@ -154,6 +169,22 @@ public class ArticleLuceneArgs {
 
     public void setFragmentSize(int fragmentSize) {
         this.fragmentSize = fragmentSize;
+    }
+
+    public boolean isHighlight() {
+        return highlight;
+    }
+
+    public void setHighlight(boolean highlight) {
+        this.highlight = highlight;
+    }
+
+    public boolean isCountTotal() {
+        return countTotal;
+    }
+
+    public void setCountTotal(boolean countTotal) {
+        this.countTotal = countTotal;
     }
 
     public boolean isOperatorAnd() {
@@ -264,6 +295,15 @@ public class ArticleLuceneArgs {
 
     public void setExcludeIds(@Nullable List<Long> excludeIds) {
         this.excludeIds = excludeIds;
+    }
+
+    @Nullable
+    public Collection<Long> getBrowsableChannelIds() {
+        return browsableChannelIds;
+    }
+
+    public void setBrowsableChannelIds(@Nullable Collection<Long> browsableChannelIds) {
+        this.browsableChannelIds = browsableChannelIds;
     }
 
     @Nullable

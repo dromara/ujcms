@@ -22,6 +22,24 @@ body {
   font-family: var(--font-sans);
 }
 
+@layer components {
+  .form-input {
+    @apply mt-1.5 block w-full rounded border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-cms-primary focus:ring-1 focus:ring-cms-primary;
+  }
+  .form-label {
+    @apply block text-sm font-medium text-slate-700;
+  }
+  .form-button {
+    @apply inline-flex items-center justify-center rounded bg-cms-primary px-5 py-2.5 font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .form-error {
+    @apply rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700;
+  }
+  .form-success {
+    @apply rounded border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800;
+  }
+}
+
 .article-body {
   line-height: 1.75;
   word-break: break-word;

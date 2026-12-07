@@ -1,0 +1,34 @@
+databaseChangeLog:
+  # 13.2.3 及更早的版本删除留言、依申请公开、领导信箱、在线访谈，区块项随区块、文章、栏目成批删除，以及删除站点时，
+  # 附件引用留在 ujcms_attachment_refer 里，这些附件一直是“使用中”：不能删除，清理未使用也不清理。
+  # 删除引用方已不存在的引用，再按引用、共享、收藏重算全部附件的使用状态。重复执行无副作用。
+  - changeSet:
+      id: 13.2-attachment-orphan-refers
+      author: PONY
+      changes:
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'article' and not exists (select 1 from ujcms_article o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'channel' and not exists (select 1 from ujcms_channel o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'site' and not exists (select 1 from ujcms_site o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'user' and not exists (select 1 from ujcms_user o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'block_item' and not exists (select 1 from ujcms_block_item o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'config' and not exists (select 1 from ujcms_config o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'comment' and not exists (select 1 from ujcms_comment o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'message_board' and not exists (select 1 from ujcms_message_board o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'form' and not exists (select 1 from ujcms_form o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'disclosure' and not exists (select 1 from ujcms_disclosure o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'mailbox' and not exists (select 1 from ujcms_mailbox o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: delete from ujcms_attachment_refer where refer_type_ = 'interview' and not exists (select 1 from ujcms_interview o where o.id_ = ujcms_attachment_refer.refer_id_)
+        - sql:
+            sql: update ujcms_attachment set used_ = case when exists (select 1 from ujcms_attachment_refer r where r.attachment_id_ = ujcms_attachment.id_) or shared_category_id_ is not null or exists (select 1 from ujcms_attachment_favorite f where f.attachment_id_ = ujcms_attachment.id_) then 1 else 0 end

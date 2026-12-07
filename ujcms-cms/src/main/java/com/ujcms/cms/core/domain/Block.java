@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.ujcms.cms.core.domain.generated.GeneratedBlock;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.hibernate.validator.constraints.Length;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +27,7 @@ public class Block extends GeneratedBlock {
      * 区块项数。只有在查询区块列表且要求统计时有效（{@code BlockArgs.queryItemCount(siteId)}），其余为 {@code null}。
      * 只计指定站点的区块项：全局区块的区块项分属各站
      */
+    @Schema(description = "区块项数。只在控制台的区块列表中统计，公开接口不统计，此字段不出现")
     @Nullable
     private Integer itemCount;
 
@@ -71,6 +73,9 @@ public class Block extends GeneratedBlock {
         return Objects.hash(getId());
     }
 
+    /**
+     * 区块项模型，只含 `id`、`name` 和字段列表 `fieldList`。区块未指定区块项模型时为空
+     */
     @JsonIncludeProperties({"id", "name", "fieldList"})
     @Nullable
     private Model blockItemModel;

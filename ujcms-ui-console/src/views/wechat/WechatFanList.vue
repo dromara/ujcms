@@ -96,8 +96,20 @@ const handleRemark = (row: any) => {
   remarkValues.value = { openid: row.openid, remark: row.remark };
   remarkVisible.value = true;
 };
+// 微信要求备注少于 30 字节（UTF-8，一个汉字 3 字节）
+const REMARK_MAX_BYTES = 29;
+const remarkForm = ref<any>();
+const remarkRules = {
+  remark: [
+    {
+      validator: (_rule: any, value: string, callback: (error?: Error) => void) =>
+        new TextEncoder().encode(value ?? '').length > REMARK_MAX_BYTES ? callback(new Error(t('wechatFan.remark.tooLong', { max: REMARK_MAX_BYTES }))) : callback(),
+    },
+  ],
+};
 const handleRemarkSubmit = async () => {
   if (accountId.value == null) return;
+  if (!(await remarkForm.value?.validate().catch(() => false))) return;
   buttonLoading.value = true;
   try {
     await updateWechatFanRemark({ accountId: accountId.value, ...remarkValues.value });
@@ -207,12 +219,12 @@ const handleBlacklist = async (isBlacklist: boolean) => {
       ></el-pagination>
     </div>
     <el-dialog v-model="remarkVisible" :title="$t('wechatFan.op.remark')" :width="512">
-      <el-form label-position="top">
+      <el-form ref="remarkForm" :model="remarkValues" :rules="remarkRules" label-position="top">
         <el-form-item label="OpenID">
           <el-input :model-value="remarkValues.openid" disabled></el-input>
         </el-form-item>
-        <el-form-item :label="$t('wechatFan.remark')">
-          <el-input v-model="remarkValues.remark" maxlength="30"></el-input>
+        <el-form-item prop="remark" :label="$t('wechatFan.remark')">
+          <el-input v-model="remarkValues.remark" maxlength="29"></el-input>
         </el-form-item>
       </el-form>
       <template #footer>

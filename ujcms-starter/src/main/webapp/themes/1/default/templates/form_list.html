@@ -34,7 +34,6 @@
             <th scope="col" class="px-3 py-2 text-left font-semibold">ID</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">创建人</th>
             <th scope="col" class="px-3 py-2 text-left font-semibold">创建日期</th>
-            <th scope="col" class="px-3 py-2 text-left font-semibold">IP</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 bg-white">
@@ -43,7 +42,6 @@
               <td class="px-3 py-2"><a href="${dy}/form-item/${form.id?c}" class="cm-link font-medium">${form.id}</a></td>
               <td class="px-3 py-2">${(form.user.username)!'匿名'}</td>
               <td class="px-3 py-2 text-slate-500">${format(form.created, 'yyyy-MM-dd HH:mm')}</td>
-              <td class="px-3 py-2 text-slate-500">${form.ip}</td>
             </tr>
           [/#list]
         </tbody>

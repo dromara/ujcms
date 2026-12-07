@@ -47,7 +47,8 @@ import org.springframework.stereotype.Service;
  *   <li>{@code refreshSeedDir}：经模板存储 {@link FileHandler} 重写活主题目录的 {@code seed/**}
  *       （站点生命周期锁内，§8；仅限本次导出范围内的种子族——content/regions——之外的旧种子文件
  *       原样保留），并按发射类别更新清单 {@code seed.content} 标志；</li>
- *   <li>{@code dataOnlyZip}：合成 {@code kind: "data-only"} 清单 + {@code seed/**}，
+ *   <li>{@code dataOnlyZip}：合成 {@code kind: "data-only"} 清单（带活清单的 license、author）+ {@code seed/**}
+ *       + 根目录的许可证与说明文件，
  *       镜像 {@code build-seed-package.mjs --data-only}（只读、免锁）；</li>
  *   <li>{@code themeZip}：活主题目录（开发工件排除同 CLI）+ 刷新后的 {@code seed/**}（只读、免锁）。</li>
  * </ul>
@@ -127,10 +128,11 @@ public class ThemeSeedExportService {
             resolvedVersion = resolveVersion(version, liveManifest, DEFAULT_VERSION);
             byte[] manifest = manifestBytes(dataOnlyManifest(themeName, liveManifest, resolvedVersion,
                     bundle, request));
-            entries = new ArrayList<>(bundle.files().size() + 1);
+            entries = new ArrayList<>(bundle.files().size() + 1 + ROOT_NOTICE_FILES.size());
             bundle.files().forEach((relpath, bytes) ->
                     entries.add(new SeedPackageWriter.Entry("seed/" + relpath, bytes)));
             entries.add(new SeedPackageWriter.Entry(MANIFEST_FILE, manifest));
+            entries.addAll(rootNoticeFiles(siteId, themeName));
             entries.sort(Comparator.comparing(SeedPackageWriter.Entry::name));
         } else {
             File themeDir = requireThemeDir(siteId, themeName);
@@ -292,8 +294,37 @@ public class ThemeSeedExportService {
         root.put("version", version);
         root.put("templateSpecVersion", "2.0");
         root.put("kind", "data-only");
+        // 许可证与作者随包（与 CLI --data-only 保留根目录说明文件同理）：种子里的演示媒体靠它们说明来源与授权
+        if (liveManifest != null) {
+            for (String field : List.of("license", "author")) {
+                JsonNode value = liveManifest.get(field);
+                if (value != null && !value.isNull()) {
+                    root.set(field, value.deepCopy());
+                }
+            }
+        }
         applyManifestUpdates(root, null, bundle, request);
         return root;
+    }
+
+    /**
+     * 纯数据包与 CLI {@code --data-only} 一样保留的根目录说明文件：许可证、种子媒体来源、第三方声明
+     */
+    static final List<String> ROOT_NOTICE_FILES = List.of("LICENSE", "LICENSE.md", "SEED-MEDIA.md",
+            "THIRD-PARTY-NOTICES.md");
+
+    private List<SeedPackageWriter.Entry> rootNoticeFiles(Long siteId, String themeName) {
+        FileHandler fileHandler = templateFileHandler();
+        List<SeedPackageWriter.Entry> entries = new ArrayList<>();
+        for (String name : ROOT_NOTICE_FILES) {
+            String path = "/" + siteId + "/" + themeName + "/" + name;
+            if (fileHandler.isFile(path)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                fileHandler.writeOutputStream(path, out);
+                entries.add(new SeedPackageWriter.Entry(name, out.toByteArray()));
+            }
+        }
+        return entries;
     }
 
     private ObjectNode synthesizedManifest(String themeName, String version) {

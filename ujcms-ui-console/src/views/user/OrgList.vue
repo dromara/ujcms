@@ -172,9 +172,8 @@ const handleReset = () => {
 
 const handleAdd = (pid?: string) => {
   beanId.value = undefined;
-  if (pid != null) {
-    parentId.value = pid;
-  }
+  // 工具栏新增回到列表的默认上级；不沿用上一次“新增子组织”选的组织（那次可能已取消）
+  parentId.value = pid ?? data.value[0]?.id;
   formVisible.value = true;
 };
 const handleEdit = (id: string) => {
@@ -272,10 +271,10 @@ const treeAllowDrop = (draggingNode: any, dropNode: any) => {
         </query-form>
       </div>
       <div>
-        <el-button type="primary" :icon="Plus" @click="() => handleAdd()">{{ $t('add') }}</el-button>
+        <el-button type="primary" :icon="Plus" :disabled="perm('org:create')" @click="() => handleAdd()">{{ $t('add') }}</el-button>
         <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleDelete(selection.map((row) => row.id))">
           <template #reference>
-            <el-button :disabled="selection.length <= 0" :icon="Delete">{{ $t('delete') }}</el-button>
+            <el-button :disabled="selection.length <= 0 || perm('org:delete')" :icon="Delete">{{ $t('delete') }}</el-button>
           </template>
         </el-popconfirm>
         <el-button :disabled="perm('org:tidyTree')" :icon="FirstAidKit" @click="() => handleTidyTree()">{{ $t('tidyTree') }}</el-button>
@@ -295,7 +294,7 @@ const treeAllowDrop = (draggingNode: any, dropNode: any) => {
           :data="data"
           :row-class-name="({ row }) => (row.children?.length > 0 || row.id === '0' || row.id === '1' ? '' : 'drag-draggable')"
           @selection-change="(rows) => (selection = rows)"
-          @row-dblclick="(row) => handleEdit(row.id)"
+          @row-dblclick="(row) => !perm('org:update') && handleEdit(row.id)"
           @sort-change="handleSort"
         >
           <column-list name="org">

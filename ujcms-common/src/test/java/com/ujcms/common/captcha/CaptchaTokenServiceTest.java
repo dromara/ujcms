@@ -110,6 +110,36 @@ class CaptchaTokenServiceTest {
         assertFalse(service.validateCaptcha(token, "ok"));
     }
 
+    /**
+     * 同一道答对的题同时提交许多次，只有一次算数。“读出是否用过、再标成已用”是两步，同时到达的请求读到的都是“没用过”；
+     * 占用要一步完成（{@link CaptchaCache#claim}）
+     */
+    @Test
+    void aTokenSubmittedManyTimesAtOnceIsAcceptedOnce() throws InterruptedException {
+        String token = service.getCaptchaToken("visible", null).getToken();
+        int threads = 32;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger accepted = new java.util.concurrent.atomic.AtomicInteger();
+        for (int i = 0; i < threads; i++) {
+            pool.execute(() -> {
+                try {
+                    start.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                if (service.validateCaptcha(token, "ok")) {
+                    accepted.incrementAndGet();
+                }
+            });
+        }
+        start.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS));
+
+        assertEquals(1, accepted.get());
+    }
+
     @Test
     void wrongAnswerAlsoBurnsTheToken() {
         String token = service.getCaptchaToken("visible", null).getToken();

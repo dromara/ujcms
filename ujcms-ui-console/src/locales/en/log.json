@@ -20,8 +20,8 @@
   "shortMessage.status.0": "Unused",
   "shortMessage.status.1": "Verified",
   "shortMessage.status.2": "Verification failed",
-  "shortMessage.status.3": "Too many attempts",
-  "shortMessage.status.4": "Expired",
+  "shortMessage.status.3": "Expired",
+  "shortMessage.status.4": "Too many attempts",
 
   "loginLog.ip": "IP address",
   "loginLog.user": "User",
@@ -45,6 +45,12 @@
   "loginLog.status.15": "User locked",
   "loginLog.status.16": "User deregistered",
   "loginLog.status.17": "User disabled",
+  "loginLog.status.18": "Password change required",
+  "loginLog.status.19": "No backend role",
+  "loginLog.status.20": "Refresh token reused",
+  "loginLog.status.21": "Concurrent login limit reached",
+  "loginLog.status.22": "Incorrect authenticator code",
+  "loginLog.status.23": "No authenticator set up",
 
   "operationLog.name": "Name",
   "operationLog.module": "Module",
@@ -365,6 +371,7 @@
   "log.webFileTemplate.move": "Move file",
   "log.webFileTemplate.upload": "Upload file",
   "log.webFileTemplate.uploadZip": "Upload ZIP",
+  "log.webFileTemplate.downloadZip": "Download as ZIP",
   "log.webFileTemplate.delete": "Delete file",
   "log.webFileTemplate.restoreHistory": "Restore template file history version",
 
@@ -432,6 +439,7 @@
   "log.config.updatePackageStorage": "Update global theme package storage",
   "log.config.updateCustoms": "Update global custom settings",
   "log.config.applySecurityL3": "Apply MLPS level-3 security policy in global settings",
+  "log.config.reencryptData": "Re-encrypt sensitive data",
 
   "log.siteSettings": "Site Settings",
   "log.siteSettings.updateBase": "Update site basic settings",
@@ -535,6 +543,7 @@
   "log.user.batchUpdateRoles": "Batch-update user roles",
   "log.user.updateStatus": "Update user status",
   "log.user.updatePassword": "Update user password",
+  "log.user.resetTotp": "Reset user authenticator",
   "log.user.delete": "Delete user",
   "log.user.rebuildPiiIndex": "Rebuild user PII blind index",
 
@@ -565,6 +574,9 @@
 
   "log.loginLog": "Login Log",
   "log.loginLog.delete": "Delete login logs",
+
+  "log.loginSession": "Online Sessions",
+  "log.loginSession.delete": "Force logout",
 
   "log.operationLog": "Operation Log",
   "log.operationLog.delete": "Delete operation logs",
@@ -632,6 +644,8 @@
 
   "log.personal": "Personal",
   "log.personal.updatePassword": "Change password",
+  "log.personal.endSession": "End own login",
+  "log.personal.endOtherSessions": "End own other logins",
 
   "aiLog.feature": "Feature",
   "aiLog.feature.1": "Article metadata",

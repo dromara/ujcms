@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
+import com.ujcms.cms.core.aop.annotations.OperationLogMask;
 import com.ujcms.cms.core.domain.generated.GeneratedOrg;
 import com.ujcms.cms.core.domain.generated.GeneratedRole;
 import com.ujcms.cms.core.domain.generated.GeneratedUser;
@@ -33,6 +34,7 @@ import java.util.stream.Stream;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(value = {"password", "handler"}, allowSetters = true)
+@OperationLogMask({"mobile", "email"})
 public class User extends GeneratedUser implements UserDetails {
 
     /**
@@ -92,13 +94,14 @@ public class User extends GeneratedUser implements UserDetails {
     }
 
     /**
-     * 是否登录尝试过多。登录错误次数超过8次，且在半小时内。
+     * 账号是否处于失败次数的锁定期：失败次数已满，且上一次失败还在锁定时长之内。按这个对象读出时的值判断，只用于提示和
+     * 不核对口令的步骤（发送登录验证码等）；核对口令时由 {@code UserService#reserveAttempt} 在库里判断，条件与这里相同
      */
     @JsonIgnore
     public boolean isExcessiveAttempts(int maxAttempts, int lockMinutes) {
         // maxAttempts 为 0 则不限制
         return maxAttempts > 0 && getExt().getErrorCount() >= maxAttempts
-                && Duration.between(getErrorDate(), OffsetDateTime.now()).toMinutes() <= lockMinutes;
+                && !getErrorDate().isBefore(OffsetDateTime.now().minusMinutes(lockMinutes));
     }
 
     /**
@@ -331,7 +334,8 @@ public class User extends GeneratedUser implements UserDetails {
         list.add(password);
         int size = list.size();
         if (size > PASSWORD_MAX_HISTORY) {
-            list = list.subList(size - PASSWORD_MAX_HISTORY, PASSWORD_MAX_HISTORY);
+            // 保留最近的 PASSWORD_MAX_HISTORY 个（末尾为最新）
+            list = list.subList(size - PASSWORD_MAX_HISTORY, size);
         }
         setHistoryPasswordList(list);
     }
@@ -416,8 +420,8 @@ public class User extends GeneratedUser implements UserDetails {
      * <p>
      * 行保留、状态置为已注销，个人信息就地抹除：评论、文章等引用 {@code user_id_} 的数据不悬空，
      * 登录与好友 / 私信等处的 {@link #isCancelled()} 门禁照旧生效。用户名改为 {@code cancelled_<id>}：
-     * 原用户名释放给新注册者；以原用户名为主体的访问令牌、记住我令牌与会话再也查不到用户，
-     * 无需吊销名单。第三方登录绑定由 {@code UserService#cancel} 一并删除。
+     * 原用户名释放给新注册者。这个账号的全部登录（登录会话、前台会话、“记住我”的令牌）和第三方登录绑定
+     * 由 {@code UserService#cancel} 一并结束、删除：按原用户名找人的登录不能留到用户名被别人注册之后。
      * 保留 ID、所属组 / 组织、注册时间与登录统计；登录日志、操作日志按审计要求留存。
      */
     public void cancel() {
@@ -465,7 +469,8 @@ public class User extends GeneratedUser implements UserDetails {
      * 安全上下文中的权限。商业权限码在当前版本未解锁时（{@link Commercial#isUnlocked}）不进入权限集合：
      * 社区版的角色树为推广而显示带徽标的商业节点、角色 CSV 也可能自更高版本迁移而来，
      * 只由类路径裁剪不足以拦住留在 core 的接口（全站置灰、站点全文重建、组织权限等），故在此统一收口。
-     * 超级权限 {@code *} 不在映射内，不受影响。
+     * 超级权限 {@code *} 不在映射内，这里不过滤它；留在 core 的版本锁定接口另由
+     * {@code BackendInterceptor#isTierLocked} 把守，凭 {@code *} 也调用不了。
      */
     @JsonIgnore
     @Override
@@ -828,7 +833,7 @@ public class User extends GeneratedUser implements UserDetails {
     /**
      * 首次登录强制改密标记。开启 {@code Config.Security.forceChangePasswordOnFirstLogin} 后，
      * 该值为 {@code true} 的用户登录时需先改密。由后台“新增用户 / 重置密码”置位、用户自助改密时清除，
-     * 不接受外部入参（{@code @JsonIgnore}，且在 UserController 的 EXCLUDE_FIELDS 中排除）。
+     * 不接受外部入参（{@code @JsonIgnore}，且不在 UserController 的 EDITABLE_FIELDS 之列）。
      */
     @JsonIgnore
     private Boolean pwdMustChange = false;
@@ -841,6 +846,27 @@ public class User extends GeneratedUser implements UserDetails {
     @JsonIgnore
     public void setPwdMustChange(Boolean pwdMustChange) {
         this.pwdMustChange = pwdMustChange;
+    }
+    // endregion
+
+    // region TokenVersion
+    /**
+     * 登录代次（列名 {@code token_version_} 是历史名称）。前台网站的会话在登录时记下当时的值，与这里不一致的会话失效；
+     * 修改或重置密码、结束全部登录时加一（{@code UserService#endAllLogins}，docs/spec/login-session/plan.md D6）。
+     * 控制台会话和应用会话不看它，它们在登录会话表里逐个结束。只由 {@code UserMapper#increaseTokenVersion}
+     * 在库里加一，通用的 insert / update 不写这一列，也不接受外部入参。
+     */
+    @JsonIgnore
+    private Integer tokenVersion = 0;
+
+    @JsonIgnore
+    public Integer getTokenVersion() {
+        return tokenVersion;
+    }
+
+    @JsonIgnore
+    public void setTokenVersion(Integer tokenVersion) {
+        this.tokenVersion = tokenVersion;
     }
     // endregion
 }

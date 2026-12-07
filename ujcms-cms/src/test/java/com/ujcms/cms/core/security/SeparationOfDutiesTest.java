@@ -37,6 +37,9 @@ class SeparationOfDutiesTest {
         assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("role:updatePermission"));
         assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("org:update"));
         assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("group:create"));
+        // 在线会话：让别人下线是对账号的处置，归安全管理员，不是审计权限
+        assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("loginSession:list"));
+        assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("loginSession:delete"));
         assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("config:security:update"));
         assertEquals(EnumSetOf(Power.SYSTEM), SeparationOfDuties.powersOf("config:base:update"));
         assertEquals(EnumSetOf(Power.SYSTEM), SeparationOfDuties.powersOf("article:create"));
@@ -50,6 +53,21 @@ class SeparationOfDutiesTest {
         assertTrue(SeparationOfDuties.powersOf("password:update").isEmpty());
         assertTrue(SeparationOfDuties.powersOf("homepage:systemInfo").isEmpty());
         assertTrue(SeparationOfDuties.powersOf("machine:license").isEmpty());
+        // 个人收件箱：只涉及本人，审计管理员也能打开自己的私信、通知
+        assertTrue(SeparationOfDuties.powersOf("message:page").isEmpty());
+        assertTrue(SeparationOfDuties.powersOf("message:send").isEmpty());
+        assertTrue(SeparationOfDuties.powersOf("notification:page").isEmpty());
+        // 只读的列表依赖：文章管理、站点管理、栏目管理、文章审核的委托转办等项带着它们，不因此算作安全类
+        assertTrue(SeparationOfDuties.powersOf("org:list").isEmpty());
+        assertTrue(SeparationOfDuties.powersOf("user:list").isEmpty());
+        assertTrue(SeparationOfDuties.powersOf("role:list").isEmpty());
+        assertTrue(SeparationOfDuties.powersOf("group:list").isEmpty());
+        // 安全类的项各有自己的码，照样归为安全
+        assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("org:page"));
+        assertEquals(EnumSetOf(Power.SECURITY), SeparationOfDuties.powersOf("user:page"));
+        // 面向其他用户的群发、发送通知仍是系统权能
+        assertEquals(EnumSetOf(Power.SYSTEM), SeparationOfDuties.powersOf("message:bulkSend"));
+        assertEquals(EnumSetOf(Power.SYSTEM), SeparationOfDuties.powersOf("notification:send"));
     }
 
     @Test

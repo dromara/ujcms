@@ -16,7 +16,7 @@ com.ujcms.common
 ├── lucene       # Lucene 全文检索封装：操作模板、高亮、指数衰减评分
 ├── misc         # 杂项工具：进制编码、序列化工具
 ├── query        # 动态查询：QueryParser 解析前端查询参数，生成 MyBatis 条件
-├── security     # 安全：JWT(HmacSM3)、OAuth2(微信/QQ/微博)、XSS 过滤、SM2/SM3 加密、PBKDF2
+├── security     # 安全：JWT 配置、HMAC-SM3 签名器、OAuth2(微信/QQ/微博)、SM2/SM3 加密、PBKDF2
 ├── sms          # 短信：IP 级发送频率限制
 └── web          # Web 工具：请求/响应工具、URL 构建、上传、拦截器、异常处理
 ```
@@ -25,10 +25,12 @@ com.ujcms.common
 
 ### 安全（security）
 
-- **JWT**：基于国密 SM3（HmacSM3）算法的 JWS 签名与验证（`HmacSm3JwsSigner` / `HmacSm3JwsVerifier`）
+- **JWT**：`JwtProperties`（秘钥、签发人、有效期）。访问令牌由 `ujcms-cms` 的 `SecurityConfig` 以 HS256（HMAC-SHA256）签名；
+  `HmacSm3JwsSigner` / `HmacSm3JwsVerifier` 是基于国密 SM3 的 JWS 签名与验证，目前只用于人机验证令牌（`CaptchaTokenService`）
 - **OAuth2**：微信、QQ、微博第三方登录客户端
 - **密码编码**：`Pbkdf2WithHmacSm3PasswordEncoder`，使用国密 SM3 的 PBKDF2 密码哈希
-- **XSS 防护**：`XssFilter` + `XssHttpServletRequestWrapper`，基于 OWASP HTML Sanitizer
+- **XSS 防护**：`XssFilter` + `XssHttpServletRequestWrapper`，基于 OWASP HTML Sanitizer。系统没有注册这个过滤器；
+  富文本在写入时由 `ujcms-cms` 的 `HtmlSanitizeService` 按字段清理
 - **登录保护**：IP 过度尝试异常、验证码错误异常、账号未激活/已注销异常
 
 ### 文件存储（file）

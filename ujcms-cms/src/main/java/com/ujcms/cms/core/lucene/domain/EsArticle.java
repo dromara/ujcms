@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.support.Anchor;
+import com.ujcms.common.query.QueryException;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.lucene.document.IntPoint;
@@ -14,6 +15,7 @@ import org.apache.lucene.document.StringField;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.SortField;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.domain.Sort;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -23,6 +25,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.apache.lucene.document.Field.Store;
 
@@ -31,6 +34,7 @@ import static org.apache.lucene.document.Field.Store;
  *
  * @author PONY
  */
+@Schema(description = "全文检索结果中的一篇文章：写入检索索引时的标题、摘要、正文、地址等，没有值的字段不出现")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class EsArticle extends WebPageWithCustoms {
     @Serial
@@ -57,6 +61,22 @@ public class EsArticle extends WebPageWithCustoms {
             case FIELD_STATUS -> SortField.Type.INT;
             default -> WebPageWithCustoms.getSortType(property);
         };
+    }
+
+    /**
+     * 全文检索能排序的字段：建了排序值（doc values）的发布日期和数字、日期类的自定义字段。其它字段（id、标题……）排序时
+     * Lucene 报错，写错的字段名更不必说——当作调用方的错误（400），不是服务器的错误（500）
+     */
+    public static final Set<String> SORTABLE_FIELDS = Set.of(FIELD_PUBLISH_DATE,
+            "i1", "i2", "i3", "i4", "i5", "i6", "n1", "n2", "n3", "n4", "d1", "d2", "d3", "d4");
+
+    public static void requireSortable(Sort sort) {
+        for (Sort.Order order : sort) {
+            if (!SORTABLE_FIELDS.contains(order.getProperty())) {
+                throw new QueryException("Full-text search cannot sort by '"
+                        + order.getProperty() + "'; sortable: publishDate, i1-i6, n1-n4, d1-d4");
+            }
+        }
     }
 
     public static EsArticle of(org.apache.lucene.document.Document doc) {

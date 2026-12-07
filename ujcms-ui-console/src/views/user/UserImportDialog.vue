@@ -35,7 +35,7 @@ const step = ref<'select' | 'preview' | 'done'>('select');
 const file = ref<File>();
 const upload = ref<any>();
 const form = ref<any>();
-const values = ref<{ orgId?: string; groupId?: string; password: string; roleIds: string[] }>({ password: '', roleIds: [] });
+const values = ref<{ orgId?: string; groupId?: string; password: string; roleIds: string[]; member: boolean }>({ password: '', roleIds: [], member: false });
 const orgList = ref<any[]>([]);
 const groupList = ref<any[]>([]);
 const roleList = ref<any[]>([]);
@@ -73,7 +73,8 @@ watch(visible, async () => {
   loading.value = true;
   try {
     const [flatOrgList, groups, roles] = await Promise.all([
-      queryOrgList({ current: !showGlobalData.value }),
+      // 没有全局数据权限的只能把用户放在自己的组织及其下级
+      queryOrgList(currentUser.globalPermission || !currentUser.orgId ? { current: !showGlobalData.value } : { parentId: currentUser.orgId }),
       queryGroupList(),
       canGrantRoles ? queryRoleList() : Promise.resolve([]),
     ]);
@@ -83,7 +84,7 @@ watch(visible, async () => {
   } finally {
     loading.value = false;
   }
-  values.value = { orgId: props.org?.id, groupId: groupList.value.find((item) => item.type === 2)?.id, password: '', roleIds: [] };
+  values.value = { orgId: props.org?.id, groupId: groupList.value.find((item) => item.type === 2)?.id, password: '', roleIds: [], member: false };
   form.value?.clearValidate();
 });
 
@@ -92,6 +93,7 @@ const options = () => ({
   groupId: values.value.groupId,
   password: values.value.password.trim() ? sm2Encrypt(values.value.password, publicKey.value) : undefined,
   roleIds: canGrantRoles ? values.value.roleIds : undefined,
+  member: values.value.member,
 });
 const handleFileChange = (uploadFile: UploadFile) => {
   file.value = uploadFile.raw;
@@ -201,6 +203,13 @@ const handleBack = () => {
           >
             <el-input v-model="values.password" :maxlength="sysConfig.security.passwordMaxLength" show-password autocomplete="new-password" class="w-full"></el-input>
             <div class="text-xs leading-5 text-gray-secondary">{{ $t('user.import.password.tip') }}</div>
+          </el-form-item>
+          <el-form-item prop="member">
+            <template #label><label-tip message="user.accountType" help /></template>
+            <el-radio-group v-model="values.member">
+              <el-radio :value="false">{{ $t('user.accountType.admin') }}</el-radio>
+              <el-radio :value="true">{{ $t('user.accountType.member') }}</el-radio>
+            </el-radio-group>
           </el-form-item>
           <el-form-item v-if="canGrantRoles" prop="roleIds" :label="$t('user.import.roles')">
             <template #label><label-tip :label="$t('user.import.roles')" :tooltip="$t('user.role.tooltip')" help /></template>

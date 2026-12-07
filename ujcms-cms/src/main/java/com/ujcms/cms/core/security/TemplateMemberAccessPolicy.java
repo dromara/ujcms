@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 模板可达面收敛策略（design-review-2026-07 T5 / P3-7）。管两件事：
@@ -45,11 +46,9 @@ import java.util.Set;
  * 中摘除：被拒成员在模板中表现为“不存在”，{@code ${config.sms.secretKey}} 抛
  * {@code InvalidReferenceException}，{@code ${config}} 输出 {@code [toString not exposed]}。
  * <p>
- * 两种失败形态（都安全，语义不同，实测确认）：被拒的<b>属性读取</b>是<b>响亮失败</b>
- * （抛 {@code InvalidReferenceException}，绝不静默返回空串）；被拒的<b>方法调用</b>
- * （如 {@code ${site.setName('x')}}）则是<b>静默空操作</b>——FreeMarker 对缺失成员的调用返回
- * {@code TemplateModel.NOTHING}，渲染为空串且<b>不会执行该方法</b>。对写操作而言“什么都不发生”
- * 正是想要的结果。判断成员是否可达请用 {@code ${site.setName??}}（=false），不要依赖调用是否报错。
+ * 被拒成员一律<b>响亮失败</b>，绝不静默返回空串：<b>属性读取</b>抛 {@code InvalidReferenceException}；
+ * <b>方法调用</b>（如 {@code ${site.setName('x')}}）同样是模板错误，<b>不会执行该方法</b>——
+ * 操作员看到页面内的错误框，访客得到 500 错误页。判断成员是否可达请用 {@code ${site.setName??}}（=false）。
  * 因为拒绝以<b>类 + 方法名</b>为单位，所有通往同一实体的路径（全局变量、实体图链、指令返回值）一并覆盖，
  * 无需在每个注入点维护视图对象。
  * <p>
@@ -64,7 +63,7 @@ import java.util.Set;
  * 二者在参考主题的会员“账号设置”页有正当用途（显示当前会员本人的“原邮箱”“原手机号”），而成员级策略
  * 无法区分“本人”与“他人”（同一个 {@code User} 类）。禁掉会直接破坏已发布的功能且无替代读法，故保留，
  * 并把“主题打印他人 PII”明确记为主题作者的责任——主题代码本就是受信代码（见
- * {@code docs/guide/theme-ops.zh.md} §1）。口令散列、历史口令、盲索引与 toString 转储
+ * {@code docs/guide/ops/theme-ops.zh.md} §一）。口令散列、历史口令、盲索引与 toString 转储
  * 则没有任何正当模板用途，一律拒绝。
  *
  * @author UJCMS
@@ -83,7 +82,8 @@ public class TemplateMemberAccessPolicy implements MemberAccessPolicy {
      * <p>
      * 守卫测试 {@code TemplateMemberAccessPolicyTest} 会反射校验本表：既确认每个条目都对应真实方法
      * （改名不会静默失效），也扫描这些类上所有“看起来敏感”的 getter（{@code secret}/{@code password}/
-     * {@code accessKey}/{@code token}/{@code credential}/{@code *Settings} …）必须在表内——
+     * {@code accessKey}/{@code token}/{@code credential}/{@code index} …）必须在表内——
+     * {@code *Settings} 原文 JSON 不在命名启发式里，逐个登记在表内（新增设置列时要自己加上）——
      * 于是新增一个敏感 getter 会<b>让构建失败</b>，而不是等下一次安全审计。
      */
     public static final Map<Class<?>, Set<String>> DENIED_MEMBERS = buildDeniedMembers();
@@ -93,7 +93,7 @@ public class TemplateMemberAccessPolicy implements MemberAccessPolicy {
         // 全局配置：整棵凭据子树 + 加密列原文 + toString 转储
         denied.put(Config.class, methods(
                 // 凭据子对象访问器：摘掉这几个，Storage/Sms/Email/Ai 实例根本到不了模板
-                "getSms", "getEmail", "getUploadStorage", "getHtmlStorage", "getTemplateStorage",
+                "getSms", "getEmail", "getUploadStorage", "getHtmlStorage", "getTemplateStorage", "getPackageStorage",
                 // AI 设置含服务商明文密钥（providers[].apiKey），整棵子树对模板不可达
                 "getAi",
                 // 第三方登录设置含各服务商的应用密钥；模板只读 config.oauthProviders（可用服务商代码，无凭据）
@@ -103,7 +103,10 @@ public class TemplateMemberAccessPolicy implements MemberAccessPolicy {
                 // 落库前 SM4-GCM 加密、读取时由 Sm4StringTypeHandler 解密的原文 JSON
                 "getSmsSettings", "getEmailSettings",
                 "getUploadStorageSettings", "getHtmlStorageSettings", "getTemplateStorageSettings",
+                "getPackageStorageSettings",
                 "getAiSettings",
+                // 应用市场连接设置：设备授权流的访问令牌、刷新令牌
+                "getMarketplaceSettings",
                 "getOauthSettings",
                 "getCaptchaSettings",
                 TO_STRING));
@@ -126,26 +129,37 @@ public class TemplateMemberAccessPolicy implements MemberAccessPolicy {
         // 模板只需 site.geo.jsonLdEnabled 一类开关，整段原文没有正当模板用途
         denied.put(Site.Geo.class, methods("getBaiduPushUrl"));
         denied.put(Site.class, methods("getGeoSettings"));
-        // 用户：口令散列、历史口令、PII 盲索引、toString 转储。
+        // 用户：口令散列、历史口令、PII 盲索引、令牌版本、toString 转储。
         // 注意 getMobile/getEmail 有意<b>不</b>拒绝——见类注释“边界”一节。
+        // 令牌版本不是密钥，但模板没有读它的理由：它只用于判断令牌是否已失效
         denied.put(User.class, methods(
                 "getPassword",
                 "getHistoryPassword", "getHistoryPasswordList",
                 "getMobileIndex", "getEmailIndex",
+                "getTokenVersion",
                 TO_STRING));
         return Collections.unmodifiableMap(denied);
     }
+
+    /**
+     * 按类名拒绝的成员：商业版的类核心模块引用不到，按全限定名登记（发行版裁掉对应模块时条目自然不生效）。
+     * 依申请公开、领导信箱的查询码是凭据：凭编号和查询码就能查看答复、提交补正和评价，公开接口也不返回它。
+     */
+    public static final Map<String, Set<String>> DENIED_MEMBERS_BY_CLASS_NAME = Map.of(
+            "com.ujcms.cms.commercial.t4.domain.Disclosure", methods("getCode"),
+            "com.ujcms.cms.commercial.t4.domain.Mailbox", methods("getCode"));
 
     private static Set<String> methods(String... names) {
         return Collections.unmodifiableSet(new LinkedHashSet<>(java.util.Arrays.asList(names)));
     }
 
     /**
-     * 领域实体所在包。这些类是<b>共享的缓存实体</b>（MyBatis 二级缓存），模板拿到的就是缓存里的那个对象——
-     * 因此模板对它们只应有<b>只读</b>视图：任何写操作都会越过请求边界，污染其他请求看到的状态。
+     * 领域实体所在包：{@code com.ujcms.cms} 之下名为 {@code domain} 的包。这些类是<b>共享的缓存实体</b>（MyBatis 二级缓存），
+     * 模板拿到的就是缓存里的那个对象——因此模板对它们只应有<b>只读</b>视图：任何写操作都会越过请求边界，污染其他请求看到的状态。
+     * 按包名匹配：核心的 {@code core.domain}、{@code ext.domain}，商业版各级别的 {@code commercial.t{N}.domain}（核心模块引用不到这些类），
+     * 以及二次开发自己包里的 {@code domain}（如 {@code com.ujcms.cms.acme.book.domain}）一律只读。
      */
-    private static final String[] DOMAIN_PACKAGES = {
-            "com.ujcms.cms.core.domain", "com.ujcms.cms.ext.domain"};
+    private static final Pattern DOMAIN_PACKAGE = Pattern.compile("com\\.ujcms\\.cms(\\.\\w+)*\\.domain");
 
     /**
      * 领域实体上<b>有副作用或授出能力</b>的非 setter 方法。setter 由
@@ -177,13 +191,12 @@ public class TemplateMemberAccessPolicy implements MemberAccessPolicy {
         if (pkg == null) {
             return false;
         }
-        String name = pkg.getName();
-        for (String domain : DOMAIN_PACKAGES) {
-            if (name.equals(domain)) {
-                return true;
-            }
-        }
-        return false;
+        return isDomainPackage(pkg.getName());
+    }
+
+    /** 包名是否为领域实体所在的包，见 {@link #DOMAIN_PACKAGE}。 */
+    static boolean isDomainPackage(String packageName) {
+        return DOMAIN_PACKAGE.matcher(packageName).matches();
     }
 
     /**
@@ -213,13 +226,28 @@ public class TemplateMemberAccessPolicy implements MemberAccessPolicy {
     @Override
     public ClassMemberAccessPolicy forClass(Class<?> clazz) {
         ClassMemberAccessPolicy delegated = delegate.forClass(clazz);
-        Set<String> denied = DENIED_MEMBERS.getOrDefault(clazz, Collections.emptySet());
+        Set<String> denied = deniedMembersOf(clazz);
         // 领域实体：模板只读（拒绝 setter 与有副作用的方法）
         boolean readOnly = isDomainEntity(clazz);
         if (denied.isEmpty() && !readOnly) {
             return delegated;
         }
         return new DenyingClassMemberAccessPolicy(delegated, denied, readOnly);
+    }
+
+    /**
+     * 类及其全部父类在拒绝表中的成员。模板拿到的实体不一定就是登记的那个类：结果映射里有延迟加载的关联时，
+     * MyBatis 返回的是它的代理子类（如前台全局变量 {@code user} 来自 {@code UserMapper} 的 {@code ResultMap}，
+     * 其中 {@code ext}、{@code roleList} 是延迟加载），按类精确匹配会漏掉，散列和 toString 转储随之对模板可见。
+     * 所以沿父类链逐级合并，子类只会比父类拒绝得更多。
+     */
+    static Set<String> deniedMembersOf(Class<?> clazz) {
+        Set<String> denied = new LinkedHashSet<>();
+        for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
+            denied.addAll(DENIED_MEMBERS.getOrDefault(c, Collections.emptySet()));
+            denied.addAll(DENIED_MEMBERS_BY_CLASS_NAME.getOrDefault(c.getName(), Collections.emptySet()));
+        }
+        return denied;
     }
 
     /**

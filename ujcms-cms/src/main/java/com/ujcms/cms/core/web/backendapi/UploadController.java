@@ -11,6 +11,8 @@ import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.cms.core.support.UrlConstants;
 import com.ujcms.common.file.FileHandler;
+import com.ujcms.common.file.FilesEx;
+import com.ujcms.common.file.RemoteFetch;
 import com.ujcms.common.image.ImageHandler;
 import com.ujcms.common.image.Images;
 import com.ujcms.common.image.ResizeMode;
@@ -20,6 +22,7 @@ import com.ujcms.common.web.Responses;
 import com.ujcms.common.web.Uploads;
 import com.ujcms.common.web.exception.Http400Exception;
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.validator.routines.DomainValidator;
 import org.jspecify.annotations.Nullable;
@@ -33,18 +36,19 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -61,6 +65,10 @@ import static com.ujcms.common.web.Uploads.*;
 @RequestMapping(UrlConstants.BACKEND_API)
 public class UploadController extends AbstractUploadController {
     private static final Logger logger = LoggerFactory.getLogger(UploadController.class);
+    /**
+     * 抓取远程图片时主机指向内部网络的提示，后接主机名
+     */
+    private static final String BLOCKED_LOCAL_NETWORK = "Block access to local network: ";
 
     private final ConfigService configService;
 
@@ -101,13 +109,14 @@ public class UploadController extends AbstractUploadController {
                     && (isWatermark != null && isWatermark);
             if (isNeedWatermark) {
                 // 水印图片可能位于远程服务器，需要获取到本地
-                Optional.ofNullable(fileHandler.getName(overlay)).map(fileHandler::getFile).ifPresent(overlayFile -> {
+                Optional.ofNullable(fileHandler.getName(overlay)).map(fileHandler::getFile).ifPresentOrElse(overlayFile -> {
                     // 全局设置大于多少的图片加水印
                     imageHandler.watermark(tempFile.getAbsolutePath(), tempFile.getAbsolutePath(),
                             overlayFile.getAbsolutePath(), watermark.getPosition(), watermark.getDissolve(),
                             watermark.getMinWidth(), watermark.getMinHeight());
                     FileUtils.deleteQuietly(overlayFile);
-                });
+                }, () -> logger.warn("Watermark image not found, uploaded image not watermarked. siteId={}, overlay={}",
+                        site.getId(), overlay));
             }
             // 缩略图。图集需要缩略图，其他一般不需要。
             thumbnail(imageHandler, fileHandler, tempFile, Uploads.getThumbnailName(pathname),
@@ -192,8 +201,7 @@ public class UploadController extends AbstractUploadController {
         } else if (Uploads.isValidType(audioTypes, extension)) {
             return doUpload(request, upload.getAudioLimitByte(), audioTypes, AUDIO_TYPE, null);
         } else {
-            throw new Http400Exception(String.format("file extension not allowed: '%s'. allowed extension: '%s' or '%s",
-                    extension, videoTypes, audioTypes));
+            throw new Http400Exception("error.upload.extensionNotAllowed", extension, videoTypes + "," + audioTypes);
         }
     }
 
@@ -226,12 +234,14 @@ public class UploadController extends AbstractUploadController {
                                                 @RequestParam(required = false) Boolean addToMy,
                                                 @RequestParam(required = false) Boolean addToShared,
                                                 @RequestParam(required = false) Long categoryId,
+                                                @RequestParam(required = false) Boolean isWatermark,
                                                 HttpServletRequest request) throws IOException {
         Config.Upload upload = configService.getUnique().getUpload();
         String extension = FilenameUtils.getExtension(getMultipart(request).getOriginalFilename());
         Map<String, Object> result;
         if (Uploads.isValidType(upload.getImageTypes(), extension)) {
-            result = imageUpload(null, null, null, null, null, null, request);
+            // 编辑器、图片集经“从资源库选择”上传时带 isWatermark，与直接上传一样按站点设置加水印
+            result = imageUpload(null, null, null, isWatermark, null, null, request);
         } else if (Uploads.isValidType(upload.getVideoTypes(), extension)) {
             result = videoUpload(null, null, request);
         } else if (Uploads.isValidType(upload.getAudioTypes(), extension)) {
@@ -275,6 +285,7 @@ public class UploadController extends AbstractUploadController {
     @PostMapping("image-crop")
     @PreAuthorize("hasAnyAuthority('backend','*')")
     public Map<String, Object> imageCrop(@RequestBody CropParams params) throws IOException {
+        params.validate();
         Site site = Contexts.getCurrentSite();
         User user = Contexts.getCurrentUser();
         FileHandler fileHandler = site.getConfig().getUploadStorage().getFileHandler(pathResolver);
@@ -330,40 +341,70 @@ public class UploadController extends AbstractUploadController {
             if (rejected != null) {
                 return Responses.failure(rejected);
             }
-            String protocol = src.getProtocol();
             String host = src.getHost();
             // 禁止访问内网：解析域名全部地址，任一命中即拒绝（IPv4 与 IPv6 内网段、唯一本地地址等均覆盖）；
-            // 无法解析时抛出，落入下方 catch 一并拒绝。此检查必须在白名单之后、且不受白名单豁免
+            // 无法解析时抛出，落入下方 catch 一并拒绝。此检查必须在白名单之后、且不受白名单豁免。
+            // 建立连接时 RemoteFetch 对实际连接的地址再判定一次（两次解析之间结果变化也过不去）
             if (IpAddresses.isInternalHost(host)) {
-                return Responses.failure("Block access to local network: " + host);
+                return Responses.failure(BLOCKED_LOCAL_NETWORK + host);
             }
-            // 使用UriComponentsBuilder重新构建url，防止攻击
-            src = UriComponentsBuilder.newInstance().scheme(protocol).host(host)
-                    .path(src.getPath()).query(src.getQuery()).build().toUri().toURL();
-            HttpURLConnection conn = (HttpURLConnection) src.openConnection();
-            conn.setInstanceFollowRedirects(false);
-            // responseCode 必须为 200
-            int responseCode = conn.getResponseCode();
-            if (responseCode != HttpServletResponse.SC_OK) {
-                return Responses.failure("Response code error: " + responseCode);
+            // 不跟随重定向，设置连接、读取超时。RemoteFetch 只用协议、主机、路径、查询串拼出要请求的地址
+            // （用户信息、# 之后的部分不发送），地址里已有的 %XX 原样保留
+            try (RemoteFetch remote = RemoteFetch.open(src)) {
+                // responseCode 必须为 200
+                int responseCode = remote.getStatus();
+                if (responseCode != HttpServletResponse.SC_OK) {
+                    return Responses.failure("Response code error: " + responseCode);
+                }
+                // contentType 只支持 image/jpeg image/gif image/png image/bmp image/webp
+                String contentType = remote.getContentType();
+                String extension = Images.getImageExtension(contentType);
+                if (extension == null) {
+                    return Responses.failure("Only supports image contentType: " + contentType);
+                }
+                // 获得存储路径和显示路径
+                String pathname = site.getBasePath(SLASH + IMAGE_TYPE) + Uploads.getRandomFilename(extension);
+                String url = fileHandler.getDisplayPrefix() + pathname;
+                // 先落到临时文件取得大小，再存入上传目录并登记为附件：与上传、裁剪的图片一样出现在资源库里，
+                // 文章保存时记下引用，“清理未使用”也管得到它
+                File tempFile = Files.createTempFile(null, "." + extension).toFile();
+                try {
+                    // 大小上限同上传图片的“图片最大长度”，不限时为 FilesEx.FETCH_MAX_BYTES；另有总时长上限
+                    remote.copyTo(tempFile, config.getUpload().getImageLimitByte());
+                    fileHandler.store(pathname, tempFile);
+                    attachmentService.insert(new Attachment(site.getId(), Contexts.getCurrentUser().getId(),
+                            fetchedName(src.getPath(), extension), pathname, url, tempFile.length()));
+                } finally {
+                    FileUtils.deleteQuietly(tempFile);
+                }
+                return Responses.ok(ImmutableMap.of("src", source, "url", url));
             }
-            // contentType 只支持 image/jpeg image/gif image/png image/bmp image/webp
-            String contentType = conn.getContentType();
-            String extension = Images.getImageExtension(contentType);
-            if (extension == null) {
-                return Responses.failure("Only supports image contentType: " + contentType);
-            }
-            // 获得存储路径和显示路径
-            String pathname = site.getBasePath(SLASH + IMAGE_TYPE) + Uploads.getRandomFilename(extension);
-            String url = fileHandler.getDisplayPrefix() + pathname;
-            try (InputStream is = conn.getInputStream()) {
-                fileHandler.store(pathname, is);
-            }
-            return Responses.ok(ImmutableMap.of("src", source, "url", url));
+        } catch (RemoteFetch.InternalAddressException e) {
+            logger.warn("Image fetch refused: {} ({})", source, e.getMessage());
+            return Responses.failure(BLOCKED_LOCAL_NETWORK + e.getHost());
+        } catch (FilesEx.FetchLimitException | SocketTimeoutException e) {
+            logger.warn("Image fetch refused: {} ({})", source, e.getMessage());
+            return Responses.failure(e.getMessage());
         } catch (Exception e) {
             logger.error("Image cache error!", e);
             return Responses.failure("Image cache error!");
         }
+    }
+
+    /**
+     * 抓取图片的附件名称：取远程地址最后一段（没有时用 image.扩展名），其中的 %XX 还原成原来的字符，不超过附件名称的长度上限
+     */
+    static String fetchedName(@Nullable String path, String extension) {
+        String name = path == null ? "" : path.substring(path.lastIndexOf('/') + 1);
+        try {
+            name = UriUtils.decode(name, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            // 百分号后面不是两位十六进制数：保持原样
+        }
+        if (StringUtils.isBlank(name)) {
+            name = "image." + extension;
+        }
+        return StringUtils.left(name, 150);
     }
 
     /**
@@ -386,7 +427,8 @@ public class UploadController extends AbstractUploadController {
         if (port != -1) {
             return "Only default port is allowed: " + port;
         }
-        String host = src.getHost();
+        // 域名不区分大小写（白名单已转小写）
+        String host = src.getHost().toLowerCase(Locale.ROOT);
         // 域名是否合法
         if (!DomainValidator.getInstance(true).isValid(host)) {
             return "Host is not valid: " + host;

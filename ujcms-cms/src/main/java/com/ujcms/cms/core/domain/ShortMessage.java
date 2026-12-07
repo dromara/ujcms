@@ -60,7 +60,8 @@ public class ShortMessage extends GeneratedShortMessage {
      * @param expires 过期时间（分钟）
      */
     public boolean isExpired(int expires) {
-        return Duration.between(getSendDate(), OffsetDateTime.now()).toMinutes() > expires;
+        // 按秒比较：按整分钟比较的话，10 分钟有效的验证码到第 10 分 59 秒还算有效
+        return Duration.between(getSendDate(), OffsetDateTime.now()).getSeconds() > expires * 60L;
     }
 
     /**

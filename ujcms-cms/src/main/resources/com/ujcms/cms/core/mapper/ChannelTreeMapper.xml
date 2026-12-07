@@ -6,6 +6,17 @@
   </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.core.domain.ChannelTree" />
     <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.core.domain.ChannelTree" />
     <cache type="com.ujcms.cms.core.domain.cache.SiteCache" />
+    <!-- 这些栏目及其全部下级栏目的ID。文章列表“含子栏目”的条件由它展开成栏目ID（ArticleService 的栏目范围），
+         结果进二级缓存，栏目树有改动时本命名空间的缓存整体清空 -->
+    <select id="listDescendantIds" resultType="java.lang.Long">
+        select distinct t.descendant_id_
+        from ujcms_channel_tree t
+        where t.ancestor_id_ in
+        <foreach close=")" collection="ancestorIds" item="item" open="(" separator=",">
+            #{item,jdbcType=BIGINT}
+        </foreach>
+        order by t.descendant_id_
+    </select>
     <delete id="deleteAll">
         delete
         from ujcms_channel_tree

@@ -33,7 +33,7 @@ const addNewLine = (index: number) => {
     :bean-ids="beanIds"
     :focus="focus"
     :init-values="() => ({ maxChoice: 0, mode: 1, interval: 0, total: 0, enabled: true, options: [{ id: -1, count: 0 }] })"
-    :to-values="(bean) => ({ ...bean })"
+    :to-values="(bean) => ({ ...bean, options: (bean.options ?? []).map((option: any) => ({ ...option, originalCount: option.count })) })"
     :model-value="modelValue"
     perms="vote"
     large
@@ -128,7 +128,7 @@ const addNewLine = (index: number) => {
                     </td>
                     <td class="p-2">
                       <el-form-item :prop="`options.${index}.title`" :rules="{ required: true, message: () => $t('v.required') }">
-                        <el-input v-model="option.title" maxlength="1000" />
+                        <el-input v-model="option.title" maxlength="300" />
                       </el-form-item>
                     </td>
                     <td class="p-2"><el-input-number v-model="option.count" :min="0" :max="2147483647" class="w-48" /></td>

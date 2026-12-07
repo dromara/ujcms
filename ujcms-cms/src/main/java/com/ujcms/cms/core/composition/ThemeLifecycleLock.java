@@ -20,7 +20,7 @@ import java.util.function.Supplier;
  * <p><b>进程内锁，刻意不做分布式</b>（design-review P3-2 / H4）：多节点共享模板存储时，主题
  * 生命周期操作是文档化的单写者约束——注册表重扫本就是各节点本地行为（远端存储无文件监听），
  * 只加分布式锁是安全剧场。决策与触发条件见 {@code docs/decisions/theme-marketplace/05}，操作规程见
- * {@code docs/guide/theme-ops.zh.md}。
+ * {@code docs/guide/ops/theme-ops.zh.md}。
  *
  * @author PONY
  */

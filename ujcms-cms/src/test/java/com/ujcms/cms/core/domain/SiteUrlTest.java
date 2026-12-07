@@ -14,6 +14,30 @@ class SiteUrlTest {
         return site;
     }
 
+    @Test
+    void seedImageImportedAtRootFollowsTheApplicationWhenItsContextChanges() {
+        Site site = createSite();
+        site.setSubDir("news");
+        site.getConfig().setContextPath("/cms");
+        String asset = "/uploads/theme-seed/1/default/img/hero.jpg";
+
+        assertEquals("https://example.com/cms" + asset, site.absoluteUrl(asset));
+        assertEquals("https://example.com/cms" + asset, site.absoluteUrl("/cms" + asset));
+        assertEquals("https://example.com/uploads/1/image/normal.jpg", site.absoluteUrl("/uploads/1/image/normal.jpg"));
+        assertEquals("https://cdn.example.org" + asset, site.absoluteUrl("https://cdn.example.org" + asset));
+
+        site.getConfig().setContextPath("/");
+        assertEquals(asset, site.seedAssetUrl(asset));
+        site.getConfig().setContextPath("/cms/");
+        assertEquals("/cms" + asset, site.seedAssetUrl(asset));
+        site.getConfig().setContextPath("/cms");
+
+        site.getConfig().setUploadStorage(new Config.Storage(Config.Storage.TYPE_LOCAL, "file:/srv/data", "/uploads"));
+        assertEquals("https://example.com" + asset, site.absoluteUrl(asset));
+        site.getConfig().setUploadStorage(new Config.Storage(Config.Storage.TYPE_MINIO, "/bucket", "/uploads"));
+        assertEquals("https://example.com" + asset, site.absoluteUrl(asset));
+    }
+
     // region getDynamicUrl
 
     @Test

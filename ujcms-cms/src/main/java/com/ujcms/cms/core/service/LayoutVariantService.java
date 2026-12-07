@@ -130,6 +130,13 @@ public class LayoutVariantService {
      * @param variant  该模板反查命中的启用主题变体（渲染模型 {@code layoutVariant} 用；未命中 → {@code null}）
      */
     public record EffectiveTemplate(String template, LayoutVariantCatalog.@Nullable Item variant) {
+        /**
+         * 渲染模型 {@code layoutVariant} 的值（{@code <surface>:<value>}）；未命中变体 → {@code null}
+         */
+        @Nullable
+        public String variantKey(String surface) {
+            return variant != null ? surface + ":" + variant.getValue() : null;
+        }
     }
 
     /**

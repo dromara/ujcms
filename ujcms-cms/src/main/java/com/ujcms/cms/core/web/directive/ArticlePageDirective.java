@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.web.directive;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.ChannelService;
 import freemarker.core.Environment;
@@ -23,7 +24,8 @@ public class ArticlePageDirective extends ArticleListDirective {
         doExecute(env, params, loopVars, body, true);
     }
 
-    public ArticlePageDirective(ArticleService articleService, ChannelService channelService) {
-        super(articleService, channelService);
+    public ArticlePageDirective(ArticleService articleService, ChannelService channelService,
+                                BrowsePermission browsePermission) {
+        super(articleService, channelService, browsePermission);
     }
 }

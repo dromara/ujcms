@@ -4,7 +4,7 @@
   参考脚手架：向 ${api}/example 提交 JSON（name + description + captcha/captchaToken + website 蜜罐）；人机验证见 /static/captcha.js（scope=example）。
   Example API 默认关闭，运营方启用控制器前实际提交会 404。
 --]
-[@layout title='我要提交示例 - ' + site.title]
+[@layout title='我要提交示例 - ' + site.title noindex=true]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
     <ol class="flex flex-wrap items-center gap-1 text-sm">
@@ -32,7 +32,7 @@
       cap: null,
       submitting: false,
       initCaptcha() {
-        // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
+        // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
         this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', scope: 'example', popup: true });
       },
       async submit() {

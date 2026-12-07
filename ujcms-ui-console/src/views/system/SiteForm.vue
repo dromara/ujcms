@@ -9,6 +9,7 @@ import { hasPermission } from '@/stores/useCurrentUser';
 import { useCurrentSiteStore } from '@/stores/currentSiteStore';
 import DialogForm from '@/components/DialogForm.vue';
 import LabelTip from '@/components/LabelTip.vue';
+import { confirmSiteModelChange } from '@/views/config/siteModelChange';
 import { ImageUpload } from '@/components/Upload';
 
 defineOptions({
@@ -35,7 +36,7 @@ const siteTree = ref<any[]>([]);
 const siteFlatList = ref<any[]>([]);
 const parentSiteTree = computed(() => disableSubtree(siteTree.value, values.value.id));
 const copyFromSiteTree = ref<any[]>([]);
-const copyFromFlatList = ref<any[]>([]);
+const ready = ref(false);
 const orgTree = ref<any[]>([]);
 const themeList = ref<string[]>([]);
 const modelList = ref<any[]>([]);
@@ -74,29 +75,38 @@ const fetchSiteList = async () => {
   siteFlatList.value = [...list];
   siteTree.value = toTree(list);
 };
-const fetchCopyFromSiteList = async () => {
-  const list = await querySiteList({ currentOrg: !showGlobalData.value });
-  copyFromFlatList.value = [...list];
-  copyFromSiteTree.value = toTree(list);
-};
+// 打开时的自定义设置模型：保存前与它比较，改选了要先确认（新模型里没有的自定义设置值会被删除）
+const loadedModelId = ref<string>();
 const beanChange = async (bean: any) => {
+  loadedModelId.value = bean.id ? bean.modelId : undefined;
   themeList.value = bean.id ? await querySiteThemeList(bean.id) : [];
 };
+const preventModelChange = async (values: any): Promise<boolean> =>
+  loadedModelId.value != null && values.modelId !== loadedModelId.value && !(await confirmSiteModelChange());
 const finished = async () => {
   await fetchSiteList();
   emit('finished');
 };
-const fetchOrgList = async () => {
-  orgTree.value = toTree(await queryOrgList({ current: !showGlobalData.value }));
-};
 const fetchModelList = async () => {
   modelList.value = await queryModelList({ type: 'site' });
 };
-watch(visible, () => {
-  if (visible.value) {
-    fetchCopyFromSiteList();
-    fetchSiteList();
-    fetchOrgList();
+watch(visible, async (open, _, onCleanup) => {
+  ready.value = false;
+  if (!open) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  fetchSiteList();
+  copyFromSiteTree.value = [];
+  orgTree.value = [];
+  try {
+    const [sites, orgs] = await Promise.all([querySiteList({ currentOrg: !showGlobalData.value }), queryOrgList({ current: !showGlobalData.value })]);
+    if (current) {
+      copyFromSiteTree.value = toTree(sites);
+      orgTree.value = toTree(orgs.filter((org: any) => String(org.id) !== '0'));
+    }
+  } finally {
+    // DialogForm snapshots its initial values when opened, including the default copy source.
+    if (current) ready.value = true;
   }
 });
 // 站点语言下拉取自字典 sys_site_lang（docs/spec/dictionary P4）；缺 dict:list 或请求失败时降级为自由输入
@@ -111,7 +121,6 @@ const fetchLangOptions = async () => {
   }
 };
 onMounted(() => {
-  fetchOrgList();
   fetchModelList();
   fetchLangOptions();
 });
@@ -158,8 +167,9 @@ onMounted(() => {
       })
     "
     :to-values="(bean: any) => ({ ...bean })"
+    :prevent-submit="preventModelChange"
     perms="site"
-    :model-value="modelValue"
+    :model-value="modelValue && ready"
     large
     @update:model-value="(event) => $emit('update:modelValue', event)"
     @finished="finished"
@@ -240,7 +250,7 @@ onMounted(() => {
             :rules="[
               { required: true, message: () => $t('v.required') },
               { pattern: /^[a-z0-9-.]*$/, message: () => $t('site.error.domainPattern') },
-              { pattern: /^(?!(uploads|templates|WEB-INF|cp)$).*/i, message: () => $t('site.error.excludesPattern') },
+              { pattern: /^(?!(uploads|themes|WEB-INF|cp)$).*/i, message: () => $t('site.error.excludesPattern') },
             ]"
           >
             <template #label><label-tip message="site.domain" help /></template>
@@ -252,7 +262,7 @@ onMounted(() => {
             prop="subDir"
             :rules="[
               { pattern: /^[\w-]*$/, message: () => $t('site.error.subDirPattern') },
-              { pattern: /^(?!(uploads|templates|themes|WEB-INF|cp|api|frontend|m)$).*/i, message: () => $t('site.error.excludesPattern') },
+              { pattern: /^(?!(uploads|themes|WEB-INF|cp|api|frontend|m)$).*/i, message: () => $t('site.error.excludesPattern') },
             ]"
           >
             <template #label><label-tip message="site.subDir" help /></template>
@@ -363,7 +373,7 @@ onMounted(() => {
         <el-col :span="24">
           <el-form-item prop="pageSize">
             <template #label><label-tip message="site.pageSize" help /></template>
-            <el-input-number v-model="values.pageSize"></el-input-number>
+            <el-input-number v-model="values.pageSize" :min="1" :max="200"></el-input-number>
           </el-form-item>
         </el-col>
       </el-row>

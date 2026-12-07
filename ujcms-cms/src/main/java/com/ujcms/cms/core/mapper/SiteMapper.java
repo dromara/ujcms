@@ -57,6 +57,17 @@ public interface SiteMapper extends TreeEntityMapper<Site> {
     int updateBase(Site bean);
 
     /**
+     * 只更新首页静态页路径（静态化专用）。不回写整行：传进来的站点可能是生成任务排队之前读出的
+     *
+     * @param id               站点ID
+     * @param staticFile       PC端静态页路径
+     * @param mobileStaticFile 手机端静态页路径
+     * @return 更新条数
+     */
+    int updateStaticFile(@Param("id") Long id, @Param("staticFile") @Nullable String staticFile,
+                         @Param("mobileStaticFile") @Nullable String mobileStaticFile);
+
+    /**
      * 更新域名
      *
      * @param id       站点ID
@@ -123,6 +134,14 @@ public interface SiteMapper extends TreeEntityMapper<Site> {
     int existsByModelId(Long modelId);
 
     /**
+     * 是否有站点属于该组织
+     *
+     * @param orgId 组织ID
+     * @return 数据是否存在。0: 不存在, 1: 存在。
+     */
+    int existsByOrgId(Long orgId);
+
+    /**
      * 根据域名查找站点
      *
      * @param domain 域名
@@ -178,6 +197,21 @@ public interface SiteMapper extends TreeEntityMapper<Site> {
      * @return 站点数量
      */
     int countBySubDir(@Param("subDir") String subDir, @Param("excludeId") @Nullable Long excludeId);
+
+    /**
+     * 子目录（不区分大小写）为指定值的站点数量
+     *
+     * @param subDir 子目录（小写）
+     * @return 站点数量
+     */
+    int countBySubDirIgnoreCase(@Param("subDir") String subDir);
+
+    /**
+     * 被多个站点共用的子目录（多域名开启时允许，关闭前须先改开）
+     *
+     * @return 子目录列表
+     */
+    List<String> listSharedSubDirs();
 
     /**
      * 统计语言组主站点下的语言变体站点数量。用于删除主站点前的完整性校验

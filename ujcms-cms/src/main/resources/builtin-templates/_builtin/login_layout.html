@@ -1,0 +1,44 @@
+[#-- 系统内置页面的外壳：主题没有提供登录后续步骤的模板时使用。不依赖任何主题文件，样式写在页面里。 --]
+[#macro page title]
+[#escape x as (x)!?html]
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${title}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+    background: #f1f5f9; color: #0f172a; font: 15px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { width: 100%; max-width: 400px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 28px 28px 24px; }
+  h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+  p { margin: 0 0 16px; color: #475569; }
+  label { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 500; }
+  input[type=text], input[type=password] { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid #cbd5e1;
+    border-radius: 6px; outline: none; }
+  input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
+  .code { font-size: 20px; letter-spacing: .3em; text-align: center; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; min-width: 0; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; }
+  button.plain { background: #fff; color: #2563eb; border: 1px solid #cbd5e1; font-weight: 500; white-space: nowrap; }
+  button[disabled] { opacity: .6; cursor: default; }
+  .submit { width: 100%; margin-top: 20px; }
+  .alert { margin: 0 0 16px; padding: 10px 12px; border-radius: 6px; font-size: 14px; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
+  .alert[hidden] { display: none; }
+  .note { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+  .back { display: block; margin-top: 16px; text-align: center; font-size: 14px; color: #64748b; text-decoration: none; }
+  .back:hover { color: #2563eb; }
+</style>
+</head>
+<body>
+<main>
+[#nested]
+<a class="back" href="${ctx}/login">返回登录页</a>
+</main>
+</body>
+</html>
+[/#escape]
+[/#macro]

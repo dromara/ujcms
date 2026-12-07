@@ -72,20 +72,33 @@ class IpSmsCounterServiceTest {
             MutableClock clock = new MutableClock(Instant.parse("2026-09-18T08:00:00Z"));
             IpSmsCounterService service = new IpSmsCounterService(context.getBean(IpSmsCache.class), 64, clock);
 
-            assertFalse(service.isExcessive(IP, 2));
-            service.updateCount(IP);
-            assertFalse(service.isExcessive(IP, 2));
+            assertFalse(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, IP, 2));
+            service.updateCount(IpSmsCounterService.CHANNEL_SMS, IP);
+            assertFalse(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, IP, 2));
 
             // late the same day: still the same counter
             clock.set(Instant.parse("2026-09-18T23:59:59Z"));
-            service.updateCount(IP);
-            assertTrue(service.isExcessive(IP, 2));
+            service.updateCount(IpSmsCounterService.CHANNEL_SMS, IP);
+            assertTrue(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, IP, 2));
             // another IP is unaffected
-            assertFalse(service.isExcessive("203.0.113.8", 2));
+            assertFalse(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, "203.0.113.8", 2));
 
             // one second later it is a new day
             clock.set(Instant.parse("2026-09-19T00:00:00Z"));
-            assertFalse(service.isExcessive(IP, 2));
+            assertFalse(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, IP, 2));
+        }
+    }
+
+    /** 短信、邮件各有各的“IP每日最大量”：发了邮件不占短信的额度，反之亦然 */
+    @Test
+    void smsAndEmailAreCountedSeparately() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(TestConfig.class)) {
+            IpSmsCounterService service = new IpSmsCounterService(context.getBean(IpSmsCache.class));
+            service.updateCount(IpSmsCounterService.CHANNEL_EMAIL, IP);
+            service.updateCount(IpSmsCounterService.CHANNEL_EMAIL, IP);
+
+            assertTrue(service.isExcessive(IpSmsCounterService.CHANNEL_EMAIL, IP, 2));
+            assertFalse(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, IP, 1));
         }
     }
 
@@ -93,9 +106,9 @@ class IpSmsCounterServiceTest {
     void nonPositiveMaxMeansUnlimited() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(TestConfig.class)) {
             IpSmsCounterService service = new IpSmsCounterService(context.getBean(IpSmsCache.class));
-            service.updateCount(IP);
+            service.updateCount(IpSmsCounterService.CHANNEL_SMS, IP);
 
-            assertFalse(service.isExcessive(IP, 0));
+            assertFalse(service.isExcessive(IpSmsCounterService.CHANNEL_SMS, IP, 0));
         }
     }
 }

@@ -168,7 +168,7 @@ const handleStatus = async (ids: string[], status: number) => {
         <el-tab-pane :name="-1" :label="$t('all')"></el-tab-pane>
         <el-tab-pane v-for="s in [0, 1, 2]" :key="s" :name="s" :label="$t(`comment.status.${s}`)"></el-tab-pane>
       </el-tabs>
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('comment:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="comment">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>

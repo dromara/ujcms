@@ -10,7 +10,9 @@ import { perm } from '@/stores/useCurrentUser';
 import { useCurrentSiteStore } from '@/stores/currentSiteStore';
 import { querySiteList } from '@/api/system';
 import { queryThemePackageList, uploadThemePackage, installThemePackage, deleteThemePackage, type ThemePackageInfo } from '@/api/themePackage';
-import type { ActivateTarget, SeedScope } from '@/api/theme';
+import dayjs from 'dayjs';
+import type { ActivateTarget, SeedScope, ThemeInstallReport } from '@/api/theme';
+import { reportThemeInstall } from './themeUi';
 
 defineOptions({
   name: 'ThemePackageList',
@@ -121,14 +123,16 @@ const handleInstallConfirm = async () => {
   if (installPackage.value == null || installForm.value.siteId == null) return;
   installing.value = true;
   try {
-    await installThemePackage({
+    const report = (await installThemePackage({
       packageId: installPackage.value.id,
       siteId: installForm.value.siteId,
       themeName: installForm.value.themeName.trim() || undefined,
       activate: installForm.value.activate ? installForm.value.activateTarget : undefined,
       seedScope: installForm.value.seedScope,
-    });
+    })) as ThemeInstallReport;
     installVisible.value = false;
+    // 与画廊上传安装同样提示校验警告、包 SHA-256 和演示数据导入失败明细
+    reportThemeInstall(report, t);
     ElMessage.success(t('success'));
     emit('installed');
   } finally {
@@ -175,7 +179,9 @@ const handleDelete = async (row: ThemePackageInfo) => {
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column property="created" :label="$t('themePackage.created')" width="170" show-overflow-tooltip></el-table-column>
+        <el-table-column property="created" :label="$t('themePackage.created')" width="170" show-overflow-tooltip>
+          <template #default="{ row }">{{ dayjs(row.created).format('YYYY-MM-DD HH:mm:ss') }}</template>
+        </el-table-column>
         <el-table-column :label="$t('table.action')" width="160">
           <template #default="{ row }">
             <el-button type="primary" size="small" link :disabled="perm('theme:install')" @click="() => openInstall(row as ThemePackageInfo)">

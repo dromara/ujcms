@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inBackground } from '@/utils/request';
 import { onMounted, onUnmounted, ref } from 'vue';
 import { Plus, Delete, List } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
@@ -45,7 +46,7 @@ const stopPolling = () => {
 };
 const startPolling = () => {
   if (timer == null) {
-    timer = setInterval(() => fetchData(false), 3000);
+    timer = setInterval(() => inBackground(() => fetchData(false)), 3000);
   }
 };
 
@@ -157,7 +158,7 @@ const handleDelete = async (ids: string[]) => {
         <el-tab-pane :name="-1" :label="$t('all')"></el-tab-pane>
         <el-tab-pane v-for="s in [0, 1, 2, 3, 4]" :key="s" :name="s" :label="$t(`census.status.${s}`)"></el-tab-pane>
       </el-tabs>
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleReport(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('census:show') && handleReport(row.id)" @sort-change="handleSort">
         <column-list name="census">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="name" :label="$t('census.name')" min-width="180" sortable="custom" show-overflow-tooltip></el-table-column>
@@ -173,27 +174,27 @@ const handleDelete = async (ids: string[]) => {
           <el-table-column property="articleCount" :label="$t('census.articleCount')" min-width="80"></el-table-column>
           <el-table-column property="blankChannelCount" :label="$t('census.blankChannelCount')" min-width="80">
             <template #default="{ row }">
-              <span :class="row.blankChannelCount > 0 ? 'font-bold text-red-500' : ''">{{ row.blankChannelCount }}</span>
+              <span :class="row.blankChannelCount > 0 ? 'font-bold text-danger' : ''">{{ row.blankChannelCount }}</span>
             </template>
           </el-table-column>
           <el-table-column property="staleChannelCount" :label="$t('census.staleChannelCount')" min-width="130">
             <template #default="{ row }">
-              <span :class="row.staleChannelCount > 0 ? 'font-bold text-red-500' : ''">{{ row.staleChannelCount }}</span>
+              <span :class="row.staleChannelCount > 0 ? 'font-bold text-danger' : ''">{{ row.staleChannelCount }}</span>
             </template>
           </el-table-column>
           <el-table-column property="errorWordCount" :label="$t('census.errorWordCount')" min-width="80">
             <template #default="{ row }">
-              <span :class="row.errorWordCount > 0 ? 'font-bold text-red-500' : ''">{{ row.errorWordCount }}</span>
+              <span :class="row.errorWordCount > 0 ? 'font-bold text-danger' : ''">{{ row.errorWordCount }}</span>
             </template>
           </el-table-column>
           <el-table-column property="sensitiveWordCount" :label="$t('census.sensitiveWordCount')" min-width="80">
             <template #default="{ row }">
-              <span :class="row.sensitiveWordCount > 0 ? 'font-bold text-red-500' : ''">{{ row.sensitiveWordCount }}</span>
+              <span :class="row.sensitiveWordCount > 0 ? 'font-bold text-danger' : ''">{{ row.sensitiveWordCount }}</span>
             </template>
           </el-table-column>
           <el-table-column property="deadLinkCount" :label="$t('census.deadLinkCount')" min-width="80">
             <template #default="{ row }">
-              <span :class="row.deadLinkCount > 0 ? 'font-bold text-red-500' : ''">{{ row.deadLinkCount }}</span>
+              <span :class="row.deadLinkCount > 0 ? 'font-bold text-danger' : ''">{{ row.deadLinkCount }}</span>
             </template>
           </el-table-column>
           <el-table-column property="finalScore" :label="$t('census.finalScore')" min-width="110" sortable="custom">

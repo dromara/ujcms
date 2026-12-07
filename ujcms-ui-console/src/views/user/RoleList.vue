@@ -37,7 +37,8 @@ const fetchData = async () => {
 };
 onMounted(fetchData);
 
-const disabled = (bean: any): boolean => (bean.global && !currentUser.globalPermission) || currentUser.rank > bean.rank;
+// 内置的“管理角色”（ID 1）不能删除，与编辑窗口一致
+const disabled = (bean: any): boolean => bean.id <= 1 || (bean.global && !currentUser.globalPermission) || currentUser.rank > bean.rank;
 
 const handleSort = ({ column, prop, order }: { column: any; prop: string | null; order: string | null }) => {
   if (prop && order) {
@@ -88,10 +89,10 @@ const move = async (selected: any[], type: 'top' | 'up' | 'down' | 'bottom') => 
       </query-form>
     </div>
     <div>
-      <el-button type="primary" :icon="Plus" @click="handleAdd">{{ $t('add') }}</el-button>
+      <el-button type="primary" :icon="Plus" :disabled="perm('role:create')" @click="handleAdd">{{ $t('add') }}</el-button>
       <el-popconfirm :title="$t('confirmDelete')" @confirm="() => handleDelete(selection.map((row) => row.id))">
         <template #reference>
-          <el-button :disabled="selection.length <= 0" :icon="Delete">{{ $t('delete') }}</el-button>
+          <el-button :disabled="selection.length <= 0 || perm('role:delete')" :icon="Delete">{{ $t('delete') }}</el-button>
         </template>
       </el-popconfirm>
       <list-move class="ml-2" :disabled="selection.length <= 0 || filtered || perm('role:update')" @move="(type) => move(selection, type)" />
@@ -103,7 +104,7 @@ const move = async (selected: any[], type: 'top' | 'up' | 'down' | 'bottom') => 
       :data="data"
       class="mt-3 app-block"
       @selection-change="(rows) => (selection = rows)"
-      @row-dblclick="(row) => handleEdit(row.id)"
+      @row-dblclick="(row) => !perm('role:update') && handleEdit(row.id)"
       @sort-change="handleSort"
     >
       <column-list name="role">

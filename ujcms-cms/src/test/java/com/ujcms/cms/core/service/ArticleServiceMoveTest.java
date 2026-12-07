@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.Article;
@@ -87,7 +88,7 @@ class ArticleServiceMoveTest {
                 mock(ArticleI18nMapper.class), mock(ArticleI18nAnchorService.class), mock(TopicService.class),
                 mock(AttachmentService.class), sequence,
                 new SlugGenerator(mock(SiteMapper.class)),
-                mock(ContentStatEvictor.class), siteMapper);
+                mock(ContentStatEvictor.class), siteMapper, mock(StaticPathGuard.class));
         site.setId(SITE);
         site.setProtocol("https");
         site.setDomain("example.com");
@@ -321,7 +322,8 @@ class ArticleServiceMoveTest {
         published.setStatus(STATUS_PUBLISHED);
         published.setTotal(31);
         ArgumentCaptor<QueryInfo> queryInfo = ArgumentCaptor.forClass(QueryInfo.class);
-        when(mapper.countByStatus(queryInfo.capture(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+        when(mapper.countByStatus(queryInfo.capture(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull()))
                 .thenReturn(List.of(draft, published));
         ArticleArgs args = ArticleArgs.of(new java.util.HashMap<>(Map.of(
                 "Contains_title", "news", "OrderBy", "channel-name_desc")));

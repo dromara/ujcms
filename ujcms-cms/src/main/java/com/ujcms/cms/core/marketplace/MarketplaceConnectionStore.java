@@ -29,7 +29,20 @@ public class MarketplaceConnectionStore {
     /** 当前连接；未连接或历史数据不可解析（如密钥轮换后的密文残骸）返回 {@code null} */
     @Nullable
     public MarketplaceConnection load() {
-        String settings = configService.getUnique().getMarketplaceSettings();
+        return parse(configService.getUnique().getMarketplaceSettings());
+    }
+
+    /**
+     * 当前连接，直接读数据库（不经本节点的二级缓存）：刷新令牌前的重读用——集群里别的节点刚轮换过的令牌，
+     * 本节点的缓存要过一阵才更新
+     */
+    @Nullable
+    public MarketplaceConnection loadFresh() {
+        return parse(configService.selectMarketplaceSettingsUncached());
+    }
+
+    @Nullable
+    private static MarketplaceConnection parse(@Nullable String settings) {
         if (settings == null || settings.isBlank()) {
             return null;
         }

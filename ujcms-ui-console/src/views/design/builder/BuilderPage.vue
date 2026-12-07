@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSysConfigStore } from '@/stores/sysConfigStore';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch, watchEffect } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -25,7 +26,7 @@ import {
   buildNewTabPreviewUrl,
   buildPreviewUrl,
   previewTargetOrigin,
-  templatePreviewBase,
+  stripPreviewBase,
   type BridgeCanvasIntent,
   type BridgeSelection,
   type DropTarget,
@@ -89,6 +90,7 @@ const page = String(route.query.page ?? '');
 const presetRegion = route.query.region != null ? String(route.query.region) : '';
 
 const loading = ref<boolean>(false);
+const loadFailed = ref<boolean>(false);
 const site = ref<any>();
 const pagePath = ref<string>('/');
 // 预览路径候选（preview-url-resolver P2）：路径选择器数据源 + 页面感知默认路径；
@@ -142,12 +144,16 @@ const variantStore = useLayoutVariantStore();
 const scopeOverrideExists = computed<boolean>(() => scope.value !== SCOPE_DEFAULT && regionOrder.value.some((name) => drafts.value[name]?.overrideExists));
 
 // 预览路径 → 当前栏目（[/subDir]/channel/<slug>，别名查栏目列表；解析不出 = 不提供定制入口）
+const sysConfig = useSysConfigStore();
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const currentChannel = computed<any | null>(() => {
   if (!isChannelPage) return null;
   let path = pagePath.value;
   const subDir = site.value?.subDir;
   if (subDir && path.startsWith(`/${subDir}/`)) path = path.slice(subDir.length + 1);
-  const match = /^\/channel\/([^/?#]+)/.exec(path);
+  // 栏目地址前缀可在全局设置里改（如 /categories）；默认的 /channel 始终可用
+  const prefixes = [sysConfig.base?.channelUrl, '/channel'].filter((it): it is string => !!it);
+  const match = prefixes.map((prefix) => new RegExp('^' + escapeRegExp(prefix) + '/([^/?#]+)').exec(path)).find((it) => it != null);
   if (match == null) return null;
   const slug = decodeURIComponent(match[1] ?? '');
   return channelOptions.value.find((c: any) => c.slug === slug) ?? null;
@@ -377,7 +383,7 @@ const onNavigate = (url: string): void => {
     return;
   }
   if (parsed.origin !== previewTargetOrigin()) return;
-  const rawPath = templatePreviewBase && parsed.pathname.startsWith(templatePreviewBase) ? parsed.pathname.slice(templatePreviewBase.length) : parsed.pathname;
+  const rawPath = stripPreviewBase(parsed.pathname);
   // 协议相对路径（//host）会把 _ptoken 拼到外域——同源检查通过但 pathname 为 //host。拒绝（防御纵深）。
   if (rawPath.startsWith('//')) return;
   parsed.searchParams.delete('_preview');
@@ -955,6 +961,7 @@ const applyDefaultPath = async (): Promise<void> => {
 onMounted(async () => {
   if (page === '') {
     ElMessage.error(t('region.missingParams'));
+    loadFailed.value = true;
     return;
   }
   loading.value = true;
@@ -979,8 +986,12 @@ onMounted(async () => {
         .catch(() => {});
     }
     if (hasVariantSurface) {
-      variantStore.fetchBySurface(page as any).catch(() => {});
+      variantStore.fetchBySurface(page as any, true).catch(() => {});
     }
+  } catch {
+    // 装载失败（如手改地址栏的页面名在用主题里不存在 → 404，错误已由全局提示说明）：不留空画布，给出返回入口
+    loadFailed.value = true;
+    return;
   } finally {
     loading.value = false;
   }
@@ -1098,7 +1109,7 @@ watch(panelFormVisible, (visible) => {
 const handleRowLayoutChange = async ({ row, layout }: { row: RowVM; layout: string }): Promise<void> => {
   const draft = selectedDraft.value;
   if (draft == null) return;
-  draft.changeLayout(row, layout, layoutColumns(layout));
+  if (!draft.changeLayout(row, layout, layoutColumns(layout))) return;
   if (await draft.save()) {
     bridge.refresh('region', draft.region);
   }
@@ -1531,7 +1542,14 @@ onBeforeRouteLeave(confirmDirtyLeave);
       @undo="handleUndo"
       @redo="handleRedo"
     />
-    <div class="flex min-h-0 flex-1">
+    <div v-if="loadFailed" class="flex min-h-0 flex-1 items-center justify-center">
+      <el-result icon="warning" :title="$t('builder.loadFailed')" :sub-title="$t('builder.loadFailed.desc')">
+        <template #extra>
+          <el-button type="primary" @click="handleBack">{{ $t('builder.loadFailed.back') }}</el-button>
+        </template>
+      </el-result>
+    </div>
+    <div v-else class="flex min-h-0 flex-1">
       <!-- 组件调色板（P3 §7.1/§7.2；P7/D12 双模式常显）：画布态 = 点击放置 + 幽灵拖拽；
            结构态 = SortableJS 克隆源拖入结构视图（§7.4 校验挂源侧 :move） -->
       <palette-sidebar

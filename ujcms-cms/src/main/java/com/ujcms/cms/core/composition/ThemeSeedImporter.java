@@ -7,6 +7,8 @@ import com.ujcms.cms.core.composition.PageManifest.SlotDef;
 import com.ujcms.cms.core.composition.SeedPlan.CategoryPlan;
 import com.ujcms.cms.core.composition.SeedPlan.Collision;
 import com.ujcms.cms.core.composition.SeedTokenExpander.SeedTokenException;
+import com.ujcms.cms.core.composition.fields.FieldTypeRegistry;
+import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.cms.core.composition.ThemeContentSeedImporter.Failure;
 import com.ujcms.cms.core.domain.PageRegion;
 import com.ujcms.cms.core.domain.Placement;
@@ -35,6 +37,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static com.ujcms.cms.core.support.Constants.MAPPER;
 
@@ -85,6 +88,7 @@ import static com.ujcms.cms.core.support.Constants.MAPPER;
 @Component
 public class ThemeSeedImporter {
     private static final Logger logger = LoggerFactory.getLogger(ThemeSeedImporter.class);
+    private final PanelSettingsSanitizer panelSettingsSanitizer;
 
     private static final String SEED_DIR = "seed";
     private static final String REGIONS_DIR = "regions";
@@ -118,7 +122,8 @@ public class ThemeSeedImporter {
                              ThemeSettingsService themeSettingsService,
                              ManifestService manifestService, SettingsResolver settingsResolver,
                              CompositionSchemas schemas,
-                             SnowflakeSequence snowflakeSequence, SeedAssetCopier assetCopier) {
+                             SnowflakeSequence snowflakeSequence, SeedAssetCopier assetCopier,
+                             FieldTypeRegistry fieldTypeRegistry) {
         this.placementMapper = placementMapper;
         this.pageRegionMapper = pageRegionMapper;
         this.placementService = placementService;
@@ -126,6 +131,7 @@ public class ThemeSeedImporter {
         this.themeSettingsService = themeSettingsService;
         this.manifestService = manifestService;
         this.settingsResolver = settingsResolver;
+        this.panelSettingsSanitizer = new PanelSettingsSanitizer(fieldTypeRegistry);
         this.schemas = schemas;
         this.snowflakeSequence = snowflakeSequence;
         this.assetCopier = assetCopier;
@@ -224,10 +230,9 @@ public class ThemeSeedImporter {
          * 记录一次面板级失败（R2 通道，与内容导入器 {@link Failure} 同形；上限同享
          * {@link Failure#MAX_DETAILS}，计数以 {@code regionsSkipped}/{@code panelsSkipped} 为准）。
          */
-        void failPanel(String panelOriginId, String detail) {
+        void failPanel(String panelOriginId, String reason, String detail) {
             if (failures.size() < Failure.MAX_DETAILS) {
-                failures.add(new Failure(Failure.CAT_PANELS, panelOriginId,
-                        Failure.REASON_PANEL_TOKEN_UNRESOLVED, detail));
+                failures.add(new Failure(Failure.CAT_PANELS, panelOriginId, reason, detail));
             }
         }
 
@@ -290,7 +295,8 @@ public class ThemeSeedImporter {
                 return;
             }
             if (overwrite != SeedOverwrite.FILL_ONLY) {
-                syncRegionPanels(siteId, page, seed, origin, assetPrefix, assets, regionSlotDef, overwrite, tally);
+                syncRegionPanels(siteId, themeKey, page, seed, origin, assetPrefix, assets, regionSlotDef, overwrite,
+                        tally);
             } else {
                 repairStaleRefPanels(siteId, themeKey, page, seed, origin, assetPrefix, assets, regionSlotDef,
                         tally);
@@ -315,15 +321,14 @@ public class ThemeSeedImporter {
                     String panelOriginId = page + "#" + seed.regionName()
                             + "#" + row.id() + "#" + ci + "#" + pi;
                     try {
-                        built.put(panelOriginId, buildPanelPlacement(siteId, page, seed, panel, origin,
+                        built.put(panelOriginId, buildPanelPlacement(siteId, themeKey, page, seed, panel, origin,
                                 panelOriginId, assetPrefix, assets));
-                    } catch (SeedTokenException e) {
+                    } catch (PanelBuildException e) {
                         unresolvable = true;
-                        tally.failPanel(panelOriginId, "Unresolvable seed token " + e.getMessage()
-                                + " — region " + page + "#" + seed.regionName()
-                                + " skipped");
-                        logger.warn("Seed region skipped — unresolvable token {}: page={}, region={}, "
-                                        + "panel={} (theme={})", e.getMessage(), page,
+                        // 明细只放数据（令牌、区域），说明文字由控制台的 theme.seed.failure.* 提供
+                        tally.failPanel(panelOriginId, e.reason, e.getMessage() + ", " + page + "#" + seed.regionName());
+                        logger.warn("Seed region skipped — {} {}: page={}, region={}, "
+                                        + "panel={} (theme={})", e.reason, e.getMessage(), page,
                                 seed.regionName(), panelOriginId, themeKey);
                     }
                 }
@@ -422,6 +427,12 @@ public class ThemeSeedImporter {
     }
 
     /**
+     * 重建预构建阶段暂存的面板失败明细（决定重建后才入账）
+     */
+    private record PendingFailure(String panelOriginId, String reason, String detail) {
+    }
+
+    /**
      * 重建既有本源区域（D22）：结构树与面板整体收敛到种子默认，单事务、与
      * {@link RegionService#seedResetBackfill}/{@link RegionService#seedResetPublish} 成对。流程：
      * <ol>
@@ -451,7 +462,7 @@ public class ThemeSeedImporter {
         // 预构建（无写入）：放弃与否必须在任何行被改写之前决出。keepOld 的失败明细暂存，
         // 决定重建后才入账——放弃路径会落回 syncRegionPanels，由它自行记明细，先入账即重复
         Map<String, RebuildSlot> slots = new LinkedHashMap<>(16);
-        List<String[]> pendingKeepOldFailures = new ArrayList<>();
+        List<PendingFailure> pendingKeepOldFailures = new ArrayList<>();
         for (SeedRow row : seed.rows()) {
             for (int ci = 0; ci < row.columns().size(); ci++) {
                 SeedColumn column = row.columns().get(ci);
@@ -469,20 +480,19 @@ public class ThemeSeedImporter {
                     }
                     Placement bean = null;
                     try {
-                        bean = buildPanelPlacement(siteId, page, seed, panel, origin, panelOriginId,
+                        bean = buildPanelPlacement(siteId, themeKey, page, seed, panel, origin, panelOriginId,
                                 assetPrefix, assets);
-                    } catch (SeedTokenException e) {
+                    } catch (PanelBuildException e) {
                         if (existed == null || moved) {
                             // 面板须重建而令牌不可解析：整块放弃（建目标内容后重导即整块补齐）
-                            tally.failPanel(panelOriginId, "Unresolvable seed token " + e.getMessage()
-                                    + " — region " + page + "#" + seed.regionName() + " rebuild skipped");
-                            logger.warn("Seed region rebuild skipped — unresolvable token {}: page={}, "
-                                            + "region={}, panel={} (theme={})", e.getMessage(), page,
+                            tally.failPanel(panelOriginId, e.reason,
+                                    e.getMessage() + ", " + page + "#" + seed.regionName());
+                            logger.warn("Seed region rebuild skipped — {} {}: page={}, "
+                                            + "region={}, panel={} (theme={})", e.reason, e.getMessage(), page,
                                     seed.regionName(), panelOriginId, themeKey);
                             return false;
                         }
-                        pendingKeepOldFailures.add(new String[]{panelOriginId,
-                                "Unresolvable seed token " + e.getMessage() + " — panel kept as-is"});
+                        pendingKeepOldFailures.add(new PendingFailure(panelOriginId, e.reason, e.getMessage()));
                     }
                     slots.put(panelOriginId, new RebuildSlot(bean, existed, moved));
                 }
@@ -491,7 +501,7 @@ public class ThemeSeedImporter {
         // 回填快照先于任何面板改写：被替换的草稿/已发布状态（含操作员内容）由此保全
         String actor = seedActor();
         regionService.seedResetBackfill(existing, actor);
-        pendingKeepOldFailures.forEach(entry -> tally.failPanel(entry[0], entry[1]));
+        pendingKeepOldFailures.forEach(entry -> tally.failPanel(entry.panelOriginId(), entry.reason(), entry.detail()));
         // 逐位置落面板并以真实投放ID装配结构树
         List<RegionLayout.Row> rows = new ArrayList<>(seed.rows().size());
         for (SeedRow row : seed.rows()) {
@@ -593,7 +603,8 @@ public class ThemeSeedImporter {
      * 结构树不动。面板行已不存在（区域为操作员自建、或面板已删）则无事发生——面板不在结构树上
      * 凭空重建只会产生悬挂投放。
      */
-    private void syncRegionPanels(Long siteId, String page, SeedRegion seed, String origin, String assetPrefix,
+    private void syncRegionPanels(Long siteId, String themeKey, String page, SeedRegion seed, String origin,
+                                  String assetPrefix,
                                   SeedAssetCopier.Session assets, SlotDef regionSlotDef, SeedOverwrite overwrite,
                                   Tally tally) {
         for (SeedRow row : seed.rows()) {
@@ -617,15 +628,14 @@ public class ThemeSeedImporter {
                             SeedHash.placementHash(existed)))) {
                         Placement bean;
                         try {
-                            bean = buildPanelPlacement(siteId, page, seed, panel, origin, panelOriginId,
+                            bean = buildPanelPlacement(siteId, themeKey, page, seed, panel, origin, panelOriginId,
                                     assetPrefix, assets);
-                        } catch (SeedTokenException e) {
+                        } catch (PanelBuildException e) {
                             // 刷新形的行级降级（R2）：令牌不可解析则该面板跳过刷新（旧内容保留），后续照常
                             tally.panelsSkipped++;
-                            tally.failPanel(panelOriginId, "Unresolvable seed token " + e.getMessage()
-                                    + " — panel refresh skipped");
-                            logger.warn("Seed panel refresh skipped — unresolvable token {}: panel={}",
-                                    e.getMessage(), panelOriginId);
+                            tally.failPanel(panelOriginId, e.reason, e.getMessage());
+                            logger.warn("Seed panel refresh skipped — {} {}: panel={}",
+                                    e.reason, e.getMessage(), panelOriginId);
                             continue;
                         }
                         bean.setId(existed.getId());
@@ -677,14 +687,13 @@ public class ThemeSeedImporter {
                     }
                     Placement bean;
                     try {
-                        bean = buildPanelPlacement(siteId, page, seed, panel, origin, panelOriginId,
+                        bean = buildPanelPlacement(siteId, themeKey, page, seed, panel, origin, panelOriginId,
                                 assetPrefix, assets);
-                    } catch (SeedTokenException e) {
+                    } catch (PanelBuildException e) {
                         tally.panelsSkipped++;
-                        tally.failPanel(panelOriginId, "Unresolvable seed token " + e.getMessage()
-                                + " — stale-ref repair skipped");
-                        logger.warn("Seed panel stale-ref repair skipped — unresolvable token {}: panel={}",
-                                e.getMessage(), panelOriginId);
+                        tally.failPanel(panelOriginId, e.reason, e.getMessage() + " — stale-ref repair skipped");
+                        logger.warn("Seed panel stale-ref repair skipped — {} {}: panel={}",
+                                e.reason, e.getMessage(), panelOriginId);
                         continue;
                     }
                     bean.setId(existed.getId());
@@ -699,20 +708,50 @@ public class ThemeSeedImporter {
     }
 
     /**
+     * 种子面板无法构建：引用令牌不可解析（{@link Failure#REASON_PANEL_TOKEN_UNRESOLVED}，消息为令牌），
+     * 或设置通不过组件声明的校验（{@link Failure#REASON_PANEL_SETTINGS_INVALID}，消息为校验结果）
+     */
+    private static final class PanelBuildException extends RuntimeException {
+        @java.io.Serial
+        private static final long serialVersionUID = 1L;
+        private final String reason;
+
+        PanelBuildException(String reason, String message) {
+            super(message);
+            this.reason = reason;
+        }
+    }
+
+    /**
      * 构建区域面板投放（设置驱动面板 {@code component} + {@code settings}，component-settings §4.3）：
      * 与构建器保存（{@code RegionService.PanelInput.toBean}）同构；设置值经 {@code {{theme}}} 前缀
-     * 与 {@code {{channel:…}}}/{@code {{article:…}}} 引用令牌展开。
+     * 与 {@code {{channel:…}}}/{@code {{article:…}}} 引用令牌展开，再过与构建器保存同一条保存期管线
+     * （{@link PanelSettingsSanitizer#sanitize}：拒绝未声明的键和类型不符的值、清理 {@code html}、规范化引用ID）。
+     * 种子不比操作员的输入更可信：{@code kind: data-only} 的主题包不带模板，却能带区域种子。
+     *
+     * @throws PanelBuildException 引用令牌不可解析，或设置通不过组件声明的校验——调用方按面板降级（R2），不让整次导入失败
      */
-    private Placement buildPanelPlacement(Long siteId, String page, SeedRegion seed, SeedPanel panel,
-                                          String origin, String panelOriginId, String assetPrefix,
-                                          SeedAssetCopier.Session assets) {
+    private Placement buildPanelPlacement(Long siteId, String themeKey, String page, SeedRegion seed,
+                                          SeedPanel panel, String origin, String panelOriginId,
+                                          String assetPrefix, SeedAssetCopier.Session assets) {
         Placement placement = new Placement();
         placement.setSiteId(siteId);
         placement.setPageRef(page);
         placement.setSlotName(seed.regionName());
         placement.setPanelShape(panel.component());
-        placement.setSettings(tokenExpander.expandData(panel.settings() != null ? panel.settings() : Map.of(),
-                new SeedTokenExpander.ExpandContext(assetPrefix, assets, siteId, origin, false)));
+        Map<String, Object> settings;
+        try {
+            settings = tokenExpander.expandData(panel.settings() != null ? panel.settings() : Map.of(),
+                    new SeedTokenExpander.ExpandContext(assetPrefix, assets, siteId, origin, false));
+        } catch (SeedTokenException e) {
+            throw new PanelBuildException(Failure.REASON_PANEL_TOKEN_UNRESOLVED, e.getMessage());
+        }
+        Shape shape = manifestService.getSnapshot().resolveTrackShape(List.of(themeKey), panel.component());
+        try {
+            placement.setSettings(panelSettingsSanitizer.sanitize(shape, panel.component(), settings));
+        } catch (Http400Exception e) {
+            throw new PanelBuildException(Failure.REASON_PANEL_SETTINGS_INVALID, e.getMessage());
+        }
         placement.setEnabled(panel.enabled() == null || panel.enabled());
         placement.setVisibility(panel.visibility() == null ? Placement.VISIBILITY_ALL : panel.visibility());
         placement.setOrigin(origin);
@@ -789,6 +828,33 @@ public class ThemeSeedImporter {
     }
 
     // ----- parsing -----
+
+    /**
+     * 只做 Schema 校验、不读写数据库（同 {@link ThemeContentSeedImporter#validateFiles}）：区域种子逐文件错误，
+     * 路径相对主题目录；全部合规返回空表。
+     */
+    public List<String> validateFiles(File themeDir) {
+        List<String> errors = new ArrayList<>();
+        for (File file : listFiles(new File(new File(themeDir, SEED_DIR), REGIONS_DIR), REGIONS_SUFFIX)) {
+            try {
+                parseRegionFile(file);
+            } catch (CompositionLoadException e) {
+                errors.add(relativeError(themeDir, file, e));
+            }
+        }
+        return errors;
+    }
+
+    /**
+     * 校验错误改用相对主题目录的路径（不向控制台暴露服务器上的暂存目录）。
+     */
+    static String relativeError(File themeDir, File file, CompositionLoadException e) {
+        String message = Objects.toString(e.getMessage(), "");
+        String prefix = file.getPath() + ": ";
+        String detail = message.startsWith(prefix) ? message.substring(prefix.length()) : message;
+        String relative = themeDir.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
+        return relative + ": " + detail;
+    }
 
     private SeedRegionFile parseRegionFile(File file) {
         JsonNode node = readJson(file);
@@ -871,20 +937,20 @@ public class ThemeSeedImporter {
      * 种子导入结果
      *
      * @param panelsImported 新导入面板数（含新区域内的面板与重建时补建的已删面板）
-     * @param panelsSkipped  跳过面板数（已存在且策略不覆盖 / 面板已被移出 / 刷新令牌不可解析）
+     * @param panelsSkipped  跳过面板数（已存在且策略不覆盖 / 面板已被移出 / 刷新时令牌不可解析或设置通不过校验）
      * @param panelsUpdated  按覆盖策略刷新的既有本源面板数（§6.1，A3）
      * @param panelsRepaired 只填空下修复失效引用的既有本源面板数（D24：散列证明未动过、引用目标已删——
      *                       如 移除演示数据 → 导入 后的死引用；按种子整体重展开）
      * @param regionsImported 新导入区域数
      * @param regionsReset    结构重建的既有本源区域数（D22：{@code resetAllOrigin} 恒重建、
      *                        {@code syncUnmodified} 散列证明未改且种子有变时重建）
-     * @param regionsSkipped  跳过区域数（已存在且不满足重建条件 / 区域插槽未声明 / 面板令牌不可解析）
+     * @param regionsSkipped  跳过区域数（已存在且不满足重建条件 / 区域插槽未声明 / 面板令牌不可解析或设置通不过校验）
      * @param undeclaredSlots 因区域插槽未在对应清单声明而跳过的区域（{@code page#region}，
      *                        计入 {@code regionsSkipped}——弃警不拒，明细供操作员核对，H5）
      * @param sharedSlots     因区域为共享引用而跳过的区域（{@code page#region->owner}，page-regions §15：
      *                        种子应放在宿主页；计入 {@code regionsSkipped}）
-     * @param failures        面板级失败明细（R2 通道对构成的延伸，2026-07-27：引用令牌不可解析的
-     *                        整区域跳过 / 刷新面板跳过；与 {@code ContentSeedResult.failures} 同形，
+     * @param failures        面板级失败明细（R2 通道对构成的延伸，2026-07-27：引用令牌不可解析、
+     *                        或设置通不过组件声明的校验的整区域跳过 / 刷新面板跳过；与 {@code ContentSeedResult.failures} 同形，
      *                        至多 {@link Failure#MAX_DETAILS} 条）
      */
     public record SeedImportResult(int panelsImported, int panelsSkipped, int panelsUpdated, int panelsRepaired,
@@ -903,6 +969,7 @@ public class ThemeSeedImporter {
      */
     public CompositionSeedPlan plan(Long siteId, String themeName, File themeDir, String templateStoreUrl) {
         String origin = originOf(themeName);
+        String themeKey = ThemeSettingsService.themeKey(siteId, themeName);
         String assetPrefix = stripTrailingSlash(templateStoreUrl) + "/" + siteId + "/" + themeName;
         // 干跑资源会话：{{asset:}} 展开为确定性 URL，不落盘、不登记附件（§6.2）
         SeedAssetCopier.Session assets = assetCopier.openDry(siteId, themeName);
@@ -913,14 +980,15 @@ public class ThemeSeedImporter {
         for (File file : listFiles(new File(new File(themeDir, SEED_DIR), REGIONS_DIR), REGIONS_SUFFIX)) {
             SeedRegionFile regionFile = parseRegionFile(file);
             for (SeedRegion seed : regionFile.regions()) {
-                planRegion(siteId, origin, regionFile.page(), seed, assetPrefix, assets, regions, panels,
+                planRegion(siteId, themeKey, origin, regionFile.page(), seed, assetPrefix, assets, regions, panels,
                         collisions);
             }
         }
         return new CompositionSeedPlan(panels.toPlan(), regions.toPlan(), collisions);
     }
 
-    private void planRegion(Long siteId, String origin, String page, SeedRegion seed, String assetPrefix,
+    private void planRegion(Long siteId, String themeKey, String origin, String page, SeedRegion seed,
+                            String assetPrefix,
                             SeedAssetCopier.Session assets, PlanCounts regions, PlanCounts panels,
                             List<Collision> collisions) {
         PageRegion existing = pageRegionMapper.selectByUnique(siteId, page, seed.regionName(),
@@ -978,14 +1046,14 @@ public class ThemeSeedImporter {
                         panels.operatorModified++;
                     }
                     try {
-                        Placement bean = buildPanelPlacement(siteId, page, seed, panel, origin, panelOriginId,
+                        Placement bean = buildPanelPlacement(siteId, themeKey, page, seed, panel, origin, panelOriginId,
                                 assetPrefix, assets);
                         if (!stored.equals(SeedHash.placementHash(bean))) {
                             panels.seedChanged++;
                         }
-                    } catch (SeedTokenException e) {
-                        // 令牌不可解析（目标内容不存在）：种子形无从复现存量散列——计入种子有变，
-                        // 干跑绝不因此失败（导入路径同令牌走 R2 行级降级）
+                    } catch (PanelBuildException e) {
+                        // 令牌不可解析（目标内容不存在）或设置通不过校验：种子形无从复现存量散列——计入种子有变，
+                        // 干跑绝不因此失败（导入路径同样走 R2 行级降级）
                         panels.seedChanged++;
                     }
                 }

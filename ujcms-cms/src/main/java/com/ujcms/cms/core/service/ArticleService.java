@@ -2,6 +2,8 @@ package com.ujcms.cms.core.service;
 
 import com.github.pagehelper.Page;
 import com.github.pagehelper.page.PageMethod;
+import com.ujcms.cms.core.component.ArticleRankCache;
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.*;
@@ -11,6 +13,7 @@ import com.ujcms.cms.core.listener.ArticleDeleteListener;
 import com.ujcms.cms.core.listener.ArticlePublishListener;
 import com.ujcms.cms.core.listener.ArticleRejectListener;
 import com.ujcms.cms.core.listener.ChannelDeleteListener;
+import com.ujcms.cms.core.listener.OrgDeleteListener;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
 import com.ujcms.cms.core.listener.UserDeleteListener;
 import com.ujcms.cms.core.lucene.ArticleLucene;
@@ -29,6 +32,8 @@ import com.ujcms.common.db.order.OrderEntityUtils;
 import com.ujcms.common.query.OffsetLimitRequest;
 import com.ujcms.common.query.QueryInfo;
 import com.ujcms.common.query.QueryParser;
+import com.ujcms.common.web.exception.Http400Exception;
+import com.ujcms.common.web.exception.Http409Exception;
 import com.ujcms.common.web.exception.LogicException;
 import info.debatty.java.stringsimilarity.JaroWinkler;
 import org.apache.commons.lang3.StringUtils;
@@ -47,6 +52,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 import static com.ujcms.cms.core.domain.Article.*;
@@ -57,10 +63,11 @@ import static com.ujcms.cms.core.domain.Article.*;
  * @author PONY
  */
 @Service
-public class ArticleService implements ChannelDeleteListener, UserDeleteListener, SiteDeleteListener {
+public class ArticleService implements ChannelDeleteListener, UserDeleteListener, SiteDeleteListener, OrgDeleteListener {
     private static final Logger logger = LoggerFactory.getLogger(ArticleService.class);
 
     private final HtmlService htmlService;
+    private final StaticPathGuard staticPathGuard;
     private final HtmlSanitizeService sanitizeService;
     private final ObjectProvider<ArticleProcessPort> processPort;
     private final ChannelService channelService;
@@ -80,6 +87,10 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
     private final SlugGenerator slugGenerator;
     private final SiteMapper siteMapper;
     private final ContentStatEvictor contentStatEvictor;
+    /**
+     * 排行列表的候选缓存。各节点自己的内存缓存，不是 bean：没有需要注入或对外提供的东西
+     */
+    private final ArticleRankCache rankCache = new ArticleRankCache();
 
     public ArticleService(HtmlService htmlService, HtmlSanitizeService sanitizeService,
                           ObjectProvider<ArticleProcessPort> processPort,
@@ -91,8 +102,9 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
                           TopicService topicService,
                           AttachmentService attachmentService, SnowflakeSequence snowflakeSequence,
                           SlugGenerator slugGenerator, ContentStatEvictor contentStatEvictor,
-                          SiteMapper siteMapper) {
+                          SiteMapper siteMapper, StaticPathGuard staticPathGuard) {
         this.htmlService = htmlService;
+        this.staticPathGuard = staticPathGuard;
         this.sanitizeService = sanitizeService;
         this.processPort = processPort;
         this.channelService = channelService;
@@ -155,6 +167,10 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
         for (String name : tagNames) {
             Tag tag = tagService.selectByName(siteId, name);
             if (tag == null) {
+                // 新标签与标签管理、文章导入同一个长度上限：超长的照样建出来，以后在标签管理里就改不了
+                if (name.length() > Tag.NAME_MAX) {
+                    throw new Http400Exception("error.tag.nameTooLong", String.valueOf(Tag.NAME_MAX), name);
+                }
                 tag = new Tag(siteId, userId, name);
                 tag.setRefers(1);
                 tagService.insert(tag);
@@ -222,6 +238,8 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
             startProcess(bean, processKey, userId);
         }
         ArticleExt ext = bean.getExt();
+        // 扩展栏目里的副本与源文章共用独立静态路径
+        staticPathGuard.checkArticle(ext.getArticleStaticPath(), bean.getSiteId(), bean.getSrcId());
         ext.setId(bean.getId());
         ext.setText(sanitizeService.sanitize(ext.getText(), PolicyTier.RICH));
         Model model = channel.getArticleModel();
@@ -493,6 +511,27 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
         if (article != null) {
             firePublishListeners(article);
             contentStatEvictor.article(article.getSiteId());
+            if (article.isNormal()) {
+                publishPendingExtendedChildren(article);
+            }
+        }
+    }
+
+    /**
+     * 源文章公开后，公开它在本站扩展栏目里的草稿子行（建立时源文章还没公开，见 {@link #insertExtendedChild}）。
+     * 子行所在栏目有审核流程的仍留作草稿，由编辑在该栏目处理——直接公开会绕过流程
+     */
+    private void publishPendingExtendedChildren(Article src) {
+        for (Article child : listExtendedChildren(src.getId(), src.getSiteId()).values()) {
+            if (child.getStatus() != STATUS_DRAFT) {
+                continue;
+            }
+            Channel channel = channelService.select(child.getChannelId());
+            if (channel == null || StringUtils.isNotBlank(channel.getProcessKey())) {
+                continue;
+            }
+            mapper.updateStatus(child.getId(), STATUS_PUBLISHED);
+            afterStatusChange(child.getId());
         }
     }
 
@@ -524,17 +563,43 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
     public List<Article> update(Article bean, Long userId, @Nullable List<String> tagNames,
                                 @Nullable List<Long> desiredRefers, @Nullable List<Long> desiredCopies,
                                 @Nullable List<Long> topicIds, @Nullable List<RelatedItem> related, User operator) {
+        return update(bean, userId, tagNames, desiredRefers, desiredCopies, topicIds, related, operator, null);
+    }
+
+    /**
+     * 保存文章的修改，并核对编辑所依据的那一份：{@code baseModified} 是编辑者打开文章时读到的修改时间，与库中现值不同
+     * 即表示这期间别人保存过，答 409 而不是用这份旧稿盖掉对方的内容。核对在取得源文章行锁之后，两个同时到达的保存
+     * 也只有先到的一个通过。{@code null} 表示不核对（不带这个参数的调用方、表格更新、明确要覆盖的保存）
+     *
+     * @param baseModified 编辑所依据的修改时间；{@code null} 表示不核对
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public List<Article> update(Article bean, Long userId, @Nullable List<String> tagNames,
+                                @Nullable List<Long> desiredRefers, @Nullable List<Long> desiredCopies,
+                                @Nullable List<Long> topicIds, @Nullable List<RelatedItem> related, User operator,
+                                @Nullable OffsetDateTime baseModified) {
         // 锁序（D22）：站点行在先，源文章行在后
         siteMapper.lockById(bean.getSiteId());
         Long sourceId = bean.getSrcId() != null ? bean.getSrcId() : bean.getId();
         mapper.lockById(sourceId);
         Article stored = mapper.select(bean.getId());
+        if (stored != null && baseModified != null && !sameModified(stored.getModified(), baseModified)) {
+            throw new Http409Exception("error.article.modifiedSince", stored.getModifiedUser().getUsername());
+        }
         if (stored != null && !Objects.equals(stored.getChannelId(), bean.getChannelId())) {
             requireChannelFree(bean, sourceId, desiredRefers, desiredCopies);
         }
         update(bean, userId, tagNames);
         assignExtendedChannels(bean.getId(), desiredRefers, desiredCopies, operator);
         return assignTopicsAndRelated(bean.getId(), topicIds, related);
+    }
+
+    /**
+     * 两个修改时间是否为同一时刻，比到毫秒：各数据库保存时间的精度不同（MySQL 到秒，PostgreSQL 到微秒），
+     * 浏览器的日期对象只到毫秒，原样送回的值不该因为丢了微秒就被当成另一份
+     */
+    static boolean sameModified(OffsetDateTime stored, OffsetDateTime base) {
+        return stored.toInstant().truncatedTo(ChronoUnit.MILLIS).equals(base.toInstant().truncatedTo(ChronoUnit.MILLIS));
     }
 
     /**
@@ -697,6 +762,8 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
         bean.setWithImage(StringUtils.isNotBlank(bean.getImage()));
         bean.setModified(OffsetDateTime.now());
         ArticleExt ext = bean.getExt();
+        staticPathGuard.checkArticle(ext.getArticleStaticPath(), bean.getSiteId(),
+                bean.getSrcId() != null ? bean.getSrcId() : bean.getId());
         ext.setText(sanitizeService.sanitize(ext.getText(), PolicyTier.RICH));
         Channel channel = Optional.ofNullable(channelService.select(bean.getChannelId())).orElseThrow(() ->
                 new IllegalArgumentException(Channel.NOT_FOUND + bean.getChannelId()));
@@ -945,7 +1012,9 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
         child.setChannelId(target.getId());
         child.setSiteId(src.getSiteId());
         child.setOrgId(src.getOrgId());
-        child.setStatus(Article.STATUS_PUBLISHED);
+        // 源文章还没公开（草稿、待审核、待发布……）时子行先作草稿：否则草稿的标题、摘要、标题图出现在扩展栏目的列表里，
+        // 点进去是 404。源文章公开时由 publishPendingExtendedChildren 一并公开
+        child.setStatus(src.isNormal() ? Article.STATUS_PUBLISHED : Article.STATUS_DRAFT);
 
         // 子行是另一篇文章：内容照搬，源文章自己的静态页路径、流程实例、退回原因、各项计数不带过来（Phase 1.3）
         ArticleExt srcExt = extMapper.select(src.getId());
@@ -956,15 +1025,17 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
     }
 
     /**
-     * 同步文章所属的专题（{@code ujcms_article_topic}）：按目标专题集合差量替换关联。
+     * 同步文章所属的专题（{@code ujcms_article_topic}）：按目标专题集合差量更新关联。仍在的专题保留原有排序——
+     * 文章编辑页每次保存都会带上专题字段，整体重写会把文章在各专题里排好的位置冲掉；移出的专题删除关联；
+     * 新加入的专题排到该专题末尾（与专题管理里“新增”文章一致）。
      * 校验通过 {@link TopicService}（Topic 是独立实体，不再借用 Channel 命名空间）。
      *
      * @param articleId 文章ID
-     * @param topicIds  目标专题ID列表，按调用方顺序作为初始排序
+     * @param topicIds  目标专题ID列表
      */
     @Transactional(rollbackFor = Exception.class)
     public void assignToTopics(Long articleId, @Nullable List<Long> topicIds) {
-        List<Long> targets = topicIds != null ? topicIds : Collections.emptyList();
+        Set<Long> targets = topicIds != null ? new LinkedHashSet<>(topicIds) : Collections.emptySet();
         Article src = mapper.select(articleId);
         if (src == null) {
             throw new LogicException("error.article.notFound");
@@ -978,16 +1049,29 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
                 throw new LogicException("error.article.topic.crossSite");
             }
         }
-        articleTopicMapper.deleteByArticleId(articleId);
-        if (targets.isEmpty()) {
-            return;
+        List<Long> current = articleTopicMapper.listTopicIdsByArticleId(articleId);
+        for (Long topicId : current) {
+            if (!targets.contains(topicId)) {
+                articleTopicMapper.delete(articleId, topicId);
+            }
         }
-        List<ArticleTopic> rows = new ArrayList<>(targets.size());
-        for (int i = 0; i < targets.size(); i++) {
-            rows.add(new ArticleTopic(articleId, targets.get(i), i * 10000));
+        List<ArticleTopic> rows = new ArrayList<>();
+        for (Long topicId : targets) {
+            if (current.contains(topicId)) {
+                continue;
+            }
+            Integer maxOrder = articleTopicMapper.selectMaxOrderByTopicId(topicId);
+            rows.add(new ArticleTopic(articleId, topicId, maxOrder != null ? maxOrder + TOPIC_ORDER_STEP : 0));
         }
-        articleTopicMapper.insertAll(rows);
+        if (!rows.isEmpty()) {
+            articleTopicMapper.insertAll(rows);
+        }
     }
+
+    /**
+     * 专题内文章排序值的间隔（专题管理按下标 ×10000 写入）
+     */
+    private static final int TOPIC_ORDER_STEP = 10000;
 
     /**
      * 反向同步：以专题为锚点重新绑定一组文章。{@code orders} 与 {@code articleIds} 等长，
@@ -1099,6 +1183,11 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
             boolean exists = articleRelatedMapper.exists(targetId, articleId) > 0;
             boolean mutual = targets.get(targetId).isMutual();
             if (mutual && !exists) {
+                // 对方的列表也有上限：加到第 21 篇，对方以后每次保存都过不了上限校验
+                if (articleRelatedMapper.countByArticleId(targetId) >= RELATED_MAX) {
+                    throw new LogicException("error.article.related.targetFull", entry.getValue().getTitle(),
+                            String.valueOf(RELATED_MAX));
+                }
                 Integer max = articleRelatedMapper.maxOrderByArticleId(targetId);
                 int order = max == null ? 0 : max + 10000;
                 articleRelatedMapper.insert(new ArticleRelated(targetId, articleId, order));
@@ -1120,11 +1209,13 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
 
     /**
      * 分页查询某专题下的已发布/已归档文章，按 {@code ujcms_article_topic.order_} 升序。
+     *
+     * @param browseGroupId 只取该用户组可以浏览的栏目里的文章（前台浏览权限）；{@code null} 不限
      */
-    public Page<Article> selectPageByTopicId(Long topicId, int page, int pageSize) {
+    public Page<Article> selectPageByTopicId(Long topicId, int page, int pageSize, @Nullable Long browseGroupId) {
         try (Page<Article> startPage = PageMethod.startPage(page, pageSize)) {
             return startPage.doSelectPage(() -> mapper.listByTopicId(topicId,
-                    Arrays.asList(STATUS_PUBLISHED, STATUS_ARCHIVED)));
+                    Arrays.asList(STATUS_PUBLISHED, STATUS_ARCHIVED), browseGroupId));
         }
     }
 
@@ -1199,10 +1290,115 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
     }
 
     public List<Article> selectList(ArticleArgs args) {
-        QueryInfo queryInfo = QueryParser.parse(withIdTiebreak(args.getQueryMap()), GeneratedArticle.TABLE_NAME,
+        return selectAll(parseQuery(args), args, ChannelScope.of(args, channelService).ordered(), null);
+    }
+
+    private static QueryInfo parseQuery(ArticleArgs args) {
+        return QueryParser.parse(withIdTiebreak(args.getQueryMap()), GeneratedArticle.TABLE_NAME,
                 "order_desc,id_desc");
-        return mapper.selectAll(queryInfo, args.getChannelAncestorIds(), args.getOrgIds(), args.getArticleRoleIds(),
-                args.getArticleOrgIds(), args.getOrgRoleIds(), args.getOrgPermIds());
+    }
+
+    private List<Article> selectAll(QueryInfo queryInfo, ArticleArgs args, ChannelScope.Condition channels,
+                                    @Nullable Collection<Long> candidateIds) {
+        return mapper.selectAll(queryInfo, channels.ancestorIds(), channels.channelIds(), candidateIds,
+                args.getOrgIds(), args.getArticleRoleIds(), args.getArticleOrgIds(), args.getOrgRoleIds(),
+                args.getOrgPermIds());
+    }
+
+    /**
+     * 栏目范围：“这些栏目及其下级栏目里的文章”（{@link ArticleArgs#getChannelAncestorIds()}）在语句里怎么写。
+     * <p>
+     * 写成栏目树子查询（{@code channel_id_ in (select … from ujcms_channel_tree …)}）时，数据库只能把这些栏目的文章
+     * 全部取出来再排序，栏目里有几万篇文章，取前十篇也要读几万行。先把下级栏目查出来（栏目树有二级缓存），按情况选写法：
+     * <ul>
+     * <li>只有一个栏目（没有下级栏目）：{@code channel_id_ in (?)}。以 channel_id_ 开头的联合索引既管筛选又管排序，
+     * 取十篇只读十行。</li>
+     * <li>多个栏目、只计数不排序：{@code channel_id_ in (…)}，由覆盖索引计数。</li>
+     * <li>多个栏目、取排序后的前几篇：{@link #mergeable 栏目不多、取数范围不大} 时每个栏目各取前几篇的ID，
+     * 再在这些候选里按原排序取数（{@link #selectMerged}）；否则仍用栏目树子查询。这里不把多个栏目直接写进一条带排序、
+     * 带 LIMIT 的语句：数据库会改为沿排序的索引逐行找这些栏目的文章，栏目的文章都比较旧时要扫过大半张表，
+     * 比子查询慢得多（十万篇文章实测 78 毫秒对 9 毫秒，且随文章总数增长）。</li>
+     * <li>下级栏目超过 {@link #EXPAND_MAX} 个：不展开，仍用栏目树子查询。</li>
+     * </ul>
+     *
+     * @param ancestorIds 调用方给的栏目（含下级）。{@code null} 为不限栏目；空集合为“没有任何栏目的权限”，不返回数据
+     * @param channelIds  展开后的栏目ID；不限栏目、空集合或没有展开时为 {@code null}
+     */
+    private record ChannelScope(@Nullable Collection<Long> ancestorIds, @Nullable List<Long> channelIds) {
+        /**
+         * 下级栏目多于这个数就不展开。IN 列表太长，语句和执行计划的开销都会上去（Oracle 还限制 1000 项）
+         */
+        static final int EXPAND_MAX = 200;
+        /**
+         * 逐栏目取候选的栏目数上限：每个栏目多一条语句，栏目多了不如一条子查询
+         */
+        static final int MERGE_MAX_CHANNELS = 8;
+        /**
+         * 逐栏目取候选的候选总数上限（栏目数 × 取数范围）。翻到很后面的页时不再合并
+         */
+        static final int MERGE_MAX_CANDIDATES = 2000;
+
+        /**
+         * 语句里的栏目条件：两者至多一个不为 {@code null}
+         */
+        record Condition(@Nullable Collection<Long> ancestorIds, @Nullable Collection<Long> channelIds) {
+        }
+
+        static ChannelScope of(ArticleArgs args, ChannelService channelService) {
+            Collection<Long> ancestorIds = args.getChannelAncestorIds();
+            if (ancestorIds == null || ancestorIds.isEmpty()) {
+                return new ChannelScope(ancestorIds, null);
+            }
+            List<Long> channelIds = channelService.listDescendantIds(ancestorIds);
+            return new ChannelScope(ancestorIds, channelIds.size() > EXPAND_MAX ? null : channelIds);
+        }
+
+        /**
+         * 带排序的单条语句用的条件：至多一个栏目时直接比较栏目列，否则用栏目树子查询
+         */
+        Condition ordered() {
+            return channelIds != null && channelIds.size() <= 1
+                    ? new Condition(null, channelIds) : new Condition(ancestorIds, null);
+        }
+
+        /**
+         * 不排序（计数）或已经限定了候选文章的语句用的条件：展开了就直接比较栏目列
+         */
+        Condition unordered() {
+            return channelIds != null ? new Condition(null, channelIds) : new Condition(ancestorIds, null);
+        }
+
+        /**
+         * 取 {@code offset} 起的 {@code limit} 篇时，是否逐栏目取候选再合并
+         */
+        boolean mergeable(int offset, int limit) {
+            return channelIds != null && channelIds.size() >= 2 && channelIds.size() <= MERGE_MAX_CHANNELS
+                    && offset >= 0 && limit > 0
+                    && (long) channelIds.size() * ((long) offset + limit) <= MERGE_MAX_CANDIDATES;
+        }
+    }
+
+    /**
+     * 多个栏目里取排序后的第 {@code offset} 篇起的 {@code limit} 篇：每个栏目各取前 {@code offset + limit} 篇的ID
+     * （单个栏目的语句能沿联合索引读取，不必把栏目的文章全部排序），全体的前 {@code offset + limit} 篇一定都在这些候选里；
+     * 再在候选里按原条件、原排序取数。排序仍由数据库完成，与一条语句查出的结果相同
+     */
+    private List<Article> selectMerged(QueryInfo queryInfo, ArticleArgs args, List<Long> channelIds,
+                                       int offset, int limit) {
+        Set<Long> candidateIds = new LinkedHashSet<>();
+        for (Long channelId : channelIds) {
+            try (Page<Long> ignored = PageMethod.offsetPage(0, offset + limit, false)) {
+                candidateIds.addAll(mapper.selectIds(queryInfo, null, Collections.singletonList(channelId), null,
+                        args.getOrgIds(), args.getArticleRoleIds(), args.getArticleOrgIds(), args.getOrgRoleIds(),
+                        args.getOrgPermIds()));
+            }
+        }
+        if (candidateIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try (Page<Article> ignored = PageMethod.offsetPage(offset, limit, false)) {
+            return selectAll(queryInfo, args, new ChannelScope.Condition(null, null), candidateIds);
+        }
     }
 
     /**
@@ -1228,7 +1424,11 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
     }
 
     public long count(ArticleArgs args) {
-        return PageMethod.count(() -> selectList(args));
+        return count(parseQuery(args), args, ChannelScope.of(args, channelService));
+    }
+
+    private long count(QueryInfo queryInfo, ArticleArgs args, ChannelScope scope) {
+        return PageMethod.count(() -> selectAll(queryInfo, args, scope.unordered(), null));
     }
 
     /**
@@ -1236,10 +1436,10 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
      * 不为几万行各自加载整张对象图
      */
     public List<Long> selectIds(ArticleArgs args, int offset, int limit) {
-        QueryInfo queryInfo = QueryParser.parse(withIdTiebreak(args.getQueryMap()), GeneratedArticle.TABLE_NAME,
-                "order_desc,id_desc");
+        QueryInfo queryInfo = parseQuery(args);
+        ChannelScope.Condition channels = ChannelScope.of(args, channelService).ordered();
         try (Page<Long> ignored = PageMethod.offsetPage(offset, limit, false)) {
-            return mapper.selectIds(queryInfo, args.getChannelAncestorIds(), args.getOrgIds(),
+            return mapper.selectIds(queryInfo, channels.ancestorIds(), channels.channelIds(), null, args.getOrgIds(),
                     args.getArticleRoleIds(), args.getArticleOrgIds(), args.getOrgRoleIds(), args.getOrgPermIds());
         }
     }
@@ -1313,24 +1513,82 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
         queryMap.remove(QueryParser.ORDER_BY);
         QueryInfo queryInfo = QueryParser.parse(queryMap, GeneratedArticle.TABLE_NAME);
         Map<Short, Integer> counts = new TreeMap<>();
-        for (ArticleStatusCount row : mapper.countByStatus(queryInfo, args.getChannelAncestorIds(), args.getOrgIds(),
-                args.getArticleRoleIds(), args.getArticleOrgIds(), args.getOrgRoleIds(), args.getOrgPermIds())) {
+        ChannelScope.Condition channels = ChannelScope.of(args, channelService).unordered();
+        for (ArticleStatusCount row : mapper.countByStatus(queryInfo, channels.ancestorIds(), channels.channelIds(),
+                null, args.getOrgIds(), args.getArticleRoleIds(), args.getArticleOrgIds(), args.getOrgRoleIds(),
+                args.getOrgPermIds())) {
             counts.put(row.getStatus(), row.getTotal());
         }
         return counts;
     }
 
+    /**
+     * 取排序后的第 {@code offset} 篇起的 {@code limit} 篇。
+     * <p>
+     * 按浏览量、下载量等计数排序的列表（排行列表）走候选缓存，见 {@link ArticleRankCache}：一分钟之内的同一个列表
+     * 只完整查询一次，其余各次只在上次查出的文章里按原条件、原排序再查。事务之内不用缓存
+     */
     public List<Article> selectList(ArticleArgs args, int offset, int limit) {
+        QueryInfo queryInfo = parseQuery(args);
+        ChannelScope scope = ChannelScope.of(args, channelService);
+        boolean rankOrder = ArticleRankCache.isRankOrder(queryInfo);
+        if (!rankOrder || offset < 0 || limit <= 0 || (long) offset + limit > ArticleRankCache.MAX_WINDOW
+                || TransactionSynchronizationManager.isActualTransactionActive()) {
+            return selectWindow(queryInfo, args, scope, offset, limit, !rankOrder);
+        }
+        // 本次调用完整查询出来的列表：自己查的直接返回，不必再按候选查一次
+        List<List<Article>> loaded = new ArrayList<>(1);
+        long[] cached = rankCache.get(ArticleRankCache.key(args, offset, limit), () -> {
+            List<Article> list = selectWindow(queryInfo, args, scope, offset, limit, false);
+            loaded.add(list);
+            return list.stream().mapToLong(Article::getId).toArray();
+        });
+        if (!loaded.isEmpty()) {
+            return loaded.get(0);
+        }
+        if (cached.length == 0) {
+            return new ArrayList<>();
+        }
+        List<Long> candidateIds = Arrays.stream(cached).boxed().toList();
+        try (Page<Article> ignored = PageMethod.offsetPage(0, limit, false)) {
+            return selectAll(queryInfo, args, scope.unordered(), candidateIds);
+        }
+    }
+
+    /**
+     * @param merge 多个栏目时是否逐栏目取候选再合并。排行列表不合并：计数列没有索引可用，逐栏目取只是多几条语句
+     */
+    private List<Article> selectWindow(QueryInfo queryInfo, ArticleArgs args, ChannelScope scope,
+                                       int offset, int limit, boolean merge) {
+        List<Long> channelIds = scope.channelIds();
+        if (merge && channelIds != null && scope.mergeable(offset, limit)) {
+            return selectMerged(queryInfo, args, channelIds, offset, limit);
+        }
         try (Page<Article> ignored = PageMethod.offsetPage(offset, limit, false)) {
             // 使用 doSelectPage(() -> selectList(args)) 会导致 SystemCoreBootstrap.initLucene 无法获取到数据（其它情况下没有问题）
             // 因为此时 PageHelper 还未初始化
-            return selectList(args);
+            return selectAll(queryInfo, args, scope.ordered(), null);
         }
     }
 
     public Page<Article> selectPage(ArticleArgs args, int page, int pageSize) {
+        QueryInfo queryInfo = parseQuery(args);
+        ChannelScope scope = ChannelScope.of(args, channelService);
+        List<Long> channelIds = scope.channelIds();
+        long offset = (long) Math.max(page - 1, 0) * pageSize;
+        if (channelIds != null && offset <= Integer.MAX_VALUE && scope.mergeable((int) offset, pageSize)
+                && !ArticleRankCache.isRankOrder(queryInfo)) {
+            // 多个栏目：总数一条语句（不排序，直接比较栏目列），本页的行逐栏目取候选再合并
+            Page<Article> result = new Page<>(page, pageSize);
+            long total = count(queryInfo, args, scope);
+            result.setTotal(total);
+            if (total > offset) {
+                result.addAll(selectMerged(queryInfo, args, channelIds, (int) offset, pageSize));
+            }
+            return result;
+        }
         try (Page<Article> startPage = PageMethod.startPage(page, pageSize)) {
-            return startPage.doSelectPage(() -> selectList(args));
+            return startPage.doSelectPage(() -> selectAll(queryInfo, args, scope.ordered(), null));
         }
     }
 
@@ -1340,8 +1598,17 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
 
     public List<Article> selectByMinId(Long minId, @Nullable Long siteId, @Nullable Long subChannelId,
                                        int offset, int limit) {
+        return selectByMinId(minId, siteId, subChannelId, Arrays.asList(STATUS_PUBLISHED, STATUS_ARCHIVED),
+                offset, limit);
+    }
+
+    /**
+     * @param status 文章状态；为 {@code null} 则不限（全文索引：保存时任何状态都写进索引，重建索引也一样）
+     */
+    public List<Article> selectByMinId(Long minId, @Nullable Long siteId, @Nullable Long subChannelId,
+                                       @Nullable Collection<Short> status, int offset, int limit) {
         ArticleArgs args = ArticleArgs.of().siteId(siteId).channelAncestorId(subChannelId).minId(minId)
-                .status(Arrays.asList(STATUS_PUBLISHED, STATUS_ARCHIVED)).orderById();
+                .status(status).orderById();
         return selectList(args, offset, limit);
     }
 
@@ -1361,6 +1628,15 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
     /**
      * 站点全部可收录文章的修改时间，按 id_ 升序（与 {@link #listForSitemap} 同序）。sitemap 索引据此算页数与每页 lastmod
      */
+    /**
+     * 文章在库中的修改时间（数据库保存后的值：各数据库精度不同，与写入时的值未必逐位相同）。
+     * 保存之后交还给编辑者，作为下一次保存的 {@code baseModified}
+     */
+    @Nullable
+    public OffsetDateTime selectModified(Long id) {
+        return mapper.selectModified(id);
+    }
+
     public List<OffsetDateTime> listModifiedForSitemap(Long siteId) {
         return mapper.listModifiedForSitemap(siteId, SITEMAP_STATUS);
     }
@@ -1405,6 +1681,9 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
         if (excludeId != null) {
             args.setExcludeIds(Collections.singletonList(excludeId));
         }
+        // 只比较标题，不要高亮，也不数总数
+        args.setHighlight(false);
+        args.setCountTotal(false);
         // 获取得分最高的10条记录
         List<EsArticle> list = articleLucene.findAll(args, null, new OffsetLimitRequest(0, 10)).getContent();
         List<EsArticle> result = new ArrayList<>();
@@ -1444,6 +1723,16 @@ public class ArticleService implements ChannelDeleteListener, UserDeleteListener
 
     public boolean existsByTitleAndSiteId(String title, Long siteId) {
         return mapper.existsByTitleAndSiteId(title, siteId) > 0;
+    }
+
+    /**
+     * 还有文章（含回收站里的）归属该组织时不能删除（fk_article_org）
+     */
+    @Override
+    public void preOrgDelete(Long orgId) {
+        if (mapper.existsByOrgId(orgId) > 0) {
+            throw new LogicException("error.refer.articleOrg");
+        }
     }
 
     @Override

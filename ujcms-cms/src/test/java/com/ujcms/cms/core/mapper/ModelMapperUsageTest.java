@@ -7,6 +7,8 @@ import org.apache.ibatis.mapping.ResultMap;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.jspecify.annotations.Nullable;
+import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,8 +17,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -86,24 +86,60 @@ class ModelMapperUsageTest {
     }
 
     /**
-     * 扫描 Liquibase 变更日志：每个 {@code referencedTableName: ujcms_model} 外键的 {@code baseTableName.baseColumnNames}
+     * 扫描 Liquibase 变更日志：每个指向 ujcms_model 的外键的 {@code 表.列}。按 YAML 解析，不依赖键的先后：
+     * {@code addForeignKeyConstraint} 的 baseTableName / baseColumnNames 两种顺序都有；建表时列上的
+     * {@code constraints.referencedTableName} / {@code constraints.references} 也算
      */
     private static List<String> foreignKeyColumnsToModel() throws IOException {
-        // 外键块内不跨越别的 referencedTableName：否则紧邻的别表外键会被误计
-        Pattern block = Pattern.compile("baseColumnNames: (\\w+)\\s+baseTableName: (\\w+)"
-                + "(?:(?!referencedTableName)[\\s\\S]){0,400}?referencedTableName: ujcms_model\\b");
         List<String> columns = new ArrayList<>();
         try (Stream<Path> files = Files.list(CHANGELOG_DIR)) {
-            for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".yaml")).toList()) {
-                Matcher matcher = block.matcher(Files.readString(file));
-                while (matcher.find()) {
-                    String column = matcher.group(2) + "." + matcher.group(1);
-                    if (!columns.contains(column)) {
-                        columns.add(column);
-                    }
+            for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".yaml")).sorted().toList()) {
+                try (InputStream in = Files.newInputStream(file)) {
+                    collectForeignKeysToModel(new Yaml().load(in), null, columns);
                 }
             }
         }
         return columns;
+    }
+
+    private static void collectForeignKeysToModel(@Nullable Object node, @Nullable String table, List<String> columns) {
+        if (node instanceof List<?> list) {
+            list.forEach(item -> collectForeignKeysToModel(item, table, columns));
+            return;
+        }
+        if (!(node instanceof Map<?, ?> map)) {
+            return;
+        }
+        if (map.get("addForeignKeyConstraint") instanceof Map<?, ?> fk && isModelTable(fk.get("referencedTableName"))) {
+            for (String name : String.valueOf(fk.get("baseColumnNames")).split(",")) {
+                addColumn(columns, fk.get("baseTableName") + "." + name.trim());
+            }
+        }
+        String current = table;
+        if (map.get("createTable") instanceof Map<?, ?> create) {
+            current = String.valueOf(create.get("tableName"));
+        }
+        if (map.get("addColumn") instanceof Map<?, ?> add) {
+            current = String.valueOf(add.get("tableName"));
+        }
+        if (current != null && map.get("column") instanceof Map<?, ?> column
+                && column.get("constraints") instanceof Map<?, ?> constraints
+                && (isModelTable(constraints.get("referencedTableName"))
+                || String.valueOf(constraints.get("references")).replace(" ", "").startsWith("ujcms_model("))) {
+            addColumn(columns, current + "." + column.get("name"));
+        }
+        for (Object value : map.values()) {
+            collectForeignKeysToModel(value, current, columns);
+        }
+    }
+
+    private static boolean isModelTable(@Nullable Object name) {
+        return "ujcms_model".equals(name);
+    }
+
+    private static void addColumn(List<String> columns, String column) {
+        if (!columns.contains(column)) {
+            columns.add(column);
+        }
     }
 }

@@ -13,7 +13,7 @@ import {
   channelSlugExist,
   channelSlugSuggest,
 } from '@/api/content';
-import { queryProcessModelList } from '@/api/system';
+import { queryProcessDefinitionList } from '@/api/system';
 import { queryModelList, queryPerformanceTypeList } from '@/api/config';
 import { queryGroupList } from '@/api/user';
 import { getModelData, mergeModelFields, arr2obj } from '@/data';
@@ -24,6 +24,9 @@ import LabelTip from '@/components/LabelTip.vue';
 import TemplateSelect from './TemplateSelect.vue';
 import Tinymce from '@/components/Tinymce';
 import { ImageUpload } from '@/components/Upload';
+import { customFieldRules } from '@/views/config/components/fieldRules';
+import { confirmEditorSwitch } from './components/editorSwitch';
+import { useI18n } from 'vue-i18n';
 
 // Markdown 编辑器（bytemd 及其 remark/rehype 管线，约 650 kB）仅在正文选用 Markdown 编辑器类型时才需要，异步加载以免随表单一并下载。
 const MarkdownEditor = defineAsyncComponent(() => import('@/components/MarkdownEditor/MarkdownEditor.vue'));
@@ -86,7 +89,8 @@ const fetchChannelList = async () => {
 };
 const fetchProcessModelList = async () => {
   if (currentUser.commercialTier > 0) {
-    processModelList.value = await queryProcessModelList({ category: 'sys_article', deployed: true });
+    // 取已部署流程的最新版本（与栏目列表一致）：删掉最新的部署版本后，流程仍按剩下的版本列出
+    processModelList.value = await queryProcessDefinitionList({ category: 'sys_article', latestVersion: true });
   }
 };
 const fetchPerformanceTypeList = async () => {
@@ -141,12 +145,15 @@ const initChannelValues = (bean?: any, isEdit?: boolean): any => {
     // 模板沿用蓝本（当前表单，否则上级栏目）已存的值；都没有就留空，即“主题默认”，不替操作员挑一个文件写进去
     channelTemplate: (base ?? parent.value)?.channelTemplate ?? null,
     articleTemplate: (base ?? parent.value)?.articleTemplate ?? null,
-    pageSize: 10,
+    // 分页条数沿用蓝本（当前表单，否则上级栏目），都没有时与批量新增相同取 20
+    pageSize: base?.pageSize ?? parent.value?.pageSize ?? 20,
     allowComment: base?.allowComment ?? parent.value?.allowComment ?? true,
     // 允许投稿默认关；投稿用户组新建时不填，由服务端沿用上级栏目的
     allowContribute: base?.allowContribute ?? parent.value?.allowContribute ?? false,
     allowSearch: base?.allowSearch ?? parent.value?.allowSearch ?? true,
     orderDesc: base?.orderDesc ?? parent.value?.orderDesc ?? true,
+    // 正文编辑器按栏目模型的设置（与文章、专题一致）
+    editorType: mains.value['text'].editorType,
     customs: {},
   };
 };
@@ -189,6 +196,14 @@ const initCustoms = (customs: any) => {
   });
   return customs;
 };
+const { t } = useI18n();
+// 切换编辑器类型：富文本转 Markdown 有损，正文非空时先确认（editorSwitch.ts）
+const onEditorTypeChange = async (next: any) => {
+  if (await confirmEditorSwitch(values.value.editorType, next, values.value.text, t)) {
+    values.value.markdown = '';
+    values.value.editorType = next;
+  }
+};
 </script>
 
 <template>
@@ -201,6 +216,7 @@ const initCustoms = (customs: any) => {
     :create-bean="createChannel"
     :update-bean="updateChannel"
     :delete-bean="deleteChannel"
+    :delete-confirm="$t('channel.confirmDelete')"
     :bean-id="beanId"
     :bean-ids="beanIds"
     :focus="focus"
@@ -209,6 +225,7 @@ const initCustoms = (customs: any) => {
     perms="channel"
     :model-value="modelValue && ready"
     :disable-edit="(bean) => !currentUser.allChannelPermission && bean.id != null && !channelPermissions.includes(bean.id)"
+    :disable-delete="(bean) => !currentUser.allChannelPermission && bean.id != null && !channelPermissions.includes(bean.id)"
     label-width="120px"
     large
     @update:model-value="(event) => $emit('update:modelValue', event)"
@@ -237,7 +254,8 @@ const initCustoms = (customs: any) => {
                   { pattern: /^[\w-]*$/, message: () => $t('channel.error.slugPattern') },
                   {
                     asyncValidator: async (rule, value, callback) => {
-                      if (value !== bean.slug && (await channelSlugExist(value))) {
+                      // 留空由服务端生成别名，不查重（与文章表单相同）
+                      if (value && value !== bean.slug && (await channelSlugExist(value))) {
                         callback($t('channel.error.slugExist'));
                         return;
                       }
@@ -336,16 +354,24 @@ const initCustoms = (customs: any) => {
               </el-form-item>
             </el-col>
             -->
-            <el-col v-if="mains['allowContribute'].show" :span="mains['allowContribute'].double ? 12 : 24">
+            <!-- 投稿只对常规栏目有效（ContributeService.accepts） -->
+            <el-col v-if="mains['allowContribute'].show && values.type === 1" :span="mains['allowContribute'].double ? 12 : 24">
               <el-form-item prop="allowContribute" :rules="mains['allowContribute'].required ? { required: true, message: () => $t('v.required') } : undefined">
                 <template #label><label-tip :label="mains['allowContribute'].name ?? $t('channel.allowContribute')" message="channel.allowContribute" help /></template>
                 <el-switch v-model="values.allowContribute"></el-switch>
               </el-form-item>
             </el-col>
-            <el-col v-if="mains['allowContribute'].show && values.allowContribute" :span="mains['allowContribute'].double ? 12 : 24">
+            <el-col v-if="mains['allowContribute'].show && values.type === 1 && values.allowContribute" :span="mains['allowContribute'].double ? 12 : 24">
               <el-form-item prop="contributeGroupIds">
                 <template #label><label-tip message="channel.contributeGroupIds" help /></template>
-                <el-select v-model="values.contributeGroupIds" multiple clearable class="w-full" :placeholder="$t('all')">
+                <!-- 新建时不选即沿用上级栏目的投稿用户组；选过再清空才是全部用户组 -->
+                <el-select
+                  v-model="values.contributeGroupIds"
+                  multiple
+                  clearable
+                  class="w-full"
+                  :placeholder="values.id == null && values.contributeGroupIds == null ? $t('channel.contributeGroupIds.inherit') : $t('all')"
+                >
                   <el-option v-for="item in groupList" :key="item.id" :label="item.name" :value="item.id"></el-option>
                 </el-select>
               </el-form-item>
@@ -376,7 +402,7 @@ const initCustoms = (customs: any) => {
             </el-col>
             <template v-for="field in fields" :key="field.code">
               <el-col :span="field.double ? 12 : 24">
-                <el-form-item :prop="`customs.${field.code}`" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+                <el-form-item :prop="`customs.${field.code}`" :rules="customFieldRules(field, $t)">
                   <template #label><label-tip :label="field.name" /></template>
                   <field-item v-model="values.customs[field.code]" v-model:model-key="values.customs[field.code + 'Key']" :field="field"></field-item>
                 </el-form-item>
@@ -389,7 +415,7 @@ const initCustoms = (customs: any) => {
                 :rules="mains['text'].required ? { required: true, message: () => $t('v.required') } : undefined"
               >
                 <div class="w-full">
-                  <el-radio-group v-if="mains['text'].editorSwitch" v-model="values.editorType" class="mr-6" @change="() => (values.markdown = '')">
+                  <el-radio-group v-if="mains['text'].editorSwitch" :model-value="values.editorType" class="mr-6" @change="onEditorTypeChange">
                     <el-radio v-for="n in [1, 2]" :key="n" :value="n">{{ $t(`model.field.editorType.${n}`) }}</el-radio>
                   </el-radio-group>
                   <markdown-editor v-if="values.editorType === 2" v-model="values.markdown" v-model:html="values.text" class="leading-6" />

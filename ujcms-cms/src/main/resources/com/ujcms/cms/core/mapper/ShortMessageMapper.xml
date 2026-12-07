@@ -35,6 +35,11 @@
     set status_ = #{status,jdbcType=SMALLINT}
     where id_ = #{id,jdbcType=BIGINT} and status_ = 0 and attempts_ &gt;= #{maxAttempts,jdbcType=INTEGER}
   </update>
+  <update id="maskReceiver">
+    update ujcms_short_message
+    set receiver_ = #{masked,jdbcType=VARCHAR}
+    where receiver_ = #{receiver,jdbcType=VARCHAR}
+  </update>
   <select id="select" parameterType="java.lang.Long" resultMap="ResultMap">
     select 
     <include refid="Column_List" />

@@ -135,7 +135,7 @@ const handleExport = async () => {
       <column-setting name="sensitiveWord" class="ml-2" />
     </div>
     <div class="mt-3 app-block">
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('sensitiveWord:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="sensitiveWord">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>

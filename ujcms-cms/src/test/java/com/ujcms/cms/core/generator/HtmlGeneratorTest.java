@@ -17,6 +17,7 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -85,7 +86,8 @@ class HtmlGeneratorTest {
         verify(htmlService, times(1)).updateChannelHtml(sibling);
         verify(htmlService, times(1)).updateChannelHtml(root);
         verify(htmlService, times(4)).updateChannelHtml(any(Channel.class));
-        verify(htmlService, times(1)).deleteHomeHtml(site);
+        // 首页先生成后删除旧页面，由 updateHomeHtml 自己处理，不再先删
+        verify(htmlService, never()).deleteHomeHtml(site);
         verify(htmlService, times(1)).updateHomeHtml(site);
     }
 
@@ -170,6 +172,54 @@ class HtmlGeneratorTest {
 
         verify(htmlService, never()).updateArticleHtml(any(Article.class));
         verify(taskService, never()).insert(any(Task.class));
+    }
+
+    @Test
+    void aHardDeletedArticleStillRegeneratesItsChannelsAndHome() {
+        Channel root = channel(10L, null);
+        Channel child = channel(11L, root);
+        // 彻底删除之后读不到文章，也没有上一篇、下一篇
+        Article deleted = article(1L, 11L);
+        when(articleService.select(1L)).thenReturn(null);
+        Site site = mock(Site.class);
+        when(site.isHtmlEnabled()).thenReturn(true);
+        when(siteService.select(SITE)).thenReturn(site);
+
+        generator.updateArticleRelatedHtml(SITE, 2L, "task", List.of(deleted), null);
+
+        verify(htmlService, never()).updateArticleHtml(any(Article.class));
+        verify(htmlService, times(1)).updateChannelHtml(child);
+        verify(htmlService, times(1)).updateChannelHtml(root);
+        verify(htmlService, times(1)).updateHomeHtml(site);
+    }
+
+    @Test
+    void aTemplateErrorOnTheCurrentArticleDoesNotFailTheSave() {
+        Channel channel = channel(11L, null);
+        Article current = article(1L, 11L);
+        when(articleService.select(1L)).thenReturn(current);
+        when(siteService.select(SITE)).thenReturn(new Site());
+        doThrow(new IllegalStateException("template error")).when(htmlService).updateArticleHtml(current);
+
+        generator.updateArticleRelatedHtml(SITE, 2L, "task", List.of(current), null);
+
+        // 保存照常返回，栏目页、首页照常排队生成
+        verify(htmlService, times(1)).updateChannelHtml(channel);
+    }
+
+    @Test
+    void removeArticleHtmlTakesDownOnlyArticlesNoLongerPublished() {
+        Article offline = article(1L, 11L);
+        offline.setStatus(Article.STATUS_OFFLINE);
+        Article published = article(2L, 11L);
+        published.setStatus(Article.STATUS_PUBLISHED);
+        when(articleService.select(1L)).thenReturn(offline);
+        when(articleService.select(2L)).thenReturn(published);
+
+        generator.removeArticleHtml(List.of(offline, published));
+
+        verify(htmlService, times(1)).updateArticleHtml(offline);
+        verify(htmlService, never()).updateArticleHtml(published);
     }
 
     // endregion

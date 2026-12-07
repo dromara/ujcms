@@ -24,15 +24,15 @@ public class ArticleNextDirective implements TemplateDirectiveModel {
     /**
      * 文章ID
      */
-    private static final String ID = "id";
+    public static final String ID = "id";
     /**
      * 文章排序值
      */
-    private static final String ORDER = "order";
+    public static final String ORDER = "order";
     /**
      * 文章栏目ID
      */
-    private static final String CHANNEL_ID = "channelId";
+    public static final String CHANNEL_ID = "channelId";
     /**
      * 是否倒序
      */

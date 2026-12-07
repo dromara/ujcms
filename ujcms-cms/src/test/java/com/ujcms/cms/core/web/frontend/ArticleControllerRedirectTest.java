@@ -6,6 +6,7 @@ import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.Group;
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.service.ArticleBufferService;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.ChannelService;
@@ -17,6 +18,7 @@ import com.ujcms.cms.core.support.Frontends;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.common.web.PathResolver;
 import com.ujcms.common.web.exception.Http404Exception;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,8 +38,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,6 +61,9 @@ class ArticleControllerRedirectTest {
 
     private ArticleService articleService;
     private ChannelService channelService;
+    private OrgService orgService;
+    private ArticleDataPermission dataPermission;
+    private final MockHttpServletRequest servletRequest = new MockHttpServletRequest();
     private final MockHttpServletResponse servletResponse = new MockHttpServletResponse();
     private Site site;
     private Article article;
@@ -70,8 +77,10 @@ class ArticleControllerRedirectTest {
         GroupService groupService = mock(GroupService.class);
         LayoutVariantService layoutVariantService = mock(LayoutVariantService.class);
         // 访问判定用真实的 ArticleAccessGuard：匿名组全部访问权限、文章已发布 → 放行
-        ArticleAccessGuard accessGuard = new ArticleAccessGuard(groupService, mock(OrgService.class), articleService,
-                mock(ArticleDataPermission.class));
+        orgService = mock(OrgService.class);
+        dataPermission = mock(ArticleDataPermission.class);
+        ArticleAccessGuard accessGuard = new ArticleAccessGuard(groupService, orgService, articleService,
+                dataPermission);
         controller = new ArticleController(mock(ArticleBufferService.class), articleService, channelService,
                 accessGuard, layoutVariantService, mock(PathResolver.class), mock(Props.class));
 
@@ -100,6 +109,9 @@ class ArticleControllerRedirectTest {
     @AfterEach
     void tearDown() {
         Contexts.clearCurrentUser();
+        Contexts.clearPreviewTrusted();
+        Contexts.clearSlotPreview();
+        Contexts.clearThemePreview();
     }
 
     private Article article(long id, String slug) {
@@ -120,7 +132,23 @@ class ArticleControllerRedirectTest {
     }
 
     private Object get(String key, Integer page, Map<String, Object> model) {
-        return controller.article(site, key, page, false, servletResponse, model);
+        return controller.article(site, key, page, false, servletRequest, servletResponse, model);
+    }
+
+    private Object preview(String key, Integer page) {
+        return controller.article(site, key, page, true, servletRequest, servletResponse, new HashMap<>());
+    }
+
+    /**
+     * 控制台担保的操作员，能进文章所在的站点，文章在其数据权限之内：文章预览放行
+     */
+    private void operatorMayPreview() {
+        User operator = new User();
+        operator.setId(7L);
+        Contexts.setCurrentUser(operator);
+        Contexts.setPreviewTrusted(true);
+        when(orgService.canEnterSite(any(), any())).thenReturn(true);
+        when(dataPermission.permits(any(), any())).thenReturn(true);
     }
 
     private Object get(String key) {
@@ -209,6 +237,62 @@ class ArticleControllerRedirectTest {
         assertPermanentRedirect(get("123-hello"), "/article/123");
         assertPermanentRedirect(get("hello"), "/article/123");
         assertEquals(RENDERED, get("123"));
+    }
+
+    // endregion
+
+    // region 预览请求的跳转
+
+    /**
+     * 手敲的非规范地址加 preview=true：跳转以后还得是预览，否则没有发布的文章落在 404 上
+     */
+    @Test
+    void articlePreviewKeepsItsQueryOnTheCanonicalRedirect() {
+        operatorMayPreview();
+        article.setStatus(Article.STATUS_DRAFT);
+        servletRequest.setQueryString("preview=true");
+        assertPermanentRedirect(preview("123", null), "/article/123-hello?preview=true");
+        assertPermanentRedirect(preview("123", 2), "/article/123-hello/2?preview=true");
+    }
+
+    /**
+     * 开启静态化的站点，文章的地址是静态页：没有发布的文章没有静态页，预览要跳到动态地址
+     */
+    @Test
+    void previewRedirectsToTheDynamicAddressEvenWhenTheArticleUrlIsAStaticPage() {
+        Article onStaticSite = spy(article);
+        doReturn("/news/123.html").when(onStaticSite).getUrl(1);
+        when(articleService.select(ARTICLE_ID)).thenReturn(onStaticSite);
+        // 普通访问照旧跳到静态页
+        assertPermanentRedirect(get("123"), "/news/123.html");
+
+        operatorMayPreview();
+        servletRequest.setQueryString("preview=true");
+        assertPermanentRedirect(preview("123", null), "/article/123-hello?preview=true");
+    }
+
+    /**
+     * 页面搭建的草稿预览、主题预览凭查询串里的标记和令牌（拦截器核对后置位），跳转时原样带上
+     */
+    @Test
+    void slotAndThemePreviewKeepTheirQueryOnTheCanonicalRedirect() {
+        Contexts.setSlotPreview(true);
+        servletRequest.setQueryString("_preview=draft&_ptoken=abc.def");
+        assertPermanentRedirect(get("123"), "/article/123-hello?_preview=draft&_ptoken=abc.def");
+
+        Contexts.clearSlotPreview();
+        Contexts.setThemePreview("journal");
+        servletRequest.setQueryString("_theme=journal&_ptoken=abc.def");
+        assertPermanentRedirect(get("hello"), "/article/123-hello?_theme=journal&_ptoken=abc.def");
+    }
+
+    /**
+     * 不是预览的请求照旧：跳到文章的地址，不带查询串（没放行的 _preview=draft 也算普通访问）
+     */
+    @Test
+    void ordinaryRedirectDoesNotCarryTheQuery() {
+        servletRequest.setQueryString("from=feed&_preview=draft");
+        assertPermanentRedirect(get("123"), "/article/123-hello");
     }
 
     // endregion

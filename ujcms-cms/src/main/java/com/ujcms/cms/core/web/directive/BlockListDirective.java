@@ -41,7 +41,8 @@ public class BlockListDirective implements TemplateDirectiveModel {
         BlockArgs args = BlockArgs.of()
                 .scopeSiteId(siteId)
                 .category(category);
-        Directives.handleOrderBy(args.getQueryMap(), params, "order");
+        // 默认与控制台一致：全局区块在前、本站区块在后，组内按顺序（两组的 order 各自从 1 计，混排无意义）
+        Directives.handleOrderBy(args.getQueryMap(), params, "scope_desc,order,id");
         int offset = Directives.getOffset(params);
         int limit = Directives.getLimit(params);
         return service.selectList(args, offset, limit);

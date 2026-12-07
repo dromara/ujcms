@@ -64,7 +64,7 @@ public class GeneratedUserExt implements Serializable {
     /**
      * 历史密码(70*24)
      */
-    @Length(max = 1000)
+    @Length(max = 3000)
     @Nullable
     @Schema(description="历史密码(70*24)")
     private String historyPassword;

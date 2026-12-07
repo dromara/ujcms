@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, ref, toRefs, watch, onMounted, onBeforeUnmount, type PropType } from 'vue';
 import { Finished, Box, DocumentRemove, Delete, CircleCheck, CircleClose, View, Back, SetUp, Compass, RefreshLeft, UploadFilled } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
+import dayjs from 'dayjs';
 import * as htmlparser2 from 'htmlparser2';
 import * as domutils from 'domutils';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
@@ -41,6 +42,7 @@ import { queryOrgList, queryOrgPermissions } from '@/api/user';
 import { toTree, disableTreeWithPermission } from '@/utils/tree';
 import { formatDuration } from '@/utils/common';
 import { isMac, tinymceDialogOpen } from '@/utils/keyboard';
+import { handleBlobError } from '@/utils/request';
 import { promptRejectReason } from '@/utils/review';
 import { editorDraftKey, removeEditorDraft } from '@/components/Tinymce/draft';
 import { showCommercialNotice } from '@/utils/commercial';
@@ -60,6 +62,8 @@ import ReviewFormProperties from './components/ReviewFormProperties.vue';
 import ReviewDelegate from './components/ReviewDelegate.vue';
 import ReviewTransfer from './components/ReviewTransfer.vue';
 import ReviewBack from './components/ReviewBack.vue';
+import { customFieldRules } from '@/views/config/components/fieldRules';
+import { confirmEditorSwitch, isBlankHtml } from './components/editorSwitch';
 
 // Markdown 编辑器（bytemd 及其 remark/rehype 管线，约 650 kB）仅在正文选用 Markdown 编辑器类型时才需要，异步加载以免随表单一并下载。
 const MarkdownEditor = defineAsyncComponent(() => import('@/components/MarkdownEditor/MarkdownEditor.vue'));
@@ -169,14 +173,17 @@ const fetchChannelList = async () => {
 };
 // 复制文章：扩展栏目只带走操作员文章权限之内的。源文章上可能有权限更宽的同事加的扩展栏目，新文章的每个扩展栏目都算新加，
 // 原样带过去会被服务端整篇拒绝（docs/spec/article-data-permission/plan.md D3）。栏目列表与文章各自异步到达，两边变化时都检查
-watch([flatChannelList, () => values.value?.refersChannelIds], () => {
+// 引用（refersChannelIds）、复制（copiesChannelIds）两种扩展栏目都要筛：复制栏目一栏没有显示，操作员看不到也删不掉
+watch([flatChannelList, () => values.value?.refersChannelIds, () => values.value?.copiesChannelIds], () => {
   if (!isCopy.value || flatChannelList.value.length <= 0) {
     return;
   }
-  const refers: string[] = values.value?.refersChannelIds ?? [];
-  const allowed = refers.filter((id) => flatChannelList.value.some((item) => item.id === id));
-  if (allowed.length !== refers.length) {
-    values.value.refersChannelIds = allowed;
+  for (const key of ['refersChannelIds', 'copiesChannelIds']) {
+    const ids: string[] = values.value?.[key] ?? [];
+    const allowed = ids.filter((id) => flatChannelList.value.some((item) => item.id === id));
+    if (allowed.length !== ids.length) {
+      values.value[key] = allowed;
+    }
   }
 });
 const topicList = ref<any[]>([]);
@@ -260,38 +267,60 @@ const handleScreenClosed = () => {
   }
 };
 
-// 仅由空白构成（空段落 / 换行 / 空格 / &nbsp;）的正文视为无内容，避免对空文章弹出多余确认。
-// 含图片、音视频、表格等非文本元素时不算空白，仍需提醒。
-const isBlankHtml = (html?: string): boolean => !html || /^(\s|&nbsp;|<p>|<\/p>|<br\s*\/?>)*$/i.test(html);
-
-// 切换编辑器类型。富文本(1) → Markdown(2) 经 Turndown 有损转换，颜色/字号/对齐/自定义样式
-// 及嵌入音视频等富文本专有格式会丢失，且 MarkdownEditor 挂载时会立即用转换结果覆盖原始 HTML，
-// 故正文非空时先确认；Markdown(2) → 富文本(1) 保留已渲染 HTML、仅丢弃 markdown 源，无需确认。
-// 用 :model-value + @change（而非 v-model）控制提交时机：确认前不改 editorType，
-// 避免 MarkdownEditor 在用户确认前挂载并触发 onMounted 的有损转换。
+// 切换编辑器类型：富文本转 Markdown 有损，正文非空时先确认（editorSwitch.ts，栏目、专题同此）
 const onEditorTypeChange = async (next: any) => {
-  const prev = values.value.editorType;
-  if (next === prev) {
-    return;
+  if (await confirmEditorSwitch(values.value.editorType, next, values.value.text, t)) {
+    values.value.markdown = '';
+    values.value.editorType = next;
   }
-  if (prev === 1 && next === 2 && !isBlankHtml(values.value.text)) {
-    try {
-      await ElMessageBox.confirm(t('article.editorType.switch.confirm.message'), t('article.editorType.switch.confirm.title'), {
-        type: 'warning',
-        confirmButtonText: t('ok'),
-        cancelButtonText: t('cancel'),
-      });
-    } catch {
-      // 用户取消，保持当前编辑器
-      return;
-    }
-  }
-  values.value.markdown = '';
-  values.value.editorType = next;
 };
 
 // 新文章的两个出口，意图各自写死，不看表单里带着的 status（复制来的表单带着源文章的状态）：
 // “提交”一定是发布（或进入审核），“存为草稿”一定是草稿（docs/spec/article-management/plan.md D5）
+// 版本核对：baseModified 是这篇文章载入时（或上一次保存后）的修改时间，随每次保存提交。别人在这期间保存过，
+// 服务端答 409、不保存：读出对方是谁、何时保存的，问过之后才覆盖——以对方那一版的修改时间重试，再有人保存仍会拦下
+const baseModified = ref<string>();
+const sameTime = (a?: string, b?: string) => a != null && b != null && new Date(a).getTime() === new Date(b).getTime();
+// 保存请求跳过了全局错误提示（见 updateArticle）：这里按原样补上，没有响应时提示超时或网络中断
+const showSaveError = (e: any) => {
+  if (e?.response == null) {
+    ElMessageBox.alert(t(e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT' ? 'error.timeout' : 'error.network'), t('error.title'), { type: 'warning' });
+  } else {
+    handleBlobError(e);
+  }
+};
+const saveArticle = async (data: any) => {
+  let saved: any;
+  try {
+    saved = await updateArticle(data, baseModified.value);
+  } catch (e: any) {
+    let latest: any;
+    if (e?.response?.status === 409 && baseModified.value != null) {
+      // 读取失败时拦截器已提示
+      latest = await (props.isReview ? queryArticleReview : queryArticle)(data.id);
+    }
+    // 修改时间没有变：这个 409 是别的冲突（两个操作撞锁、别名重复等），照常提示
+    if (latest == null || sameTime(latest.modified, baseModified.value)) {
+      showSaveError(e);
+      throw e;
+    }
+    // 取消（或直接关掉）：不保存，表单原样留着，可以把自己的修改复制出来
+    await ElMessageBox.confirm(
+      t('article.conflict.body', { user: latest.modifiedUser?.username ?? '', time: dayjs(latest.modified).format('YYYY-MM-DD HH:mm:ss') }),
+      t('article.conflict.title'),
+      { type: 'warning', confirmButtonText: t('article.conflict.overwrite'), cancelButtonText: t('cancel') },
+    );
+    try {
+      saved = await updateArticle(data, latest.modified);
+    } catch (again: any) {
+      showSaveError(again);
+      throw again;
+    }
+  }
+  baseModified.value = saved?.result?.modified ?? baseModified.value;
+  return saved;
+};
+
 const createAndPublish = (data: any) => createArticle({ ...data, status: 0 });
 const createAsDraft = (data: any) => createArticle({ ...data, status: 10 });
 // 存为草稿：保存后留在对话框里接着写——新文章就此变成一篇草稿，之后的保存都是“修改”
@@ -300,7 +329,7 @@ const handleSaveAsDraft = () => dialog.value.defaultSubmit(true, { create: creat
 const handleSaveAndSubmit = () => {
   dialog.value.submit(
     async (data: any, { markSaved, loadBean, continuous }: { markSaved: () => void; loadBean: () => Promise<any>; continuous: boolean }) => {
-      await updateArticle(data);
+      await saveArticle(data);
       markSaved();
       await submitArticle([data.id]);
       ElMessage.success(t('success'));
@@ -464,7 +493,7 @@ const handleReject = async (bean: any) => {
 };
 // 文章管理里的退回：待审核且未进入审批流程的文章（会员投稿，docs/spec/member-contribute/plan.md D6），不经流程任务
 const handleRejectDirect = async (bean: any) => {
-  const reason = await promptRejectReason(t);
+  const reason = await promptRejectReason(t, t('article.op.reject'));
   if (reason == null) {
     return;
   }
@@ -993,7 +1022,7 @@ const handleAiGeneratedChange = (checked: boolean) => {
       append-to-body
       :query-bean="isReview ? queryArticleReview : queryArticle"
       :create-bean="createAndPublish"
-      :update-bean="updateArticle"
+      :update-bean="saveArticle"
       :delete-bean="completelyDeleteArticle"
       :bean-id="beanId"
       :bean-ids="beanIds"
@@ -1045,7 +1074,7 @@ const handleAiGeneratedChange = (checked: boolean) => {
       perms="article"
       :model-value="modelValue"
       :addable="!isReview"
-      :disable-edit="(bean) => (isReview ? perm('article:update') : bean.id != null && !bean.editable && !currentUser.allStatusPermission)"
+      :disable-edit="(bean) => (isReview ? perm('article:update') : !isCopy && bean.id != null && !bean.editable && !currentUser.allStatusPermission)"
       :prevent-submit="preventSubmit"
       label-width="140px"
       large
@@ -1088,6 +1117,8 @@ const handleAiGeneratedChange = (checked: boolean) => {
           }
           slugTouched = false;
           origSlug = bean.slug ?? '';
+          // 版本核对的基准：载入的这一份的修改时间（新文章还没有）
+          baseModified = bean.modified;
           articleModelId = bean.channel?.articleModelId ?? channel?.articleModelId;
         }
       "
@@ -1388,7 +1419,7 @@ const handleAiGeneratedChange = (checked: boolean) => {
               </el-col>
               <template v-for="field in fields" :key="field.code">
                 <el-col :span="field.double ? 12 : 24">
-                  <el-form-item :prop="`customs.${field.code}`" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+                  <el-form-item :prop="`customs.${field.code}`" :rules="customFieldRules(field, $t)">
                     <template #label><label-tip :label="field.name" /></template>
                     <field-item v-model="values.customs[field.code]" v-model:model-key="values.customs[field.code + 'Key']" :field="field"></field-item>
                   </el-form-item>
@@ -1517,9 +1548,11 @@ const handleAiGeneratedChange = (checked: boolean) => {
                     <el-input v-model="values.docOrig">
                       <template #prepend>{{ $t('article.docOrig') }}</template>
                     </el-input>
+                    <!-- 没开文档转换服务时只收 PDF：PDF 不用转换，服务端同样只在转换 Office 文件时要求转换服务 -->
                     <base-upload
-                      v-if="docImport.office && currentUser.commercialTier > 0"
+                      v-if="currentUser.commercialTier > 0"
                       type="library"
+                      :file-accept="docImport.office ? undefined : '.pdf'"
                       :disabled="perm('jodConvert:library') || disabled"
                       :upload-action="jodConvertLibraryUrl"
                       :on-success="
@@ -1532,7 +1565,7 @@ const handleAiGeneratedChange = (checked: boolean) => {
                         }
                       "
                     ></base-upload>
-                    <el-alert v-if="!docImport.office && currentUser.commercialTier > 0" :title="$t('error.jodConverterNotEnabled')" type="error" :closable="false" />
+                    <el-alert v-if="!docImport.office && currentUser.commercialTier > 0" :title="$t('article.library.officeOff')" type="info" :closable="false" />
                     <el-button v-if="currentUser.commercialTier === 0" @click="() => showCommercialNotice(1, $t('commercial.feature.docImport'))">
                       {{ $t('article.op.clickToUpload') }}<commercial-badge :tier="1" class="ml-1" />
                     </el-button>
@@ -1622,7 +1655,7 @@ const handleAiGeneratedChange = (checked: boolean) => {
               </el-col>
               <template v-for="field in editorFields" :key="field.code">
                 <el-col :span="field.double ? 12 : 24">
-                  <el-form-item :prop="`customs.${field.code}`" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+                  <el-form-item :prop="`customs.${field.code}`" :rules="customFieldRules(field, $t)">
                     <template #label><label-tip :label="field.name" /></template>
                     <field-item v-model="values.customs[field.code]" :field="field"></field-item>
                   </el-form-item>
@@ -1674,7 +1707,7 @@ const handleAiGeneratedChange = (checked: boolean) => {
                   :rules="asides['channels'].required ? { required: true, message: () => $t('v.required') } : undefined"
                   label-position="top"
                 >
-                  <template #label><label-tip :label="asides['channels'].name ?? $t('article.channels')" :message="$t('article.channels.tooltip')" /></template>
+                  <template #label><label-tip :label="asides['channels'].name ?? $t('article.channels')" :tooltip="$t('article.channels.tooltip')" help /></template>
                   <el-tree-select
                     v-model="values.refersChannelIds"
                     :data="channelList"

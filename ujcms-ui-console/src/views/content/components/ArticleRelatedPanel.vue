@@ -55,6 +55,9 @@ const rows = computed({
   set: (value) => emit('update:modelValue', value),
 });
 const selectedIds = computed(() => rows.value.map((r) => r.id));
+const rowOf = (id: string): RelatedRow | undefined => rows.value.find((r) => r.id === id);
+// 候选为空时的说明：已填标题或选了栏目的，不再提示“请先填写”
+const hasSeed = computed(() => !!props.seed.title?.trim() || !!props.seed.channelId);
 const incomingIds = computed(() => new Set((props.incoming ?? []).map((a) => a.id)));
 const full = computed(() => rows.value.length >= MAX.value);
 const excludeIds = computed(() => (props.articleId ? [props.articleId] : []));
@@ -92,7 +95,7 @@ const suggestions = ref<any[]>([]);
 const checked = ref<string[]>([]);
 const suggestByAi = ref(false);
 /** 抽屉副标题的退回说明：aiOff = 全局未开启/未配置（会话内记住），fallback = 本次调用失败（额度、服务商异常等） */
-const suggestNotice = ref<'' | 'aiOff' | 'fallback'>('');
+const suggestNotice = ref<'' | 'aiOff' | 'fallback' | 'aiEmpty'>('');
 let aiLogId: string | null = null;
 let aiAcceptFired = false;
 
@@ -110,11 +113,16 @@ const fetchSuggestions = async () => {
           { id: props.articleId, title: props.seed.title, text: props.seed.text, channelId: props.seed.channelId, tagNames: props.seed.tagNames ?? [], excludeIds: exclude },
           true,
         );
-        suggestions.value = data.items ?? [];
-        aiLogId = data.logId ?? null;
-        aiAcceptFired = false;
-        suggestByAi.value = true;
-        aiDone = true;
+        if ((data.items ?? []).length > 0) {
+          suggestions.value = data.items;
+          aiLogId = data.logId ?? null;
+          aiAcceptFired = false;
+          suggestByAi.value = true;
+          aiDone = true;
+        } else {
+          // AI 一篇也没挑出来（返回的都不在候选里等）：退回启发式候选，不显示空列表
+          suggestNotice.value = 'aiEmpty';
+        }
       } catch (e: any) {
         const code = e?.response?.data?.error;
         if (code === 'DISABLED' || code === 'NOT_CONFIGURED') aiOffForSession.value = true;
@@ -193,7 +201,13 @@ const isHidden = (status: number) => status !== 0 && status !== 1;
           <span class="flex-1 truncate" :title="item.title">{{ item.title }}</span>
           <span class="ml-2 hidden w-28 truncate text-xs text-gray-secondary md:inline">{{ item.channel?.name }}</span>
           <el-tag v-if="item.status != null && isHidden(item.status)" :type="articleStatusTagType(item.status)" size="small" class="ml-2" disable-transitions>{{ $t(`article.status.${item.status}`) }}</el-tag>
-          <el-button v-if="selectedIds.includes(item.id)" link type="info" size="small" class="ml-2" disabled :icon="Switch">{{ $t('article.related.mutual') }}</el-button>
+          <el-button v-if="rowOf(item.id)?.mutual" link type="info" size="small" class="ml-2" disabled :icon="Switch">{{ $t('article.related.mutual') }}</el-button>
+          <!-- 上面的列表里改成了单向：保存时会删掉对方列表里的本文，这里说明清楚 -->
+          <el-tooltip v-else-if="rowOf(item.id)" :content="$t('article.related.incoming.dropTip')" placement="top">
+            <span class="ml-2">
+              <el-button link type="warning" size="small" disabled :icon="Right">{{ $t('article.related.oneWay') }}</el-button>
+            </span>
+          </el-tooltip>
           <el-button v-else link type="primary" size="small" class="ml-2" :disabled="disabled || full" @click="() => add(item)">{{ $t('article.related.adopt') }}</el-button>
         </div>
       </el-collapse-item>
@@ -205,7 +219,7 @@ const isHidden = (status: number) => status !== 0 && status !== 1;
       <div class="mb-2 text-xs text-gray-secondary">
         {{ suggestNotice ? $t(`article.related.suggest.${suggestNotice}`) : suggestByAi ? $t('article.related.suggest.aiTip') : $t('article.related.suggest.tip') }}
       </div>
-      <el-empty v-if="!suggestLoading && suggestions.length === 0" :description="$t('article.related.suggest.empty')" />
+      <el-empty v-if="!suggestLoading && suggestions.length === 0" :description="$t(hasSeed ? 'article.related.suggest.none' : 'article.related.suggest.empty')" />
       <el-checkbox-group v-model="checked" v-loading="suggestLoading" class="block">
         <div v-for="s in suggestions" :key="s.id" class="flex items-start border-b py-2">
           <el-checkbox :value="s.id" class="mr-2 !h-auto" />

@@ -49,6 +49,7 @@ const fetchUrls = async () => {
         values.value.userAgent,
         values.value.charset,
         values.value.listAreaPattern,
+        values.value.listAreaReg,
         values.value.itemUrlPattern,
         values.value.itemUrlReg,
         values.value.itemUrlJs,
@@ -143,8 +144,10 @@ const finish = () => {
               <el-input v-model="values.listAreaPattern" :disabled="type !== 'list'" type="textarea" :rows="5" maxlength="300"></el-input>
               <div class="mt-2">
                 <el-button @click="() => doMatch(values.listAreaPattern, false, values.listAreaReg, false)">{{ $t('collection.op.match') }}</el-button>
-                <span class="ml-3">{{ $t('collection.isReg') }}</span>
-                <el-switch v-model="values.listAreaReg" :disabled="type !== 'list'" class="ml-1" />
+                <span class="ml-3 inline-flex items-center whitespace-nowrap">
+                  {{ $t('collection.isReg') }}
+                  <el-switch v-model="values.listAreaReg" :disabled="type !== 'list'" class="ml-1" />
+                </span>
               </div>
             </el-form-item>
             <el-form-item v-if="source === 'list'">
@@ -152,8 +155,10 @@ const finish = () => {
               <el-input v-model="values.itemAreaPattern" :disabled="type !== 'list'" type="textarea" :rows="5" maxlength="300"></el-input>
               <div class="mt-2">
                 <el-button @click="() => doMatch(values.itemAreaPattern, type === 'list', values.itemAreaReg, false)">{{ $t('collection.op.match') }}</el-button>
-                <span class="ml-3">{{ $t('collection.isReg') }}</span>
-                <el-switch v-model="values.itemAreaReg" :disabled="type !== 'list'" class="ml-1" />
+                <span class="ml-3 inline-flex items-center whitespace-nowrap">
+                  {{ $t('collection.isReg') }}
+                  <el-switch v-model="values.itemAreaReg" :disabled="type !== 'list'" class="ml-1" />
+                </span>
               </div>
             </el-form-item>
             <el-divider v-if="type === 'list' && code === 'item'">{{ $t('collection.itemUrlPattern') }}</el-divider>
@@ -162,10 +167,14 @@ const finish = () => {
               <el-input v-model="values.itemUrlPattern" type="textarea" :rows="5" maxlength="300"></el-input>
               <div class="mt-2">
                 <el-button @click="() => doMatch(values.itemUrlPattern, true, values.itemUrlReg, values.itemUrlJs)">{{ $t('collection.op.match') }}</el-button>
-                <span class="ml-3">{{ $t('collection.isReg') }}</span>
-                <el-switch v-model="values.itemUrlReg" class="ml-1" />
-                <span class="ml-3">{{ $t('collection.isJs') }}</span>
-                <el-switch v-model="values.itemUrlJs" class="ml-1" />
+                <span class="ml-3 inline-flex items-center whitespace-nowrap">
+                  {{ $t('collection.isReg') }}
+                  <el-switch v-model="values.itemUrlReg" class="ml-1" />
+                </span>
+                <span class="ml-3 inline-flex items-center whitespace-nowrap">
+                  {{ $t('collection.isJs') }}
+                  <el-switch v-model="values.itemUrlJs" class="ml-1" />
+                </span>
               </div>
             </el-form-item>
             <el-form-item v-if="type === 'list' && code === 'item'">
@@ -180,11 +189,15 @@ const finish = () => {
               <template #label><label-tip message="collection.pattern" help /></template>
               <el-input v-model="field.itemPattern" type="textarea" :rows="5" maxlength="300"></el-input>
               <div class="mt-2">
-                <el-button @click="() => doMatch(field.itemPattern, false, values.itemReg, values.itemJs)">{{ $t('collection.op.match') }}</el-button>
-                <span class="ml-3">{{ $t('collection.isReg') }}</span>
-                <el-switch v-model="field.itemReg" class="ml-1" />
-                <span class="ml-3">{{ $t('collection.isJs') }}</span>
-                <el-switch v-model="field.itemJs" class="ml-1" />
+                <el-button @click="() => doMatch(field.itemPattern, false, field.itemReg, field.itemJs)">{{ $t('collection.op.match') }}</el-button>
+                <span class="ml-3 inline-flex items-center whitespace-nowrap">
+                  {{ $t('collection.isReg') }}
+                  <el-switch v-model="field.itemReg" class="ml-1" />
+                </span>
+                <span class="ml-3 inline-flex items-center whitespace-nowrap">
+                  {{ $t('collection.isJs') }}
+                  <el-switch v-model="field.itemJs" class="ml-1" />
+                </span>
               </div>
             </el-form-item>
             <el-form-item v-if="type !== 'list'">

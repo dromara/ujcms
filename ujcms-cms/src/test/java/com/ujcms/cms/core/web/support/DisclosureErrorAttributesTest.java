@@ -24,7 +24,7 @@ import static org.mockito.Mockito.mock;
 
 /**
  * 错误属性（docs/spec/template-error-disclosure D3）：5xx 的 {@code message} 只对后台操作员保留，匿名查看者得到
- * 错误编号；有意抛出的 {@code MessagedException}（站点禁用等）与 4xx 原样保留；模板错误沿用处理器挂在请求上的编号。
+ * 错误编号；有意以 503 答复的（站点禁用等）与 4xx 原样保留；模板错误沿用处理器挂在请求上的编号。
  */
 class DisclosureErrorAttributesTest {
     private final UserService userService = mock(UserService.class);
@@ -79,6 +79,17 @@ class DisclosureErrorAttributesTest {
         Map<String, Object> map = attributesOf(503, wrapped, "站点已禁用", r -> { });
 
         assertEquals("站点已禁用", map.get("message"));
+    }
+
+    @Test
+    void anotherMessagedExceptionAsFiveHundredGetsAnIdAndNoMessage() {
+        // 模板渲染中途抛出的 Http400Exception 没被解析器换成 400：照服务器错误处理（D160）
+        Map<String, Object> map = attributesOf(500,
+                new com.ujcms.common.web.exception.Http400Exception("Unknown query field: foo"), "Unknown query field: foo",
+                r -> { });
+
+        assertFalse(map.containsKey("message"), map.toString());
+        assertTrue(String.valueOf(map.get("errorId")).matches("[0-9a-f]{8}"), map.toString());
     }
 
     @Test

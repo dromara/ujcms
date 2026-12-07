@@ -62,6 +62,12 @@ const fetchData = async (range: string) => {
   }
 };
 
+// 换时段回到第 1 页：原来的页码在新时段里没有意义
+const changeRange = (range: string) => {
+  currentPage.value = 1;
+  fetchData(range);
+};
+
 onMounted(async () => {
   fetchData(dateRange.value);
 });
@@ -71,7 +77,7 @@ onMounted(async () => {
   <div>
     <div class="p-3 mt-3 app-block">
       <div>
-        <el-radio-group v-model="dateRange" @change="(value: any) => fetchData(value)">
+        <el-radio-group v-model="dateRange" @change="(value: any) => changeRange(value)">
           <el-radio-button v-for="item in ['today', 'yesterday', 'last7day', 'last30day', 'last3month', 'last6month', 'lastYear', 'all']" :key="item" :value="item">
             {{ $t(`visit.${item}`) }}
           </el-radio-button>

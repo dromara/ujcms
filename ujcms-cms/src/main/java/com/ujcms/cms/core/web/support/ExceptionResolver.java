@@ -4,6 +4,7 @@ import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.Frontends;
+import com.ujcms.common.query.QueryException;
 import com.ujcms.common.web.exception.*;
 import org.springframework.core.Ordered;
 import org.springframework.dao.DuplicateKeyException;
@@ -44,7 +45,9 @@ public class ExceptionResolver extends AbstractHandlerExceptionResolver {
             if (ex instanceof Http404Exception) {
                 response.sendError(HttpServletResponse.SC_NOT_FOUND, getMessage(ex, request));
                 return new ModelAndView();
-            } else if (ex instanceof LogicException || ex instanceof Http400Exception) {
+            } else if (ex instanceof LogicException || ex instanceof Http400Exception
+                    || ex instanceof QueryException) {
+                // QueryException：请求里的查询参数写错了（数字、日期解析不了，查询键格式不对），是调用方的错误
                 response.sendError(HttpServletResponse.SC_BAD_REQUEST, getMessage(ex, request));
                 return new ModelAndView();
             } else if (ex instanceof Http409Exception) {
@@ -69,6 +72,32 @@ public class ExceptionResolver extends AbstractHandlerExceptionResolver {
             if (logger.isWarnEnabled()) {
                 logger.warn("Failure while trying to resolve exception [" + ex.getClass().getName() + "]", handlerEx);
             }
+        }
+        return null;
+    }
+
+    /**
+     * 调用方错误的状态码：请求里的参数写错了（数字、日期解析不了，查询键不对）、业务拒绝、找不到等。
+     * 不是这类错误时为 {@code null}（服务器错误，500）。模板渲染中途抛出的异常不经本解析器，
+     * 由 {@code HardenedFreeMarkerView} 按同一张表换成状态码
+     */
+    @Nullable
+    public static Integer clientStatus(Throwable ex) {
+        if (ex instanceof Http404Exception) {
+            return HttpServletResponse.SC_NOT_FOUND;
+        }
+        if (ex instanceof LogicException || ex instanceof Http400Exception || ex instanceof QueryException
+                || ex instanceof NumberFormatException || ex instanceof java.time.DateTimeException) {
+            return HttpServletResponse.SC_BAD_REQUEST;
+        }
+        if (ex instanceof Http409Exception) {
+            return HttpServletResponse.SC_CONFLICT;
+        }
+        if (ex instanceof Http410Exception) {
+            return HttpServletResponse.SC_GONE;
+        }
+        if (ex instanceof Http503Exception) {
+            return HttpServletResponse.SC_SERVICE_UNAVAILABLE;
         }
         return null;
     }

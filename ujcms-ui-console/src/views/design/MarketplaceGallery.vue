@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { inBackground } from '@/utils/request';
 import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { Link, Refresh, Search, SwitchButton } from '@element-plus/icons-vue';
 import QRCode from 'qrcode';
 import { isCommercialLocked, isShowPerm, perm } from '@/stores/useCurrentUser';
-import { notifySeedFailures, seedDiffTotal, seedPlanSummary } from './themeUi';
+import { THEME_LICENSE_AGREEMENT_URL } from '@/utils/commercial';
+import { formatThemeWarnings, notifySeedFailures, seedDiffTotal, seedPlanSummary } from './themeUi';
 import MarketplaceImage from './MarketplaceImage.vue';
 import { createThemeSandboxFromStore, type ActivateTarget, type ThemeInfo, type ThemeInstallReport, type ThemeUpdateReport, type SeedScope } from '@/api/theme';
 import {
@@ -229,7 +231,7 @@ const startConnect = async () => {
     qrDataUrl.value = undefined; // 二维码只是便利通道，code + 链接仍可完成批准
   }
   // 控制台每 2 秒问一次 CMS 后端；真正打到市场令牌端点的频率由后端按 interval（含 slow_down +5s）节流
-  pollTimer = window.setInterval(pollOnce, 2000);
+  pollTimer = window.setInterval(() => inBackground(pollOnce), 2000);
 };
 
 const openConnect = () => {
@@ -249,8 +251,13 @@ const openVerification = () => {
 
 const handleDisconnect = async () => {
   await ElMessageBox.confirm(t('marketplace.connection.disconnectConfirm'), { type: 'warning' });
-  await disconnectMarketplace();
-  ElMessage.success(t('marketplace.connection.disconnected'));
+  const { remoteRevoked } = await disconnectMarketplace();
+  if (remoteRevoked) {
+    ElMessage.success(t('marketplace.connection.disconnected'));
+  } else {
+    // 本地已断开，但市场暂时连不上、授权没吊销：告诉操作员去市场网站上断开
+    ElMessageBox.alert(t('marketplace.connection.disconnectedLocally'), { type: 'warning' });
+  }
   ownedSlugs.value = new Set();
   await fetchConnection();
 };
@@ -378,7 +385,7 @@ const startPurchase = async (provider?: string) => {
   }
   purchaseStatus.value = 'waiting';
   // 控制台每 2 秒问一次 CMS 后端；后端对同一订单最多每 5 秒问一次市场 …/sync（D-C2-2 纪律）
-  purchaseTimer = window.setInterval(pollPurchaseOnce, 2000);
+  purchaseTimer = window.setInterval(() => inBackground(pollPurchaseOnce), 2000);
 };
 
 const openPurchase = (item: MarketItem) => {
@@ -388,7 +395,8 @@ const openPurchase = (item: MarketItem) => {
     // 不打后端也知道要重连：持久化 scope 缺 orders:write（C4b 之前的连接）或连接已失效
     stopPurchasePolling();
     purchaseStart.value = undefined;
-    purchaseMessage.value = undefined;
+    // 连接失效与“控制台内购买上线前建立的连接”是两种原因，说法不同
+    purchaseMessage.value = connection.value?.reconnectRequired ? t('marketplace.connection.reconnectRequired') : undefined;
     purchaseStatus.value = 'reconnect';
     return;
   }
@@ -546,7 +554,7 @@ const handleInstallConfirm = async () => {
       seedScope: installForm.value.seedScope,
     });
     if (report.warnings?.length) {
-      ElMessage.warning(report.warnings.join('; '));
+      ElMessage.warning(formatThemeWarnings(report.warnings, t));
     }
     // 包 SHA-256：与上传安装同法（P3-1/H3），且市场路径已按下载授权校验过（D-K7）
     if (report.sha256) {
@@ -589,7 +597,7 @@ const handleSandboxTry = async (item: MarketItem) => {
   try {
     const result = await createThemeSandboxFromStore({ slug: item.slug });
     if (result.warnings?.length) {
-      ElMessage.warning(result.warnings.join('; '));
+      ElMessage.warning(formatThemeWarnings(result.warnings, t));
     }
     // 成功常驻通知带可用「打开沙箱」链接 + 行级种子失败明细延后一拍（S2 复合创建同款）
     ElNotification({
@@ -682,7 +690,7 @@ const handleMarketUpdateConfirm = async () => {
         @keyup.enter="fetchItems"
         @clear="fetchItems"
       />
-      <el-select v-model="kindFilter" style="width: 160px">
+      <el-select v-model="kindFilter" :empty-values="[undefined, null]" style="width: 160px">
         <el-option value="" :label="$t('marketplace.kind.all')" />
         <el-option value="full" :label="$t('marketplace.kind.full')" />
         <el-option value="data-only" :label="$t('marketplace.kind.dataOnly')" />
@@ -884,7 +892,7 @@ const handleMarketUpdateConfirm = async () => {
           <span class="ml-2 text-xs text-gray-400">{{ marketUpdateItem?.slug }}</span>
         </el-form-item>
         <el-form-item :label="$t('marketplace.update.installed')">
-          <span>{{ marketUpdateItem ? installedVersion(marketUpdateItem) : '' }}</span>
+          <span>{{ marketUpdateItem && installedVersion(marketUpdateItem) ? `v${installedVersion(marketUpdateItem)}` : '' }}</span>
         </el-form-item>
         <el-form-item :label="$t('marketplace.update.target')">
           <span>v{{ marketUpdateTarget }}</span>
@@ -985,7 +993,7 @@ const handleMarketUpdateConfirm = async () => {
             <span class="ml-1 text-xs text-gray-400">{{ purchaseItem?.slug }}</span>
           </el-descriptions-item>
           <el-descriptions-item :label="$t('marketplace.purchase.amount')">
-            <span class="font-medium text-orange-600">{{ formatAmount(purchaseStart.amountCents) }}</span>
+            <span class="font-medium text-warning">{{ formatAmount(purchaseStart.amountCents) }}</span>
           </el-descriptions-item>
           <el-descriptions-item :label="$t('marketplace.purchase.orderNo')">
             <span class="font-mono text-xs">{{ purchaseStart.orderNo }}</span>
@@ -1007,7 +1015,7 @@ const handleMarketUpdateConfirm = async () => {
                 {{ $t('marketplace.purchase.expiresAt', { time: formatExpiry(purchaseStart.expiresAt) }) }}
               </div>
             </template>
-            <div v-else class="text-xs text-red-500">{{ $t('marketplace.purchase.qrFailed') }}</div>
+            <div v-else class="text-xs text-danger">{{ $t('marketplace.purchase.qrFailed') }}</div>
           </template>
           <template v-else>
             <el-button type="primary" :icon="Link" @click="openPaymentPage">{{ $t('marketplace.purchase.goPay') }}</el-button>
@@ -1017,11 +1025,11 @@ const handleMarketUpdateConfirm = async () => {
             <el-icon class="is-loading"><Refresh /></el-icon>
             {{ $t('marketplace.purchase.waiting') }}
           </div>
-          <div v-if="purchaseMessage" class="mt-2 text-xs text-orange-600">{{ purchaseMessage }}</div>
+          <div v-if="purchaseMessage" class="mt-2 text-xs text-warning">{{ purchaseMessage }}</div>
         </div>
         <div class="mt-3 text-xs text-gray-500">
           {{ $t('marketplace.purchase.agreement') }}
-          <a v-if="storefrontItemUrl(purchaseItem)" :href="storefrontItemUrl(purchaseItem)" target="_blank" rel="noopener" class="text-primary">
+          <a :href="THEME_LICENSE_AGREEMENT_URL" target="_blank" rel="noopener" class="text-primary">
             {{ $t('marketplace.purchase.agreement.link') }}
           </a>
         </div>

@@ -81,6 +81,8 @@ public class GroupService {
         deleteListeners.forEach(it -> it.preGroupDelete(id));
         // 投稿用户组行随用户组删除（栏目侧配置，无监听器）
         groupContributeMapper.deleteByGroupId(id);
+        // 浏览权限行（各站点的栏目浏览权限）同样随用户组删除：外键 fk_groupaccess_group 不级联，留着行会删不掉用户组
+        groupAccessMapper.deleteByGroupId(id, null);
         return mapper.delete(id);
     }
 

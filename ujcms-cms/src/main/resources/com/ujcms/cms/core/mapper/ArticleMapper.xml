@@ -90,6 +90,11 @@
         order by t.id_
     </select>
     <!-- 全站可收录文章的修改时间，按 id_ 升序：索引文件按页切片求每页 lastmod（plan.md D5）；单列结果，各库可移植 -->
+    <select id="selectModified" resultType="java.time.OffsetDateTime">
+        select t.modified_
+        from ujcms_article t
+        where t.id_ = #{id,jdbcType=BIGINT}
+    </select>
     <select id="listModifiedForSitemap" resultType="java.time.OffsetDateTime">
         select t.modified_
         from ujcms_article t
@@ -159,19 +164,28 @@
         <include refid="Column_List" />
         from ujcms_article t
         join (
-            select at.article_id_, min(at.order_) as min_order
+            <!-- own_order：文章在本专题自己的排序（专题“文章”页签的编排），下级专题的文章排在其后 -->
+            select at.article_id_, min(at.order_) as min_order,
+                   min(case when at.topic_id_ = #{topicId,jdbcType=BIGINT} then at.order_ end) as own_order
             from ujcms_article_topic at
             join ujcms_topic_tree tt on tt.descendant_id_ = at.topic_id_
             where tt.ancestor_id_ = #{topicId,jdbcType=BIGINT}
             group by at.article_id_
         ) at on at.article_id_ = t.id_
-        <if test="status != null and !status.isEmpty()">
-            where t.status_ in
-            <foreach item="item" collection="status" open="(" separator="," close=")">
-                #{item}
-            </foreach>
-        </if>
-        order by at.min_order asc, t.id_ desc
+        <where>
+            <if test="status != null and !status.isEmpty()">
+                t.status_ in
+                <foreach item="item" collection="status" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 前台浏览权限：只取该用户组可以浏览的栏目里的文章 -->
+            <if test="browseGroupId != null">
+                and t.channel_id_ in (select ga.channel_id_ from ujcms_group_access ga
+                where ga.group_id_ = #{browseGroupId,jdbcType=BIGINT})
+            </if>
+        </where>
+        order by case when at.own_order is null then 1 else 0 end, coalesce(at.own_order, at.min_order), t.id_ desc
     </select>
     <select id="existsByChannelId" resultType="int">
         select case
@@ -193,6 +207,16 @@
                    else 0
                    end as non_zero_exists
     </select>
+  <select id="existsByOrgId" resultType="int">
+    select case
+             when exists(
+               select *
+               from ujcms_article t
+               where t.org_id_ = #{orgId}
+             ) then 1
+             else 0
+             end as non_zero_exists
+  </select>
   <select id="existsByUserId" resultType="int">
     select case
              when exists(
@@ -328,6 +352,29 @@
     <sql id="selectAllSelect" />
     <sql id="selectAllJoin" />
     <sql id="selectAllWhere">
+        <!-- 栏目范围有两种写法，由 ArticleService 按情况选用（它的“栏目范围”一节）：
+             channelIds 是已经展开的栏目ID，直接比较栏目列，能用上以 channel_id_ 开头的联合索引；
+             channelAncestorIds 经栏目树子查询，栏目很多、或一条语句既要排序又跨多个栏目时使用 -->
+        <if test="channelIds != null">
+            <choose>
+                <when test="channelIds.size() &gt; 0">
+                    and t.channel_id_ in
+                    <foreach close=")" collection="channelIds" item="item" open="(" separator=",">
+                        #{item}
+                    </foreach>
+                </when>
+                <otherwise>
+                    and 1=2
+                </otherwise>
+            </choose>
+        </if>
+        <!-- 只在候选文章里查：多栏目合并取数、排行列表缓存命中时的第二步 -->
+        <if test="candidateIds != null">
+            and t.id_ in
+            <foreach close=")" collection="candidateIds" item="item" open="(" separator=",">
+                #{item}
+            </foreach>
+        </if>
         <if test="channelAncestorIds != null">
             <choose>
                 <when test="channelAncestorIds.size() &gt; 0">
@@ -601,6 +648,23 @@
       and t.id_ &lt;&gt; #{excludeId,jdbcType=BIGINT}
       </if>
     for update
+  </select>
+  <select id="existsByStaticPath" resultType="int" useCache="false">
+    select case
+               when exists(
+                       select *
+                       from ujcms_article t
+                       join ujcms_article_ext e on e.id_ = t.id_
+                       where e.article_static_path_ = #{path,jdbcType=VARCHAR}
+                         and t.site_id_ = #{siteId,jdbcType=BIGINT}
+                         and t.status_ &lt;&gt; 20
+                         <if test="familyId != null">
+                         and t.id_ &lt;&gt; #{familyId,jdbcType=BIGINT}
+                         and (t.src_id_ is null or t.src_id_ &lt;&gt; #{familyId,jdbcType=BIGINT})
+                         </if>
+                   ) then 1
+               else 0
+               end as non_zero_exists
   </select>
   <select id="existsBySlug" resultType="int" useCache="false">
     select case

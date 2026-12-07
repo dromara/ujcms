@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.generator;
 
+import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Task;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.TaskService;
@@ -9,6 +10,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 /**
  * Lucene 生成器
@@ -41,7 +44,7 @@ public class LuceneGenerator extends AbstractGenerator {
      */
     public void reindexChannel(Long taskSiteId, Long taskUserId, String taskName, Long channelId) {
         execute(taskSiteId, taskUserId, taskName, Task.TYPE_LUCENE, true, taskId ->
-                handleArticle(taskId, null, channelId, article -> articleLucene.update(EsArticle.of(article))));
+                handleArticles(taskId, null, channelId, true, list -> articleLucene.updateAll(toEsArticles(list))));
     }
 
     private void doReindex(Long taskId, @Nullable Long siteId) {
@@ -50,6 +53,11 @@ public class LuceneGenerator extends AbstractGenerator {
         } else {
             articleLucene.deleteAll();
         }
-        handleArticle(taskId, siteId, article -> articleLucene.save(EsArticle.of(article)));
+        // 与保存时的单篇索引同一范围：任何状态都写进去（标题查重要查到草稿、待审核的）；前台检索默认只取已发布的
+        handleArticles(taskId, siteId, null, true, list -> articleLucene.saveAll(toEsArticles(list)));
+    }
+
+    private static List<EsArticle> toEsArticles(List<Article> list) {
+        return list.stream().map(EsArticle::of).toList();
     }
 }

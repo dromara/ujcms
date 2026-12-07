@@ -44,19 +44,37 @@ class ThemeFileWatcherTest {
     void compositionFileChangeTriggersWatcherRescan() throws IOException {
         Path pagesDir = templatesRoot.resolve("1/liquid-default/pages");
         Files.createDirectories(pagesDir);
-
-        ManifestService manifestService = mock(ManifestService.class);
-        ThemeDirScanner scanner = mock(ThemeDirScanner.class);
-        when(scanner.resolveTemplatesRoot()).thenReturn(templatesRoot.toFile());
-
-        watcher = new ThemeFileWatcher(manifestService, scanner, new ThemeLifecycleLock(), true);
-        watcher.start();
+        ManifestService manifestService = startWatcher();
 
         Files.writeString(pagesDir.resolve("home.manifest.json"),
                 "{ \"name\": \"home\", \"template\": \"index\", \"slots\": {} }");
 
         verify(manifestService, timeout(AWAIT_MILLIS))
                 .scanAll(eq(RegistryReload.SOURCE_WATCHER), isNull());
+    }
+
+    @Test
+    @Timeout(40)
+    void directoryBeyondRegistrationLimitLeavesWatcherListening() throws IOException {
+        Path shapes = Files.createDirectories(templatesRoot.resolve("1/acme/shapes"));
+        ManifestService manifestService = startWatcher();
+
+        // Both events arrive on the same watched directory. Only the JSON file triggers a scan.
+        Files.createDirectory(shapes.resolve("drafts"));
+        Files.writeString(shapes.resolve("notice.json"), "{ \"name\": \"Notice\", \"version\": \"1.0.0\" }");
+
+        verify(manifestService, timeout(AWAIT_MILLIS))
+                .scanAll(eq(RegistryReload.SOURCE_WATCHER), isNull());
+    }
+
+    private ManifestService startWatcher() {
+        ManifestService manifestService = mock(ManifestService.class);
+        ThemeDirScanner scanner = mock(ThemeDirScanner.class);
+        when(scanner.resolveTemplatesRoot()).thenReturn(templatesRoot.toFile());
+
+        watcher = new ThemeFileWatcher(manifestService, scanner, new ThemeLifecycleLock(), true);
+        watcher.start();
+        return manifestService;
     }
 
     @Test

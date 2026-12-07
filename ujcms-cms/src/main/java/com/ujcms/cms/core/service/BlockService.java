@@ -2,9 +2,11 @@ package com.ujcms.cms.core.service;
 
 import com.ujcms.common.web.exception.Http400Exception;
 import com.github.pagehelper.page.PageMethod;
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.domain.Block;
 import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.generated.GeneratedBlock;
+import com.ujcms.cms.core.domain.generated.GeneratedBlockItem;
 import com.ujcms.cms.core.listener.ModelDeleteListener;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
 import com.ujcms.cms.core.mapper.BlockItemMapper;
@@ -32,13 +34,18 @@ public class BlockService implements ModelDeleteListener, SiteDeleteListener {
     private final BlockMapper mapper;
     private final ModelService modelService;
     private final SnowflakeSequence snowflakeSequence;
+    private final AttachmentService attachmentService;
+    private final CompositionCacheSync cacheSync;
 
     public BlockService(BlockItemMapper itemMapper, BlockMapper mapper, ModelService modelService,
-                        SnowflakeSequence snowflakeSequence) {
+                        SnowflakeSequence snowflakeSequence, AttachmentService attachmentService,
+                        CompositionCacheSync cacheSync) {
         this.itemMapper = itemMapper;
         this.mapper = mapper;
         this.modelService = modelService;
         this.snowflakeSequence = snowflakeSequence;
+        this.attachmentService = attachmentService;
+        this.cacheSync = cacheSync;
     }
 
     /**
@@ -84,7 +91,12 @@ public class BlockService implements ModelDeleteListener, SiteDeleteListener {
 
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
-        itemMapper.deleteByBlockId(id);
+        if (itemMapper.deleteByBlockId(id) > 0) {
+            // 区块项成批删除，不经 BlockItemService 逐条删除引用
+            attachmentService.deleteOrphanRefers(GeneratedBlockItem.TABLE_NAME);
+            // 绑定这个区块的页面组件不再显示它的区块项（与区块项的增删改一样清除组件解析缓存）
+            cacheSync.invalidateAll("block-item");
+        }
         return mapper.delete(id);
     }
 
@@ -111,8 +123,8 @@ public class BlockService implements ModelDeleteListener, SiteDeleteListener {
         return PageMethod.offsetPage(offset, limit, false).doSelectPage(() -> selectList(args));
     }
 
-    public boolean existsByAlias(String alias, @Nullable Long siteId) {
-        return mapper.existsByAlias(alias, siteId) > 0;
+    public boolean existsByAlias(String alias, @Nullable Long siteId, @Nullable Long excludeId) {
+        return mapper.existsByAlias(alias, siteId, excludeId) > 0;
     }
 
     /**

@@ -1,3 +1,4 @@
+import { inBackground } from '@/utils/request';
 import { onBeforeUnmount } from 'vue';
 
 /**
@@ -43,7 +44,7 @@ export function usePreviewTokenHeartbeat(options: { isBusy: () => boolean; renew
   /** 当前令牌是否仍可用（含安全余量）：导航重写复用旧令牌前的检查——过期令牌拼出的地址会落到已发布页 + 死桥。 */
   const isFresh = (safetyMs = 10_000): boolean => expiresAt !== 0 && Date.now() < expiresAt - safetyMs;
 
-  const timer = window.setInterval(check, CHECK_MS);
+  const timer = window.setInterval(() => inBackground(check), CHECK_MS);
   document.addEventListener('visibilitychange', check);
   window.addEventListener('focus', check);
 

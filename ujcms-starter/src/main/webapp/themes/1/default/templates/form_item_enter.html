@@ -24,6 +24,7 @@
     <span>${formType.name} #${form.id}</span>
   </h1>
 
+  [#-- 公开页面只展示可以公开的内容：联系电话、电子邮箱打码，不显示地址。完整内容在后台表单管理里查看 --]
   <dl class="grid grid-cols-1 sm:grid-cols-[8rem_1fr] gap-y-2 text-sm rounded border border-slate-200 bg-white p-4">
     <dt class="font-semibold text-slate-600">姓名</dt>
     <dd class="text-slate-800">${form.customs['name']}</dd>
@@ -34,14 +35,11 @@
     <dt class="font-semibold text-slate-600">出生日期</dt>
     <dd class="text-slate-800">[#if form.customs['birthday']??]${format(form.customs['birthday'], 'yyyy-MM-dd')}[/#if]</dd>
 
-    <dt class="font-semibold text-slate-600">地址</dt>
-    <dd class="text-slate-800">${form.customs['address']}</dd>
-
     <dt class="font-semibold text-slate-600">联系电话</dt>
-    <dd class="text-slate-800">${form.customs['phone']}</dd>
+    <dd class="text-slate-800">${(form.customs['phone']!'')?replace('^(.{3}).+(.{4})$', '$1****$2', 'r')}</dd>
 
     <dt class="font-semibold text-slate-600">电子邮箱</dt>
-    <dd class="text-slate-800 break-all">${form.customs['email']}</dd>
+    <dd class="text-slate-800 break-all">${(form.customs['email']!'')?replace('^(.).*@', '$1***@', 'r')}</dd>
 
     <dt class="font-semibold text-slate-600">提交时间</dt>
     <dd class="text-slate-500">${format(form.created, 'yyyy-MM-dd HH:mm')}</dd>

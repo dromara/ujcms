@@ -11,6 +11,7 @@
     <result column="duration_" jdbcType="INTEGER" property="duration" />
     <result column="date_string_" jdbcType="VARCHAR" property="dateString" />
     <result column="period_" jdbcType="SMALLINT" property="period" />
+    <result column="visit_count_" jdbcType="BIGINT" property="visitCount" />
   </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.ext.domain.VisitTrend" />
     <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.ext.domain.VisitTrend" />
 
@@ -21,7 +22,8 @@
                SUM(t.ip_count_)     AS ip_count_,
                SUM(t.nv_count_)     AS nv_count_,
                SUM(t.bounce_count_) AS bounce_count_,
-               SUM(t.duration_)     AS duration_
+               SUM(t.duration_)     AS duration_,
+               SUM(t.visit_count_)  AS visit_count_
         FROM ujcms_visit_trend t
         WHERE t.period_ = #{period}
           AND t.date_string_ &gt;= #{begin}
@@ -31,14 +33,14 @@
 
     <insert id="insertBatch">
         insert into ujcms_visit_trend (id_, site_id_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_,
-        duration_, date_string_, period_)
+        duration_, date_string_, period_, visit_count_)
         values
         <foreach collection="list" item="item" separator=",">
             (#{item.id,jdbcType=BIGINT}, #{item.siteId,jdbcType=BIGINT}, #{item.pvCount,jdbcType=BIGINT},
             #{item.uvCount,jdbcType=BIGINT}, #{item.ipCount,jdbcType=BIGINT}, #{item.nvCount,jdbcType=BIGINT},
             #{item.bounceCount,jdbcType=INTEGER}, #{item.duration,jdbcType=INTEGER},
             #{item.dateString,jdbcType=VARCHAR},
-            #{item.period,jdbcType=SMALLINT})
+            #{item.period,jdbcType=SMALLINT}, #{item.visitCount,jdbcType=BIGINT})
         </foreach>
     </insert>
 
@@ -87,7 +89,8 @@
       bounce_count_ = #{bounceCount,jdbcType=INTEGER},
       duration_ = #{duration,jdbcType=INTEGER},
       date_string_ = #{dateString,jdbcType=VARCHAR},
-      period_ = #{period,jdbcType=SMALLINT}
+      period_ = #{period,jdbcType=SMALLINT},
+      visit_count_ = #{visitCount,jdbcType=BIGINT}
     where id_ = #{id,jdbcType=BIGINT}
   </update><update id="updateBase" parameterType="com.ujcms.cms.ext.domain.VisitTrend">
     update ujcms_visit_trend
@@ -99,11 +102,12 @@
       bounce_count_ = #{bounceCount,jdbcType=INTEGER},
       duration_ = #{duration,jdbcType=INTEGER},
       date_string_ = #{dateString,jdbcType=VARCHAR},
-      period_ = #{period,jdbcType=SMALLINT}
+      period_ = #{period,jdbcType=SMALLINT},
+      visit_count_ = #{visitCount,jdbcType=BIGINT}
     where id_ = #{id,jdbcType=BIGINT}
   </update><insert id="insert" parameterType="com.ujcms.cms.ext.domain.VisitTrend">
-    insert into ujcms_visit_trend (id_, site_id_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_, duration_, date_string_, period_)
-    values (#{id,jdbcType=BIGINT}, #{siteId,jdbcType=BIGINT}, #{pvCount,jdbcType=BIGINT}, #{uvCount,jdbcType=BIGINT}, #{ipCount,jdbcType=BIGINT}, #{nvCount,jdbcType=BIGINT}, #{bounceCount,jdbcType=INTEGER}, #{duration,jdbcType=INTEGER}, #{dateString,jdbcType=VARCHAR}, #{period,jdbcType=SMALLINT})
+    insert into ujcms_visit_trend (id_, site_id_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_, duration_, date_string_, period_, visit_count_)
+    values (#{id,jdbcType=BIGINT}, #{siteId,jdbcType=BIGINT}, #{pvCount,jdbcType=BIGINT}, #{uvCount,jdbcType=BIGINT}, #{ipCount,jdbcType=BIGINT}, #{nvCount,jdbcType=BIGINT}, #{bounceCount,jdbcType=INTEGER}, #{duration,jdbcType=INTEGER}, #{dateString,jdbcType=VARCHAR}, #{period,jdbcType=SMALLINT}, #{visitCount,jdbcType=BIGINT})
   </insert><sql id="Column_List">
-    t.id_, t.site_id_, t.pv_count_, t.uv_count_, t.ip_count_, t.nv_count_, t.bounce_count_, t.duration_, t.date_string_, t.period_
+    t.id_, t.site_id_, t.pv_count_, t.uv_count_, t.ip_count_, t.nv_count_, t.bounce_count_, t.duration_, t.date_string_, t.period_, t.visit_count_
   </sql></mapper>

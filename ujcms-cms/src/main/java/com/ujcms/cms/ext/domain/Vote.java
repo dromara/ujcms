@@ -1,5 +1,6 @@
 package com.ujcms.cms.ext.domain;
 
+import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonView;
@@ -22,14 +23,14 @@ import java.util.List;
 public class Vote extends GeneratedVote implements OrderEntity {
 
     /**
-     * 总票数
+     * 总票数：各选项得票数之和
      */
     public int getTotal() {
         return getOptions().stream().mapToInt(GeneratedVoteOption::getCount).sum();
     }
 
     /**
-     * 状态
+     * 状态(0:正常,1:未启用,2:未开始,3:已结束)。按是否启用和开始、结束日期实时计算
      */
     public short getStatus() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -44,6 +45,10 @@ public class Vote extends GeneratedVote implements OrderEntity {
         }
     }
 
+    /**
+     * 投票选项列表，按排列顺序
+     */
+    @Valid
     @JsonView(Views.Whole.class)
     private List<VoteOption> options = new ArrayList<>();
 

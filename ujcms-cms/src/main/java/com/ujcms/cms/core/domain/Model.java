@@ -2,12 +2,17 @@ package com.ujcms.cms.core.domain;
 
 import static com.ujcms.cms.core.domain.support.EntityConstants.SCOPE_GLOBAL;
 import static com.ujcms.cms.core.support.Constants.MAPPER;
-import static java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +24,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
+import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
 import com.ujcms.cms.core.security.PolicyTier;
 import org.jspecify.annotations.Nullable;
@@ -53,20 +59,40 @@ public class Model extends GeneratedModel {
         return getScope() == SCOPE_GLOBAL;
     }
 
-    private static void assembleNumber(Map<String, Object> assembled, @Nullable Integer precision,
-                                       String name, Object value) {
+    /**
+     * 计数器、滑块的值。保存时（{@code strict}）：有精度的按精度四舍五入存为小数，没有精度（或为 0）的须为整数，
+     * 不是数字、要整数却有小数的报 400。读取时原样取出：库里已有的值（如先存了小数、后来清空了精度）照常可读
+     */
+    private static void assembleNumber(Map<String, Object> assembled, Field field, String name,
+                                       @Nullable Object value, boolean strict) {
+        if (!(value instanceof Number) && !(value instanceof String)) {
+            return;
+        }
+        if (value instanceof String string && string.isBlank()) {
+            return;
+        }
+        String label = StringUtils.defaultIfBlank(field.getName(), name);
+        BigDecimal number;
+        try {
+            number = value instanceof BigDecimal decimal ? decimal : new BigDecimal(value.toString().trim());
+        } catch (NumberFormatException e) {
+            if (strict) {
+                throw new Http400Exception("error.model.fieldNumberInvalid", label);
+            }
+            return;
+        }
+        Integer precision = field.getPrecision();
         if (precision != null && precision > 0) {
-            if (value instanceof BigDecimal) {
-                assembled.put(name, value);
-            } else if (value instanceof Number || value instanceof String) {
-                assembled.put(name, new BigDecimal(value.toString()));
+            assembled.put(name, strict ? number.setScale(precision, RoundingMode.HALF_UP) : number);
+            return;
+        }
+        try {
+            assembled.put(name, number.longValueExact());
+        } catch (ArithmeticException e) {
+            if (strict) {
+                throw new Http400Exception("error.model.fieldIntegerRequired", label);
             }
-        } else {
-            if (value instanceof Long) {
-                assembled.put(name, value);
-            } else if (value instanceof Number || value instanceof String) {
-                assembled.put(name, Long.valueOf(value.toString()));
-            }
+            assembled.put(name, number);
         }
     }
 
@@ -79,14 +105,24 @@ public class Model extends GeneratedModel {
         }
         if (valueKey instanceof List) {
             List<?> listKey = (List<?>) valueKey;
-            assembled.put(nameKey, listKey.stream().filter(Objects::nonNull).map(val -> {
-                if (DATA_TYPE_NUMBER.equals(dataType)) {
-                    return Long.valueOf(val.toString());
-                } else {
-                    return val.toString();
-                }
-            }).toList());
+            assembled.put(nameKey, listKey.stream().filter(Objects::nonNull).map(val -> dictKey(dataType, val))
+                    .toList());
         }
+    }
+
+    /**
+     * 字典键：数字型字典转成 Long。转不了的（字段改绑到数字型字典之前存下的字符串键）按原样保留，
+     * 不在读取时抛异常——否则这一个值让读取该对象的页面、接口全部出错
+     */
+    private static Object dictKey(String dataType, Object value) {
+        if (DATA_TYPE_NUMBER.equals(dataType)) {
+            try {
+                return Long.valueOf(value.toString().trim());
+            } catch (NumberFormatException e) {
+                return value.toString();
+            }
+        }
+        return value.toString();
     }
 
     private static void assembleSelect(Map<String, Object> assembled, String dataType,
@@ -95,11 +131,7 @@ public class Model extends GeneratedModel {
             assembled.put(name, string);
         }
         if (valueKey instanceof String || valueKey instanceof Number) {
-            if (DATA_TYPE_NUMBER.equals(dataType)) {
-                assembled.put(nameKey, Long.valueOf(valueKey.toString()));
-            } else {
-                assembled.put(nameKey, valueKey.toString());
-            }
+            assembled.put(nameKey, dictKey(dataType, valueKey));
         }
     }
 
@@ -107,12 +139,39 @@ public class Model extends GeneratedModel {
         if (value instanceof OffsetDateTime) {
             assembled.put(name, value);
         } else if (value instanceof String string) {
-            assembled.put(name, ISO_OFFSET_DATE_TIME.parse(string, OffsetDateTime::from));
+            if (!string.isBlank()) {
+                assembled.put(name, parseDate(string.trim()));
+            }
         } else if (value instanceof Number number) {
             assembled.put(name, OffsetDateTime.ofInstant(
                     Instant.ofEpochSecond(number.longValue()), ZoneId.systemDefault()));
         }
     }
+
+    /**
+     * 解析日期字段的字符串值：带时区的完整时间（控制台的日期选择器），以及前台表单 {@code <input type="date">} 的
+     * {@code 2026-11-18}、{@code <input type="datetime-local">} 的 {@code 2026-11-18T09:30}（按服务器时区）
+     */
+    static OffsetDateTime parseDate(String text) {
+        try {
+            if (text.length() <= DATE_ONLY_LENGTH) {
+                return LocalDate.parse(text).atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
+            }
+            TemporalAccessor parsed = DateTimeFormatter.ISO_DATE_TIME.parseBest(text, OffsetDateTime::from,
+                    LocalDateTime::from);
+            if (parsed instanceof OffsetDateTime offsetDateTime) {
+                return offsetDateTime;
+            }
+            return ((LocalDateTime) parsed).atZone(ZoneId.systemDefault()).toOffsetDateTime();
+        } catch (DateTimeParseException e) {
+            throw new Http400Exception("Invalid date value: " + text);
+        }
+    }
+
+    /**
+     * {@code yyyy-MM-dd} 的长度
+     */
+    private static final int DATE_ONLY_LENGTH = 10;
 
     private static void assembleBoolean(Map<String, Object> assembled, String name, Object value) {
         if (value instanceof Boolean bool) {
@@ -124,7 +183,17 @@ public class Model extends GeneratedModel {
         }
     }
 
+    /**
+     * 读取自定义字段的值：按字段类型转换，库里已有的值照常可读
+     */
     public Map<String, Object> assembleMap(Map<String, Object> map) {
+        return assembleMap(map, false);
+    }
+
+    /**
+     * @param strict 保存时为 {@code true}：数字按字段的精度校验、取舍
+     */
+    private Map<String, Object> assembleMap(Map<String, Object> map, boolean strict) {
         Map<String, Model.Field> fieldMap = getFieldMap();
         Map<String, Object> assembled = new HashMap<>(16);
         for (Map.Entry<String, Model.Field> entry : fieldMap.entrySet()) {
@@ -137,7 +206,7 @@ public class Model extends GeneratedModel {
             Object valueKey = map.get(nameKey);
             switch (type) {
                 case Model.TYPE_NUMBER,Model.TYPE_SLIDER:
-                    assembleNumber(assembled, field.getPrecision(), name, value);
+                    assembleNumber(assembled, field, name, value, strict);
                     break;
                 case Model.TYPE_DATE:
                     assembleDate(assembled, name, value);
@@ -174,7 +243,7 @@ public class Model extends GeneratedModel {
     }
 
     public Map<String, Object> sanitizeMap(Map<String, Object> map, HtmlSanitizeService sanitizeService) {
-        Map<String, Object> assembledMap = assembleMap(map);
+        Map<String, Object> assembledMap = assembleMap(map, true);
         for (Field field : getFieldList()) {
             if (TYPE_RICH_EDITOR.equals(field.getType())) {
                 String code = field.getCode();
@@ -279,20 +348,49 @@ public class Model extends GeneratedModel {
     }
 
     public static final class Field {
+        /**
+         * 字段代码：模板和接口里读取字段用的名字，即 `customs` 中的键，如 `price`。选项类字段的键值另存在“代码 + Key”下，如 `typeKey`
+         */
         private String code = "";
+        /**
+         * 字段名称：编辑页上显示的标签
+         */
         private String name = "";
+        /**
+         * 字段类型：`text` 单行文本、`textarea` 多行文本、`number` 计数器、`slider` 滑块、`date` 日期选择器、`color` 颜色选择器、
+         * `radio` 单选框组、`checkbox` 多选框组、`select` 下拉单选、`multipleSelect` 下拉多选、`switch` 开关、
+         * `imageUpload` 图片上传、`videoUpload` 视频上传、`audioUpload` 音频上传、`fileUpload` 文件上传、`richEditor` 富文本编辑器
+         */
         private String type = "";
+        /**
+         * 数据类型：`string` 字符串、`number` 整型。计数器、滑块为 `number`；选项类字段随所绑定的字典类型，为 `number` 时键值（`代码Key`）是数字
+         */
         private String dataType = DATA_TYPE_STRING;
         private String luceneField = "";
+        /**
+         * 是否大字段：值单独存放，适合长文本，富文本编辑器字段新加时默认开启。模板标签和公开接口不能按大字段筛选、排序
+         */
         private boolean clob = false;
+        /**
+         * 列表中显示：控制台的文章列表、表单列表是否默认显示这一列。只对文章模型和表单模型有效
+         */
         private boolean showInList = false;
         /** 必填：控制台编辑器按它校验；文章批量导入对可导入的字段同样要求 */
         private boolean required = false;
+        /**
+         * 精度：计数器字段保存的小数位数，0～4。大于 0 时按这个位数的小数保存；为空或 0 时只能是整数
+         */
         @Nullable
         private Integer precision;
+        /**
+         * 字典类型ID：单选框组、多选框组、下拉单选、下拉多选的选项取自这个字典类型；其它类型为空
+         */
         @Nullable
         private Long dictTypeId;
         /** HTML 清理策略层级（见 {@link PolicyTier}，不区分大小写）。仅对富文本字段有效，为空时默认 RICH。 */
+        @Schema(description = "HTML 过滤策略，只对富文本编辑器字段有效，保存时按它清理 HTML：`rich` 富文本（最宽松）、"
+                + "`basic` 基础（只保留基本格式、链接和图片）、`strict` 严格（只保留基本格式和 nofollow 链接），不区分大小写。"
+                + "为空或无法识别时按 `rich`")
         @Nullable
         private String policy;
 
@@ -350,6 +448,7 @@ public class Model extends GeneratedModel {
          * Lucene 索引字段名（内部检索实现细节）。仅在详情/后台视图暴露，匿名公开的
          * {@code /api/model} 列表与详情（{@code @JsonView(Views.List)}）不返回。
          */
+        @Schema(description = "全文检索的索引字段名。保留属性，目前不使用，值为空字符串；模型列表与模型详情接口不返回")
         @JsonView(Views.Whole.class)
         public String getLuceneField() {
             return luceneField;

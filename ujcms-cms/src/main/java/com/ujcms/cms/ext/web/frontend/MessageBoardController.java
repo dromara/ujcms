@@ -7,7 +7,6 @@ import com.ujcms.cms.core.web.support.FrontendController;
 import com.ujcms.cms.ext.domain.MessageBoard;
 import com.ujcms.cms.ext.service.MessageBoardService;
 import com.ujcms.common.web.exception.Http401Exception;
-import com.ujcms.common.web.exception.Http403Exception;
 import com.ujcms.common.web.exception.Http404Exception;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -49,17 +48,21 @@ public class MessageBoardController {
     public String show(Site site, @PathVariable Long id, Map<String, Object> modelMap) {
         validateEnabled(site);
         MessageBoard messageBoard = service.select(id);
-        // 前台只允许查看已审核且公开的留言
-        if (messageBoard == null || !messageBoard.isDisplayable()) {
+        // 前台只允许查看已审核且公开的留言；不公开的只有留言人自己能打开（“我的留言”列表里列出了它）
+        if (messageBoard == null || !messageBoard.isDisplayableTo(Contexts.findCurrentUser())) {
             throw new Http404Exception(MessageBoard.NOT_FOUND + id);
         }
         modelMap.put("messageBoard", messageBoard);
         return site.assembleTemplate(TEMPLATE_ITEM);
     }
 
+    /**
+     * 站点关闭了留言板时按页面不存在处理（404），与依申请公开、领导信箱、在线访谈等关闭的功能一致。
+     * 不用 403：它是 Spring Security 的拒绝访问，未登录的访客会被转去登录页
+     */
     private void validateEnabled(Site site) {
         if (!site.getMessageBoard().isEnabled()) {
-            throw new Http403Exception("MessageBoard is not enabled.");
+            throw new Http404Exception("MessageBoard is not enabled.");
         }
     }
 

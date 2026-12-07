@@ -1,20 +1,27 @@
+[#-- RSS 2.0：pubDate 按 RFC 822 输出（星期可省略），月份英文名按数字映射，不依赖请求 Locale；
+     语言取站点的语言；摘要按 XML 转义输出，不用 CDATA（有的阅读器把 CDATA 里的实体原样显示）；
+     author 只在文章填了作者时输出 --]
 [#escape x as (x)!?xml]
+[#assign months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']/]
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0">
   <channel>
     <title>${site.title}</title>
-    <description>${site.title}</description>
     <link>${site.fullUrl}</link>
-    <copyright>Copyright ${.now?string('yyyy')} ${site.domain}. All Rights Reserved.</copyright>
-    <language>zh-cn</language>
+    <description>${site.seoDescription!site.title}</description>
+    <language>${site.langTag}</language>
+    <copyright>Copyright ${.now?string('yyyy')} ${site.name}. All Rights Reserved.</copyright>
+    <generator>UJCMS</generator>
     [@ArticleList limit='100'; list]
       [#list list as article]
         <item>
           <title>${article.title}</title>
           <link>${article.fullUrl}</link>
-          <pubDate>${format(article.publishDate, 'yyyy-MM-dd HH:mm:ss')}</pubDate>
-          <description><![CDATA[${article.description}]]></description>
-          <author>${site.domain}</author>
+          <guid isPermaLink="true">${article.fullUrl}</guid>
+          <pubDate>${format(article.publishDate, 'dd')} ${months[format(article.publishDate, 'M')?number - 1]} ${format(article.publishDate, 'yyyy HH:mm:ss Z')}</pubDate>
+          [#if article.channel??]<category>${article.channel.name}</category>[/#if]
+          [#if article.author?has_content]<author>${article.author}</author>[/#if]
+          <description>${article.description!''}</description>
         </item>
       [/#list]
     [/@ArticleList]

@@ -133,7 +133,7 @@ const handleBeforeSubmit = (formValues: any) => {
         <el-col :span="12">
           <el-form-item prop="phone">
             <template #label><label-tip message="messageBoard.phone" /></template>
-            <el-input v-model="values.phone" maxlength="30"></el-input>
+            <el-input v-model="values.phone" maxlength="50"></el-input>
           </el-form-item>
         </el-col>
         <el-col :span="12">

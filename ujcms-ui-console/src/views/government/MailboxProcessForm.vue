@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { perm } from '@/stores/useCurrentUser';
+import { useCurrentSiteStore } from '@/stores/currentSiteStore';
 import { queryMailbox, acceptMailbox, rejectMailbox, replyMailbox } from '@/api/interaction';
 import Tinymce from '@/components/Tinymce';
 import LabelTip from '@/components/LabelTip.vue';
@@ -13,6 +14,8 @@ const props = defineProps({ modelValue: { type: Boolean, required: true }, beanI
 const emit = defineEmits({ 'update:modelValue': null, finished: null });
 
 const { t } = useI18n();
+const currentSiteStore = useCurrentSiteStore();
+const handlingDays = computed<number>(() => currentSiteStore.currentSite?.mailbox?.handlingDays ?? 7);
 const form = ref<any>();
 const bean = ref<any>({});
 const values = ref<any>({});
@@ -87,7 +90,7 @@ const handleSubmit = () => {
         </el-radio-group>
       </el-form-item>
       <template v-if="action === 'accept'">
-        <p class="text-sm text-gray-secondary">{{ $t('mailbox.op.accept.confirm') }}</p>
+        <p class="text-sm text-gray-secondary">{{ $t('mailbox.op.accept.confirm', { days: handlingDays }) }}</p>
       </template>
       <template v-else-if="action === 'reject'">
         <el-form-item prop="rejectText" :rules="{ required: true, message: () => $t('v.required') }">

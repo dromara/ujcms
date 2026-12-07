@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.Article;
@@ -67,7 +68,7 @@ class ArticleExtendedChannelsTest {
                 mock(ArticleI18nMapper.class), mock(ArticleI18nAnchorService.class), mock(TopicService.class),
                 mock(AttachmentService.class), mock(SnowflakeSequence.class),
                 new SlugGenerator(mock(SiteMapper.class)),
-                mock(ContentStatEvictor.class), mock(SiteMapper.class));
+                mock(ContentStatEvictor.class), mock(SiteMapper.class), mock(StaticPathGuard.class));
     }
 
     private static Article child(long id, long channelId, short type) {
@@ -163,6 +164,34 @@ class ArticleExtendedChannelsTest {
         inOrder.verify(mapper).listBySrcId(ARTICLE);
         verify(mapper, never()).delete(anyLong());
         verify(mapper, never()).insert(any(Article.class));
+    }
+
+    @Test
+    void publishingTheSourcePublishesItsDraftChildrenOutsideReviewChannels() {
+        // 源文章还是草稿时建的扩展栏目子行是草稿（D072）；源文章公开时一并公开，有审核流程的栏目里的留作草稿
+        Article src = new Article();
+        src.setId(ARTICLE);
+        src.setSiteId(SITE);
+        src.setChannelId(5L);
+        src.setStatus(Article.STATUS_PUBLISHED);
+        when(mapper.select(ARTICLE)).thenReturn(src);
+        Article plain = child(2L, 10L, Article.TYPE_REFER);
+        plain.setStatus(Article.STATUS_DRAFT);
+        Article reviewed = child(3L, 11L, Article.TYPE_REFER);
+        reviewed.setStatus(Article.STATUS_DRAFT);
+        when(mapper.listBySrcId(ARTICLE)).thenReturn(List.of(plain, reviewed));
+        Channel plainChannel = new Channel();
+        plainChannel.setId(10L);
+        Channel reviewChannel = new Channel();
+        reviewChannel.setId(11L);
+        reviewChannel.setProcessKey("review");
+        when(channelService.select(10L)).thenReturn(plainChannel);
+        when(channelService.select(11L)).thenReturn(reviewChannel);
+
+        service.updateStatus(src, Article.STATUS_PUBLISHED);
+
+        verify(mapper).updateStatus(2L, Article.STATUS_PUBLISHED);
+        verify(mapper, never()).updateStatus(3L, Article.STATUS_PUBLISHED);
     }
 
     @Test

@@ -38,6 +38,17 @@ public class SmsCodeSender {
      * 正常用户一天登录不了这么多次，无需做成配置项。
      */
     public static final int MFA_DAILY_LIMIT = 20;
+    /**
+     * 同一手机号码或邮箱地址每 24 小时可以收到的验证码数量上限（注册、找回密码、修改手机 / 邮箱；不含双因子登录验证码）。
+     * 发送接口匿名可以调用：只有“同一号码 60 秒一条”的话，一个号码一天能被发上千条——既是骚扰，也花的是使用单位的短信费。
+     * 取得比短信平台常见的单号码日上限（10 条）低，给双因子登录验证码留出余量
+     */
+    public static final int RECEIVER_DAILY_LIMIT = 5;
+    /**
+     * 双因子登录验证码的冷却键前缀：与公开接口的验证码分开计冷却。合在一起的话，知道某个管理员手机号码的人每分钟
+     * 往这个号码发一条注册验证码，就能让他一直处在冷却里、收不到登录验证码
+     */
+    private static final String MFA_COOLDOWN_PREFIX = "mfa:";
 
     private final ShortMessageService shortMessageService;
     private final IpSmsCounterService ipSmsCounterService;
@@ -64,7 +75,7 @@ public class SmsCodeSender {
             throw new Http400Exception("receiver is not a valid mobile number");
         }
         // IP发送短信是否超过限制次数
-        if (ipSmsCounterService.isExcessive(ip, sms.getMaxPerIp())) {
+        if (ipSmsCounterService.isExcessive(IpSmsCounterService.CHANNEL_SMS, ip, sms.getMaxPerIp())) {
             return SendResult.failure("error.ipSendSmsExcessive");
         }
         // 短信功能未开启
@@ -76,6 +87,10 @@ public class SmsCodeSender {
         if (smsCooldownCache.isCoolingDown(cooldownKey)) {
             return SendResult.failure("error.codeSendCooldown", SmsCooldownCache.EXPIRES_SECONDS);
         }
+        // 同一号码的每日上限。以发送记录为准，集群各节点结论一致
+        if (shortMessageService.countPublicSince(mobile, OffsetDateTime.now().minusDays(1)) >= RECEIVER_DAILY_LIMIT) {
+            return SendResult.failure("error.receiverSendExcessive", RECEIVER_DAILY_LIMIT);
+        }
         String code = Secures.randomNumeric(sms.getCodeLength());
         SmsError error = shortMessageService.sendMobileMessage(mobile, code, sms);
         if (error != null) {
@@ -84,7 +99,7 @@ public class SmsCodeSender {
             return SendResult.failure(failureMessageKey(error));
         }
         smsCooldownCache.start(cooldownKey);
-        ipSmsCounterService.updateCount(ip);
+        ipSmsCounterService.updateCount(IpSmsCounterService.CHANNEL_SMS, ip);
         return SendResult.ok(shortMessageService.insertMobileMessage(mobile, code, ip, usage),
                 SmsCooldownCache.EXPIRES_SECONDS);
     }
@@ -123,7 +138,7 @@ public class SmsCodeSender {
             }
         }
         // 冷却期内发送的验证码已被使用或作废（如刚登录成功又重新登录）：仍需等待冷却结束
-        String cooldownKey = SmsCooldownCache.key(mobile);
+        String cooldownKey = SmsCooldownCache.key(MFA_COOLDOWN_PREFIX + mobile);
         if (smsCooldownCache.isCoolingDown(cooldownKey)) {
             return SendResult.failure("error.codeSendCooldown", SmsCooldownCache.EXPIRES_SECONDS);
         }

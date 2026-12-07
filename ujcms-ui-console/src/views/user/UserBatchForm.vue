@@ -45,7 +45,7 @@ const emptyRow = (): Row => ({ username: '', realName: '', mobile: '', email: ''
 const isBlank = (row: Row): boolean => COLUMNS.every((column) => row[column].trim() === '');
 
 const form = ref<any>();
-const values = ref<{ orgId?: string; groupId?: string; password: string; roleIds: string[] }>({ password: '', roleIds: [] });
+const values = ref<{ orgId?: string; groupId?: string; password: string; roleIds: string[]; member: boolean }>({ password: '', roleIds: [], member: false });
 const rows = ref<Row[]>([]);
 const orgList = ref<any[]>([]);
 const groupList = ref<any[]>([]);
@@ -58,7 +58,8 @@ const loading = ref<boolean>(false);
 const filled = computed<number>(() => rows.value.filter((row) => !isBlank(row)).length);
 
 const fetchOrgList = async () => {
-  orgList.value = toTree(await queryOrgList({ current: !showGlobalData.value }));
+  // 没有全局数据权限的只能把用户放在自己的组织及其下级：下拉只列这些，别的选了也会被拒绝
+  orgList.value = toTree(await queryOrgList(currentUser.globalPermission || !currentUser.orgId ? { current: !showGlobalData.value } : { parentId: currentUser.orgId }));
 };
 const fetchGroupList = async () => {
   groupList.value = await queryGroupList();
@@ -67,7 +68,7 @@ const fetchRoleList = async () => {
   roleList.value = canGrantRoles ? await queryRoleList() : [];
 };
 const reset = () => {
-  values.value = { orgId: props.org?.id, groupId: groupList.value.find((item) => item.type === 2)?.id, password: '', roleIds: [] };
+  values.value = { orgId: props.org?.id, groupId: groupList.value.find((item) => item.type === 2)?.id, password: '', roleIds: [], member: false };
   rows.value = Array.from({ length: INITIAL_ROWS }, emptyRow);
 };
 
@@ -109,13 +110,15 @@ const handlePaste = (event: ClipboardEvent, rowIndex: number, column: Column) =>
     return;
   }
   event.preventDefault();
+  const fromSpreadsheet = /<table/i.test(event.clipboardData?.getData('text/html') ?? '');
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   if (lines.length > 1 && lines[lines.length - 1] === '') {
     lines.pop();
   }
   const start = COLUMNS.indexOf(column);
   lines.forEach((line, i) => {
-    const cells = line.includes('\t') ? line.split('\t') : line.split(/[,，;；]/);
+    // 从表格软件复制的（剪贴板里有 HTML 表格）只按制表符分列：一列的值里本来就可能有逗号、分号（密码、姓名），不能拆开
+    const cells = line.includes('\t') || fromSpreadsheet ? line.split('\t') : line.split(/[,，;；]/);
     while (rows.value.length <= rowIndex + i) {
       rows.value.push(emptyRow());
     }
@@ -153,6 +156,7 @@ const handleSubmit = () => {
         groupId: values.value.groupId,
         password: encrypt(values.value.password),
         roleIds: canGrantRoles ? values.value.roleIds : undefined,
+        member: values.value.member,
         users: entries.map((row) => ({
           username: row.username.trim(),
           realName: row.realName.trim() || undefined,
@@ -227,6 +231,15 @@ const handleSubmit = () => {
               <el-input v-model="values.password" :maxlength="sysConfig.security.passwordMaxLength" show-password autocomplete="new-password"></el-input>
             </el-form-item>
           </el-col>
+          <el-col :span="24">
+            <el-form-item prop="member">
+              <template #label><label-tip message="user.accountType" help /></template>
+              <el-radio-group v-model="values.member">
+                <el-radio :value="false">{{ $t('user.accountType.admin') }}</el-radio>
+                <el-radio :value="true">{{ $t('user.accountType.member') }}</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
           <el-col v-if="canGrantRoles" :span="24">
             <el-form-item prop="roleIds">
               <template #label><label-tip message="user.role" help /></template>
@@ -275,7 +288,7 @@ const handleSubmit = () => {
             />
           </template>
         </el-table-column>
-        <el-table-column :label="$t('user.batch.issue')" min-width="200" show-overflow-tooltip>
+        <el-table-column :label="$t('user.batch.issue')" min-width="200">
           <template #default="{ row }">
             <span class="text-danger">{{ row.reason }}</span>
           </template>

@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.composition.sources;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.composition.CompositionSchemas;
 import com.ujcms.cms.core.composition.CtxParams;
 import com.ujcms.cms.core.composition.ManifestService;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -47,6 +49,7 @@ class QuerySourceResolverTest {
     private ArticleService articleService;
     private ChannelService channelService;
     private BlockItemService blockItemService;
+    private BrowsePermission browsePermission;
     private QuerySourceResolver resolver;
 
     @BeforeEach
@@ -68,8 +71,11 @@ class QuerySourceResolverTest {
                 .addThemeShape(THEME, linkRow, "{}", "link-row.json").build();
         when(manifestService.getSnapshot()).thenReturn(snapshot);
 
+        browsePermission = mock(BrowsePermission.class);
+        // 可以浏览全部栏目（Mockito 对 Long 默认返回 0）
+        when(browsePermission.browseGroupId()).thenReturn(null);
         resolver = new QuerySourceResolver(articleService, channelService, blockItemService, tagService,
-                manifestService);
+                manifestService, browsePermission);
     }
 
     private ResolveContext ctx(Map<String, Object> ctxParams) {
@@ -154,6 +160,20 @@ class QuerySourceResolverTest {
         // V11.1 isActive 窗口：start <= now（或为空）且 end > now（或为空）
         assertTrue(qm.containsKey("LE_0start_startDate_DateTime"));
         assertTrue(qm.containsKey("GT_0end_endDate_DateTime"));
+        // 可以浏览全部栏目：不限
+        assertNull(captor.getValue().getBrowseGroupId());
+    }
+
+    @Test
+    void blockItemSourceFollowsTheVisitorsBrowsePermission() {
+        when(browsePermission.browseGroupId()).thenReturn(1L);
+        when(blockItemService.selectList(any(BlockItemArgs.class), eq(0), anyInt())).thenReturn(List.of());
+
+        execute(Map.of("from", "blockItem", "where", Map.of("blockId", 42)), ctx(Map.of()));
+
+        ArgumentCaptor<BlockItemArgs> captor = ArgumentCaptor.forClass(BlockItemArgs.class);
+        verify(blockItemService).selectList(captor.capture(), eq(0), anyInt());
+        assertEquals(1L, captor.getValue().getBrowseGroupId());
     }
 
     @Test

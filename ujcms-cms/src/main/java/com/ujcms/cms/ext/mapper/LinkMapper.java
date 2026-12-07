@@ -4,6 +4,7 @@ import com.ujcms.cms.ext.domain.Link;
 import com.ujcms.common.db.order.OrderEntityMapper;
 import com.ujcms.common.query.QueryInfo;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Mapper;
@@ -76,6 +77,16 @@ public interface LinkMapper extends OrderEntityMapper {
      * @return 删除条数
      */
     int deleteByChannelId(Long channelId);
+
+    /**
+     * 栏目合并：指向源栏目子树的链接改指目标栏目
+     *
+     * @param fromChannelIds 源栏目子树的全部栏目ID
+     * @param toChannelId    目标栏目ID
+     * @return 更新条数
+     */
+    int updateChannelId(@Param("fromChannelIds") Collection<Long> fromChannelIds,
+                        @Param("toChannelId") Long toChannelId);
 
     /**
      * 删除引用指定文章的链接（文章删除监听级联，link-groups D3）

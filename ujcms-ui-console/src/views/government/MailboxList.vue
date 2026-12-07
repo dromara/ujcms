@@ -46,6 +46,16 @@ const fetchMailboxTypeList = async () => {
   mailboxTypeList.value = await queryMailboxTypeList();
 };
 
+// “所属信箱”选“未分类”：查没有信箱类型的信件（类型删除后它的信件成为未分类）
+const UNCLASSIFIED = 'unclassified';
+const queryParams = () => {
+  const query: Record<string, any> = toParams(params.value);
+  if (query.Q_EQ_mailboxTypeId_Long === UNCLASSIFIED) {
+    delete query.Q_EQ_mailboxTypeId_Long;
+    query.Q_IsNull_mailboxTypeId = '1';
+  }
+  return query;
+};
 const fetchData = async () => {
   loading.value = true;
   try {
@@ -53,7 +63,7 @@ const fetchData = async () => {
       content,
       page: { totalElements },
     } = await queryMailboxPage({
-      ...toParams(params.value),
+      ...queryParams(),
       Q_EQ_status_Short: status.value !== -1 ? status.value : undefined,
       Q_OrderBy: sort.value,
       page: currentPage.value,
@@ -130,26 +140,21 @@ const handleDelete = async (ids: string[]) => {
   fetchData();
   ElMessage.success(t('success'));
 };
-const handleAccept = async (ids: string[]) => {
-  await acceptMailbox(ids);
+// 批量办理只改状态符合的信件，按服务端返回的件数提示，不一律显示“成功”
+const reportBatch = ({ changed, skipped }: { changed: number; skipped: number }) => {
   fetchData();
-  ElMessage.success(t('success'));
+  if (changed <= 0) {
+    ElMessage.warning(t('mailbox.batch.none'));
+  } else if (skipped > 0) {
+    ElMessage.success(t('mailbox.batch.done', { changed, skipped }));
+  } else {
+    ElMessage.success(t('success'));
+  }
 };
-const handleExtend = async (ids: string[]) => {
-  await extendMailbox(ids);
-  fetchData();
-  ElMessage.success(t('success'));
-};
-const handlePublish = async (ids: string[]) => {
-  await publishMailbox(ids);
-  fetchData();
-  ElMessage.success(t('success'));
-};
-const handleUnpublish = async (ids: string[]) => {
-  await unpublishMailbox(ids);
-  fetchData();
-  ElMessage.success(t('success'));
-};
+const handleAccept = async (ids: string[]) => reportBatch(await acceptMailbox(ids));
+const handleExtend = async (ids: string[]) => reportBatch(await extendMailbox(ids));
+const handlePublish = async (ids: string[]) => reportBatch(await publishMailbox(ids));
+const handleUnpublish = async (ids: string[]) => reportBatch(await unpublishMailbox(ids));
 </script>
 
 <template>
@@ -162,7 +167,7 @@ const handleUnpublish = async (ids: string[]) => {
           v-if="mailboxTypeList.length > 0"
           :label="$t('mailbox.mailboxType')"
           name="Q_EQ_mailboxTypeId_Long"
-          :options="mailboxTypeList.map((item) => ({ label: item.name, value: item.id }))"
+          :options="[...mailboxTypeList.map((item) => ({ label: item.name, value: item.id })), { label: $t('mailbox.mailboxType.unclassified'), value: UNCLASSIFIED }]"
         ></query-item>
         <query-item :label="$t('mailbox.created')" name="Q_GE_created_DateTime,Q_LE_created_DateTime" type="datetime"></query-item>
         <query-item label="ID" name="Q_EQ_id_Long" type="id"></query-item>
@@ -204,7 +209,7 @@ const handleUnpublish = async (ids: string[]) => {
         <el-tab-pane :name="-1" :label="$t('all')"></el-tab-pane>
         <el-tab-pane v-for="s in [0, 1, 2, 3]" :key="s" :name="s" :label="$t(`mailbox.status.${s}`)"></el-tab-pane>
       </el-tabs>
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)" @sort-change="handleSort">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('mailbox:update') && handleEdit(row.id)" @sort-change="handleSort">
         <column-list name="mailbox">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="200" sortable="custom" display="none"></el-table-column>
@@ -227,10 +232,10 @@ const handleUnpublish = async (ids: string[]) => {
           <el-table-column :label="$t('mailbox.elapsedDays')" min-width="100">
             <template #default="{ row }">
               <!-- 已退回(状态2)不再办理，时限停止计算，不显示超期提示 -->
-              <span v-if="(row.status === 0 || row.status === 1) && elapsedDays(row) > limitDays(row)" class="font-bold text-red-500">
+              <span v-if="(row.status === 0 || row.status === 1) && elapsedDays(row) > limitDays(row)" class="font-bold text-danger">
                 {{ elapsedDays(row) }} {{ $t('mailbox.overdue') }}
               </span>
-              <span v-else-if="(row.status === 0 || row.status === 1) && elapsedDays(row) >= limitDays(row) - 2" class="text-orange-500">
+              <span v-else-if="(row.status === 0 || row.status === 1) && elapsedDays(row) >= limitDays(row) - 2" class="text-warning">
                 {{ elapsedDays(row) }} {{ $t('mailbox.nearDue') }}
               </span>
               <span v-else>{{ elapsedDays(row) }}</span>
@@ -262,7 +267,7 @@ const handleUnpublish = async (ids: string[]) => {
               <el-tag v-else-if="row.rate === 3" type="danger" size="small" disable-transitions>{{ $t(`mailbox.rate.${row.rate}`) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('table.action')" width="140">
+          <el-table-column :label="$t('table.action')" width="140" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="row.status < 3"

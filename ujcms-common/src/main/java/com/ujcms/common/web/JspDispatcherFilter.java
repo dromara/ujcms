@@ -1,58 +1,24 @@
 package com.ujcms.common.web;
 
-import org.apache.commons.lang3.StringUtils;
-
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.FilterConfig;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Optional;
 
 /**
- * JSP过滤器。直接允许访问 JSP 或 JSPX 文件会导致安全隐患，容易被木马攻击。默认不允许访问 JSP 和 JSPX 文件。
+ * 拒绝 JSP。程序不运行 JSP：以 .jsp、.jspx 结尾的地址一律答复 403，文件存在与否都一样。
  * <p>
- * 对于确实需要访问 jsp 的情况，可以通过指定前缀的方式，只允许访问某个特定目录的 jsp 文件。
+ * 没有这道过滤器时，内嵌容器不注册 JSP Servlet（{@code server.servlet.jsp.registered: false}），这类地址落到静态资源处理，
+ * 网站目录里的 JSP 文件被原样发出（源代码泄露）；部署到外部 Tomcat 时，容器自带的 JSP Servlet 会执行它（被上传的 webshell）。
+ * 注册时同时拦截请求、转发和包含，程序内部转到这类地址也一样拒绝。
  *
  * @author PONY
  */
 public class JspDispatcherFilter implements Filter {
-    /**
-     * 是否允许访问 JSP 或 JSPX 文件。默认 false 。
-     */
-    private boolean allowed = false;
-    /**
-     * 请求转发地址前缀。只允许特定目录的 jsp(jspx) 允许被访问。默认为 /jsp 。比如访问 /abc.jsp 通过请求转发实际上访问的文件为 /jsp/abc.jsp 。
-     */
-    private String prefix = "/jsp";
-
     @Override
-    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
-        if (!allowed) {
-            ((HttpServletResponse) response).sendError(HttpServletResponse.SC_FORBIDDEN, "JSP Access Denied");
-            return;
-        }
-        HttpServletRequest req = (HttpServletRequest) request;
-        String uri = req.getRequestURI();
-        String ctx = req.getContextPath();
-        if (StringUtils.isNotBlank(ctx)) {
-            uri = uri.substring(ctx.length());
-        }
-        request.getRequestDispatcher(prefix + uri).forward(request, response);
-    }
-
-    @Override
-    public void init(FilterConfig filterConfig) {
-        this.allowed = Boolean.parseBoolean(filterConfig.getInitParameter("allowed"));
-        Optional.ofNullable(filterConfig.getInitParameter("prefix"))
-                .filter(StringUtils::isNotBlank).ifPresent((it) -> this.prefix = it);
-    }
-
-    @Override
-    public void destroy() {
+    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException {
+        ((HttpServletResponse) response).sendError(HttpServletResponse.SC_FORBIDDEN, "JSP Access Denied");
     }
 }

@@ -3,6 +3,7 @@ package com.ujcms.cms.core.service;
 import com.ujcms.cms.core.domain.Dict;
 import com.ujcms.cms.core.domain.DictType;
 import com.ujcms.cms.core.domain.Model;
+import com.ujcms.cms.core.domain.support.EntityConstants;
 import com.ujcms.cms.core.mapper.DictMapper;
 import com.ujcms.cms.core.mapper.DictTypeMapper;
 import com.ujcms.cms.core.service.args.DictTypeArgs;
@@ -45,7 +46,7 @@ class DictServiceTest {
         mapper = mock(DictMapper.class);
         typeMapper = mock(DictTypeMapper.class);
         modelService = mock(ModelService.class);
-        service = new DictService(mapper, mock(SnowflakeSequence.class));
+        service = new DictService(mapper, typeMapper, mock(SnowflakeSequence.class));
         typeService = new DictTypeService(typeMapper, mapper, modelService, mock(SnowflakeSequence.class));
     }
 
@@ -168,5 +169,24 @@ class DictServiceTest {
         QueryInfo.OrderByCondition first = captor.getValue().getOrderByConditions().get(0);
         assertTrue(first.getColumn().contains("scope"), first.getColumn());
         assertEquals("desc", first.getDirection());
+    }
+
+    @Test
+    void privateTypeShadowsTheGlobalTypeWithTheSameAlias() {
+        DictType global = new DictType();
+        global.setId(1L);
+        global.setAlias("color");
+        global.setScope(EntityConstants.SCOPE_GLOBAL);
+        DictType own = new DictType();
+        own.setId(2L);
+        own.setAlias("color");
+        own.setScope((short) 0);
+        DictType other = new DictType();
+        other.setId(3L);
+        other.setAlias("size");
+        other.setScope(EntityConstants.SCOPE_GLOBAL);
+        when(typeMapper.selectAll(any(), eq(false))).thenReturn(List.of(global, own, other));
+
+        assertEquals(List.of(2L, 3L), service.resolveTypeIds(List.of("color", "size"), 7L));
     }
 }

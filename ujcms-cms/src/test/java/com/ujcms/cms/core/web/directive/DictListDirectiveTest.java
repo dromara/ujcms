@@ -65,14 +65,16 @@ class DictListDirectiveTest {
         Dict dict = new Dict();
         dict.setValue("zh-CN");
         when(dictService.selectList(any(DictArgs.class), anyInt(), anyInt())).thenReturn(List.of(dict));
+        // 别名先在本站看得到的范围里落到一个类型（本站私有的遮住同名全局的），再按类型ID取字典
+        when(dictService.resolveTypeIds(List.of("sys_site_lang"), 7L)).thenReturn(List.of(42L));
 
         String out = render("<@DictList type='sys_site_lang'; list><#list list as d>${d.value};</#list></@DictList>");
 
         assertEquals("zh-CN;", out);
         DictArgs args = capturedArgs();
         assertScoped(args);
-        Object alias = args.getQueryMap().get("In_type@dictType-alias");
-        assertTrue(alias instanceof Collection<?> c && c.contains("sys_site_lang"));
+        Object typeIds = args.getQueryMap().get("In_typeId_Long");
+        assertTrue(typeIds instanceof Collection<?> c && c.contains(42L));
     }
 
     @Test

@@ -96,7 +96,7 @@ public class VisitController {
     }
 
     @GetMapping("visitor-stat")
-    @PreAuthorize("hasAnyAuthority('visitVisitor:list','backend','*')")
+    @PreAuthorize("hasAnyAuthority('visitVisitor:list','*')")
     public Map<String, VisitStat> visitorStat(
             @RequestParam(name = "begin", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate begin,
             @RequestParam(name = "end", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end) {
@@ -114,7 +114,7 @@ public class VisitController {
     }
 
     @GetMapping("province-stat")
-    @PreAuthorize("hasAnyAuthority('visitProvince:list','backend','*')")
+    @PreAuthorize("hasAnyAuthority('visitProvince:list','*')")
     public List<VisitStat> provinceStat(
             @RequestParam(name = "begin", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate begin,
             @RequestParam(name = "end", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end) {
@@ -122,7 +122,7 @@ public class VisitController {
     }
 
     @GetMapping("country-stat")
-    @PreAuthorize("hasAnyAuthority('visitCountry:list','backend','*')")
+    @PreAuthorize("hasAnyAuthority('visitCountry:list','*')")
     public List<VisitStat> countryStat(
             @RequestParam(name = "begin", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate begin,
             @RequestParam(name = "end", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end) {

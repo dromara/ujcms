@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithMessage } from '@/utils/clipboard';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { CopyDocument, Document, Download, Files, Headset, Loading, Picture, VideoCamera } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
@@ -157,15 +158,7 @@ const handleImageLoad = (event: Event) => {
   }
 };
 
-const handleCopy = async (text?: string) => {
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    ElMessage.success(t('success'));
-  } catch {
-    ElMessage.error(t('error.title'));
-  }
-};
+const handleCopy = (text?: string) => copyWithMessage(text);
 </script>
 
 <template>

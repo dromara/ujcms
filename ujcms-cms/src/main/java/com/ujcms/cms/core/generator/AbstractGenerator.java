@@ -79,19 +79,36 @@ public abstract class AbstractGenerator {
      * @param channelId 栏目ID（含子栏目）。为 {@code null} 则不限栏目
      */
     void handleArticle(Long taskId, @Nullable Long siteId, @Nullable Long channelId, Consumer<Article> consumer) {
+        handleArticle(taskId, siteId, channelId, false, consumer);
+    }
+
+    /**
+     * @param allStatus 不限状态（全文索引）；否则只取已发布、已归档的（静态页）
+     */
+    void handleArticle(Long taskId, @Nullable Long siteId, @Nullable Long channelId, boolean allStatus,
+                       Consumer<Article> consumer) {
+        handleArticles(taskId, siteId, channelId, allStatus, list -> list.forEach(consumer));
+    }
+
+    /**
+     * 按批（每批 100 篇）处理文章。全文索引按批写入，一批只提交一次
+     *
+     * @param allStatus 不限状态（全文索引）；否则只取已发布、已归档的（静态页）
+     */
+    void handleArticles(Long taskId, @Nullable Long siteId, @Nullable Long channelId, boolean allStatus,
+                        Consumer<List<Article>> consumer) {
         Long minId = 0L;
         int offset = 0;
         int limit = 100;
         int size = limit;
         while (size >= limit) {
-            List<Article> list = articleService.selectByMinId(minId, siteId, channelId, offset, limit);
+            List<Article> list = allStatus
+                    ? articleService.selectByMinId(minId, siteId, channelId, null, offset, limit)
+                    : articleService.selectByMinId(minId, siteId, channelId, offset, limit);
             size = list.size();
-            for (int i = 0; i < size; i++) {
-                Article article = list.get(i);
-                consumer.accept(article);
-                if (i == size - 1) {
-                    minId = article.getId();
-                }
+            if (size > 0) {
+                consumer.accept(list);
+                minId = list.get(size - 1).getId();
             }
             if (updateTask(taskId, size)) {
                 break;

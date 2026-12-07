@@ -2,7 +2,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import { ElRow } from 'element-plus';
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate';
-import { initRefreshInterval } from '@/stores/useCurrentUser';
+import { removeLegacyTokens } from '@/utils/auth';
 import { installSelectionGuard } from '@/utils/selectionGuard';
 import { useSysConfigStore } from '@/stores/sysConfigStore';
 import App from './App.vue';
@@ -15,10 +15,11 @@ import '@/styles/index.scss';
 
 async function bootstrap() {
   // 先装载当前语言的词条，再安装路由与挂载应用：app.use(router) 会立即发起首次导航并执行 permission.ts 的守卫
-  // （其中调用 t() 设置页面标题），令牌刷新与配置初始化的错误提示同样依赖词条。
+  // （其中调用 t() 设置页面标题），配置初始化的错误提示同样依赖词条。
   await loadLocaleMessages();
-  // 初始化RefreshToken自动刷新
-  initRefreshInterval();
+  // 旧版本留在脚本可读的 Cookie 里的令牌已经没有用处，清除掉。现在登录凭据在 HttpOnly 的会话 Cookie 里，
+  // 会话的续期和闲置超时都由服务端负责，控制台没有刷新令牌的定时器
+  removeLegacyTokens();
   // 空文本框双击/三击时阻止选区扩散到文本框之外
   installSelectionGuard();
 

@@ -2,10 +2,16 @@ package com.ujcms.cms.ext.web.backendapi;
 
 import com.ujcms.cms.core.aop.annotations.OperationLog;
 import com.ujcms.cms.core.aop.enums.OperationType;
+import com.ujcms.cms.core.domain.Article;
+import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.service.ArticleService;
+import com.ujcms.cms.core.service.ChannelService;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.web.support.ValidUtils;
 import com.ujcms.cms.ext.domain.Link;
+import com.ujcms.cms.ext.domain.LinkGroup;
+import com.ujcms.cms.ext.service.LinkGroupService;
 import com.ujcms.cms.ext.service.LinkService;
 import com.ujcms.cms.ext.service.args.LinkArgs;
 import com.ujcms.common.db.order.MoveOrderParams;
@@ -37,9 +43,16 @@ import static com.ujcms.common.query.QueryUtils.getQueryMap;
 @RequestMapping(BACKEND_API + "/ext/link")
 public class LinkController {
     private final LinkService service;
+    private final LinkGroupService groupService;
+    private final ChannelService channelService;
+    private final ArticleService articleService;
 
-    public LinkController(LinkService service) {
+    public LinkController(LinkService service, LinkGroupService groupService, ChannelService channelService,
+                          ArticleService articleService) {
         this.service = service;
+        this.groupService = groupService;
+        this.channelService = channelService;
+        this.articleService = articleService;
     }
 
     @GetMapping
@@ -133,6 +146,27 @@ public class LinkController {
         }
         if (provided != 1) {
             throw new Http400Exception("exactly one of linkUrl/channelId/articleId is required");
+        }
+        // 链接分组和链接到的栏目、文章都要存在，并属于当前站点：否则能把别的站点的内容挂到本站
+        Long siteId = Contexts.getCurrentSiteId();
+        LinkGroup group = groupService.select(bean.getGroupId());
+        if (group == null) {
+            throw new Http400Exception("LinkGroup not found. ID = " + bean.getGroupId());
+        }
+        ValidUtils.dataInSite(group.getSiteId(), siteId);
+        if (bean.getChannelId() != null) {
+            Channel channel = channelService.select(bean.getChannelId());
+            if (channel == null) {
+                throw new Http400Exception("Channel not found. ID = " + bean.getChannelId());
+            }
+            ValidUtils.dataInSite(channel.getSiteId(), siteId);
+        }
+        if (bean.getArticleId() != null) {
+            Article article = articleService.select(bean.getArticleId());
+            if (article == null) {
+                throw new Http400Exception("Article not found. ID = " + bean.getArticleId());
+            }
+            ValidUtils.dataInSite(article.getSiteId(), siteId);
         }
     }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inBackground } from '@/utils/request';
 import { toRefs, watch, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import echarts, { type ECOption } from '@/utils/echarts';
@@ -111,7 +112,7 @@ watch(visible, async () => {
       loading.value = false;
     }
 
-    systemLoadTimer.value = window.setInterval(systemLoadInterval, 2000);
+    systemLoadTimer.value = window.setInterval(() => inBackground(systemLoadInterval), 2000);
     systemLoadInterval();
   } else {
     window.clearInterval(systemLoadTimer.value);
@@ -166,7 +167,7 @@ watch(visible, async () => {
               <el-table-column prop="type" :label="$t('systemMonitor.fileStore.type')" min-width="60" />
               <el-table-column :label="$t('systemMonitor.fileStore.space')" min-width="280">
                 <template #default="{ row }">
-                  <div><el-progress :percentage="Math.round((row.used * 100) / row.total)" /></div>
+                  <div><el-progress :percentage="row.total > 0 ? Math.round((row.used * 100) / row.total) : 0" /></div>
                   <div class="text-xs">
                     {{ `${$t('systemMonitor.fileStore.total')}: ${row.total} GB,` }}
                     {{ `${$t('systemMonitor.fileStore.used')}: ${row.used} GB,` }}

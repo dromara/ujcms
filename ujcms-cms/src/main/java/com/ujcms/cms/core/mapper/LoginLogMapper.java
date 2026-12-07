@@ -3,6 +3,7 @@ package com.ujcms.cms.core.mapper;
 import com.ujcms.cms.core.domain.LoginLog;
 import com.ujcms.common.query.QueryInfo;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Mapper;
@@ -65,5 +66,6 @@ public interface LoginLogMapper {
      * @param userId 用户ID
      * @return 被删除的数据条数
      */
-    int deleteByUserId(Long userId);
+    int deleteByUserId(@Param("userId") Long userId,
+                       @Param("createdBefore") @Nullable OffsetDateTime createdBefore);
 }

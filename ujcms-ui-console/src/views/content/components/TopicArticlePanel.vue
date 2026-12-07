@@ -4,6 +4,7 @@ import { Delete, Grid, Plus } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
 import Sortable from 'sortablejs';
 import { perm } from '@/stores/useCurrentUser';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { queryArticleTopicList, replaceArticleTopicList } from '@/api/content';
 import ArticlePickerDialog from '@/components/ArticlePicker/ArticlePickerDialog.vue';
 import { articleStatusTagType } from './articleUtils';
@@ -24,20 +25,22 @@ interface Row {
 const tableEl = ref<any>();
 const rows = ref<Row[]>([]);
 const loading = ref(false);
-const dirty = ref(false);
+// 未保存守卫：编排（文章及其先后）与基线不同即为未保存；离开路由、刷新前确认，换专题前由 TopicList 调 confirmDiscard
+const { unsaved: dirty, markSaved, confirmDiscard } = useUnsavedGuard(() => rows.value.map((r) => r.articleId), { loading });
+defineExpose({ confirmDiscard });
 const addedArticleIds = computed(() => new Set(rows.value.map((r) => r.articleId)));
 let sortable: any;
 
 const fetchRows = async () => {
   if (!props.topicId) {
     rows.value = [];
-    dirty.value = false;
+    markSaved();
     return;
   }
   loading.value = true;
   try {
     rows.value = await queryArticleTopicList(props.topicId);
-    dirty.value = false;
+    markSaved();
   } finally {
     loading.value = false;
   }
@@ -62,7 +65,6 @@ const initDrag = () => {
         const moved = rows.value.splice(oldIndex, 1)[0];
         if (moved) {
           rows.value.splice(newIndex, 0, moved);
-          dirty.value = true;
         }
       }
     },
@@ -85,7 +87,6 @@ onBeforeUnmount(destroyDrag);
 
 const handleRemove = (idx: number) => {
   rows.value.splice(idx, 1);
-  dirty.value = true;
 };
 
 const handleSave = async () => {
@@ -109,7 +110,6 @@ const handlePickerAdd = (article: any) => {
     return;
   }
   rows.value.push({ articleId: article.id, topicId: props.topicId, order: rows.value.length * 10000, article });
-  dirty.value = true;
 };
 </script>
 
@@ -118,6 +118,7 @@ const handlePickerAdd = (article: any) => {
     <div class="mb-3">
       <el-button type="primary" :icon="Plus" :disabled="perm('topic:update')" @click="openPicker">{{ $t('add') }}</el-button>
       <el-button type="success" :disabled="!dirty || perm('topic:update')" @click="handleSave">{{ $t('save') }}</el-button>
+      <el-tag v-if="dirty" type="danger" class="ml-3">{{ $t('form.unsaved') }}</el-tag>
     </div>
     <el-table ref="tableEl" v-loading="loading" :data="rows" row-key="articleId">
       <el-table-column width="42">

@@ -15,7 +15,7 @@
         "required": ["originId", "name"],
         "properties": {
           "originId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "主题内稳定ID（幂等键）" },
-          "alias": { "type": "string", "pattern": "^[\\w-]+$", "maxLength": 100, "description": "栏目别名（跨引用键，站点内唯一）；省略时取 originId" },
+          "alias": { "type": "string", "pattern": "^[\\w-]+$", "maxLength": 50, "description": "栏目别名（跨引用键，站点内唯一）；省略时取 originId" },
           "name": { "type": "string", "minLength": 1, "maxLength": 150 },
           "parent": { "type": ["string", "null"], "description": "上级栏目 originId；null 或省略为顶级。须先于本项出现（树序）" },
           "nav": { "type": "boolean", "default": true, "description": "是否导航显示" },
@@ -41,7 +41,9 @@
           },
           "customs": { "type": "object", "description": "模型驱动的自定义字段（按解析出的栏目模型校验/清洗）" }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": { "not": { "required": ["alias"] } },
+        "then": { "properties": { "originId": { "maxLength": 50, "description": "省略 alias 时 originId 用作栏目别名，不超过别名的长度" } } }
       }
     }
   },

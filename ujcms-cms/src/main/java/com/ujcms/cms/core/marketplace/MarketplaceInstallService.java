@@ -1,5 +1,9 @@
 package com.ujcms.cms.core.marketplace;
 
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.function.Function;
+
 import org.apache.commons.io.FileUtils;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -61,11 +65,10 @@ public class MarketplaceInstallService {
      */
     public ThemeInstallReport install(String slug, @Nullable String version, Long siteId, String themeName,
                                       @Nullable ActivateTarget activate, SeedScope seedScope) {
-        ThemePackage pkg = resolvePackage(slug, version);
-        ThemeInstallReport report = packageService.withPackageFile(pkg, path ->
+        ThemeInstallReport report = applyResolved(slug, version, path ->
                 themeInstallService.install(path, siteId, themeName, activate, seedScope));
-        logger.info("Marketplace theme installed: item={} package={}@{} site={} name={} sha256={}",
-                slug, pkg.getName(), pkg.getVersion(), siteId, themeName, report.getSha256());
+        logger.info("Marketplace theme installed: item={} version={} site={} name={} sha256={}",
+                slug, version, siteId, themeName, report.getSha256());
         return report;
     }
 
@@ -78,24 +81,41 @@ public class MarketplaceInstallService {
      */
     public UpdateReport update(String slug, @Nullable String version, Long siteId, String themeName,
                                SeedScope seedScope, SeedOverwrite overwrite) {
-        ThemePackage pkg = resolvePackage(slug, version);
-        UpdateReport report = packageService.withPackageFile(pkg, path ->
+        UpdateReport report = applyResolved(slug, version, path ->
                 themeInstallService.update(path, siteId, themeName, seedScope, overwrite));
-        logger.info("Marketplace theme updated: item={} package={}@{} site={} name={} sha256={}",
-                slug, pkg.getName(), pkg.getVersion(), siteId, themeName, report.sha256());
+        logger.info("Marketplace theme updated: item={} version={} site={} name={} sha256={}",
+                slug, version, siteId, themeName, report.sha256());
         return report;
     }
 
     /**
-     * 包解析：库命中（零重传）或 授权 → 下载 → sha256 校验（D-K7）→ 入库。
+     * 解析包并执行安装 / 更新：库命中的直接用库内副本；新下载的入库后安装，安装门槛拒绝时撤销这次入库
+     * （{@link ThemePackageService#saveAndApply}），被拒绝的包不留在主题包库里
      */
-    private ThemePackage resolvePackage(String slug, @Nullable String version) {
+    private <T> T applyResolved(String slug, @Nullable String version, Function<Path, T> action) {
+        Resolved resolved = resolvePackage(slug, version);
+        if (resolved.hit() != null) {
+            return packageService.withPackageFile(resolved.hit(), action);
+        }
+        DownloadedPackage pkg = Objects.requireNonNull(resolved.download());
+        try {
+            return packageService.saveAndApply(pkg.file(), ThemePackage.SOURCE_MARKETPLACE, slug, slug, action);
+        } finally {
+            FileUtils.deleteQuietly(pkg.file().toFile());
+        }
+    }
+
+    /**
+     * 包解析：库命中（零重传，返回 {@link ThemePackage}）或 授权 → 下载 → sha256 校验（D-K7），返回待入库的
+     * {@link DownloadedPackage}（入库与安装由调用方一起做）。
+     */
+    private Resolved resolvePackage(String slug, @Nullable String version) {
         if (version != null) {
             ThemePackage hit = packageService.findBySlugAndVersion(slug, version);
             if (hit != null && packageService.packageFileExists(hit)) {
                 logger.info("Marketplace package resolved from library (no transfer): item={} version={}",
                         slug, version);
-                return hit;
+                return new Resolved(hit, null);
             }
         }
         if (!client.isEnabled()) {
@@ -113,7 +133,7 @@ public class MarketplaceInstallService {
         if (bySha != null && packageService.packageFileExists(bySha)) {
             logger.info("Marketplace package resolved from library by grant sha256 (no transfer): item={} sha256={}",
                     slug, grant.sha256());
-            return bySha;
+            return new Resolved(bySha, null);
         }
         DownloadedPackage pkg;
         try {
@@ -121,19 +141,22 @@ public class MarketplaceInstallService {
         } catch (MarketplaceUnavailableException e) {
             throw asInstallError(e);
         }
-        try {
-            // D-K7：授权散列 vs 落盘字节散列，不合即拒——绝不把可疑包收入库/交给安装器
-            if (!pkg.sha256().equalsIgnoreCase(grant.sha256())) {
-                logger.warn("Marketplace package sha256 mismatch: item={} version={} grant={} downloaded={}",
-                        slug, version, grant.sha256(), pkg.sha256());
-                throw new MarketplaceException("marketplace.error.sha256Mismatch",
-                        "Downloaded package digest " + pkg.sha256()
-                                + " does not match the download grant digest " + grant.sha256());
-            }
-            return packageService.save(pkg.file(), ThemePackage.SOURCE_MARKETPLACE, slug, slug);
-        } finally {
+        // D-K7：授权散列 vs 落盘字节散列，不合即拒——绝不把可疑包收入库/交给安装器
+        if (!pkg.sha256().equalsIgnoreCase(grant.sha256())) {
             FileUtils.deleteQuietly(pkg.file().toFile());
+            logger.warn("Marketplace package sha256 mismatch: item={} version={} grant={} downloaded={}",
+                    slug, version, grant.sha256(), pkg.sha256());
+            throw new MarketplaceException("marketplace.error.sha256Mismatch",
+                    "Downloaded package digest " + pkg.sha256()
+                            + " does not match the download grant digest " + grant.sha256());
         }
+        return new Resolved(null, pkg);
+    }
+
+    /**
+     * 包解析的结果：库里已有（{@code hit}），或刚下载、待入库（{@code download}），二者有且只有一个
+     */
+    private record Resolved(@Nullable ThemePackage hit, @Nullable DownloadedPackage download) {
     }
 
     /**

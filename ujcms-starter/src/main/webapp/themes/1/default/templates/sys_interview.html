@@ -34,7 +34,7 @@
         <div class="rounded-lg border border-slate-200 bg-white overflow-hidden flex flex-col">
           [#if bean.image?has_content]
             <a href="${ivUrl}/${bean.id?c}">
-              <img src="${bean.image}" alt="${bean.title}" class="w-full aspect-video object-cover" loading="lazy">
+              <img src="${site.seedAssetUrl(bean.image)}" alt="${bean.title}" class="w-full aspect-video object-cover" loading="lazy">
             </a>
           [/#if]
           <div class="p-4 space-y-2 flex-1">
@@ -64,7 +64,7 @@
   [#-- 往期访谈 --]
   <div class="space-y-3">
     <h2 class="text-lg font-semibold border-b border-slate-200 pb-2">往期访谈</h2>
-    [@InterviewPage isPublished='true' status='2' limit='10'; pagedList]
+    [@InterviewPage isPublished='true' status='2' pageSize='10'; pagedList]
     [#if pagedList.totalElements == 0]
       <p class="py-4 text-sm text-slate-500">暂无往期访谈</p>
     [#else]

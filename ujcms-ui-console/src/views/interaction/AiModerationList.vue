@@ -24,7 +24,7 @@ const total = ref<number>(0);
 const table = ref<any>();
 const data = ref<any[]>([]);
 const loading = ref<boolean>(false);
-const types = ['comment', 'messageBoard'];
+const types = ['comment', 'messageBoard', 'article'];
 const categories = [1, 2, 3, 4, 5, 6, 7];
 
 const fetchData = async () => {
@@ -62,13 +62,20 @@ const handleRetry = async (id: string) => {
   fetchData();
   ElMessage.success(t('success'));
 };
-// 目标的编辑视图：评论与留言列表支持 ?id= 直达打开编辑对话框
-const handleView = (row: any) => {
-  if (row.type === 'comment') {
-    router.push({ name: 'CommentList', query: { id: row.refId } });
-  } else {
-    router.push({ name: 'MessageBoardList', query: { id: row.refId } });
+// 目标的编辑视图：评论、留言、文章（会员投稿）列表支持 ?id= 直达打开编辑对话框
+const viewRoutes: Record<string, string> = { comment: 'CommentList', messageBoard: 'MessageBoardList', article: 'ArticleList' };
+// 词库命中存的是 JSON 数组（如 ["刷单","代开发票"]），与评论、留言列表的 AI审核 标签一样用列举标点（punct.enum）连起来显示
+const formatDictHits = (dictHits?: string | null): string => {
+  try {
+    const hits = JSON.parse(dictHits ?? '[]');
+    return Array.isArray(hits) ? hits.join(t('punct.enum')) : '';
+  } catch {
+    return '';
   }
+};
+
+const handleView = (row: any) => {
+  router.push({ name: viewRoutes[row.type] ?? 'MessageBoardList', query: { id: row.refId } });
 };
 </script>
 
@@ -138,7 +145,9 @@ const handleView = (row: any) => {
             </template>
           </el-table-column>
           <el-table-column property="reason" :label="$t('aiModeration.reason')" min-width="200" show-overflow-tooltip></el-table-column>
-          <el-table-column property="dictHits" :label="$t('aiModeration.dictHits')" min-width="120" show-overflow-tooltip></el-table-column>
+          <el-table-column property="dictHits" :label="$t('aiModeration.dictHits')" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatDictHits(row.dictHits) }}</template>
+          </el-table-column>
           <el-table-column property="provider" :label="$t('aiModeration.provider')" width="100" show-overflow-tooltip></el-table-column>
           <el-table-column property="model" :label="$t('aiModeration.model')" min-width="120" show-overflow-tooltip></el-table-column>
           <el-table-column :label="$t('table.action')" width="120">

@@ -1,6 +1,9 @@
 [#include '../layout/theme.html'/]
+[#include '../snippets/jsonld.html'/]
+[#assign pageViewCounted = true/]
 [#escape x as (x)!?html]
-[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'']
+[#assign extraHead][@breadcrumbJsonLd channel/][/#assign]
+[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'' extraHead=extraHead]
 [#-- Breadcrumb. channel.paths walks ancestors → self, matching the
    article detail template (which is already the established pattern). --]
 <div class="bg-slate-100">

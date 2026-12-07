@@ -156,11 +156,11 @@ public class GeneratedConfig implements Serializable {
     private String templateStorageSettings;
 
     /**
-     * 自定义设置
+     * 主题包存储点设置
      */
     @Nullable
-    @Schema(description="自定义设置")
-    private String customsSettings;
+    @Schema(description="主题包存储点设置")
+    private String packageStorageSettings;
 
     /**
      * 应用市场连接设置（remote-marketplace C2 / D-C1-1：设备授权流令牌与连接账号信息 JSON，
@@ -169,4 +169,39 @@ public class GeneratedConfig implements Serializable {
     @Nullable
     @Schema(description="应用市场连接设置(加密JSON)")
     private String marketplaceSettings;
+
+    /**
+     * AI设置
+     */
+    @Nullable
+    @Schema(description="AI设置")
+    private String aiSettings;
+
+    /**
+     * 第三方登录设置JSON
+     */
+    @Nullable
+    @Schema(description="第三方登录设置JSON")
+    private String oauthSettings;
+
+    /**
+     * 自定义设置
+     */
+    @Nullable
+    @Schema(description="自定义设置")
+    private String customsSettings;
+
+    /**
+     * 控制台默认外观JSON
+     */
+    @Nullable
+    @Schema(description="控制台默认外观JSON")
+    private String consoleSettings;
+
+    /**
+     * 验证码设置JSON
+     */
+    @Nullable
+    @Schema(description="验证码设置JSON")
+    private String captchaSettings;
 }

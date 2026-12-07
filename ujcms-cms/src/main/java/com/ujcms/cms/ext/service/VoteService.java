@@ -11,6 +11,7 @@ import com.ujcms.cms.ext.domain.generated.GeneratedVote;
 import com.ujcms.cms.ext.domain.generated.GeneratedVoteOption;
 import com.ujcms.cms.ext.mapper.VoteMapper;
 import com.ujcms.cms.ext.mapper.VoteOptionMapper;
+import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.cms.ext.service.args.VoteArgs;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.db.order.OrderEntityUtils;
@@ -55,7 +56,12 @@ public class VoteService implements SiteDeleteListener {
             option.setOrder(order);
             order += 1;
             if (option.getId() > 0) {
-                // 更新
+                // 更新：选项须属于这个投票；票数在库中现值上加操作员的改动，编辑期间新投的票不被覆盖
+                VoteOption stored = optionMapper.select(option.getId());
+                if (stored == null || !voteId.equals(stored.getVoteId())) {
+                    throw new Http400Exception("VoteOption not belong to vote. ID: " + option.getId());
+                }
+                option.setCount(option.countToSave(stored.getCount()));
                 optionMapper.update(option);
             } else {
                 // 新增
@@ -86,6 +92,8 @@ public class VoteService implements SiteDeleteListener {
 
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
+        // 投票记录（IP、访客标识、账号、所选项）随投票一并删除
+        actionService.deleteByRef(Vote.ACTION_TYPE, id);
         optionMapper.deleteByVoteId(id, Collections.emptyList());
         return mapper.delete(id);
     }

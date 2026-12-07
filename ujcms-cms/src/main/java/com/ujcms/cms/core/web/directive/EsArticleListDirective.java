@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.web.directive;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.lucene.ArticleLucene;
 import com.ujcms.cms.core.lucene.ArticleLuceneArgs;
@@ -65,8 +66,19 @@ public class EsArticleListDirective implements TemplateDirectiveModel {
     public static final String B3 = "b3";
     public static final String B4 = "b4";
 
-    public static Page<EsArticle> query(Map<String, ?> params, Long defaultSiteId,
-                                        Pageable pageable, ArticleLucene articleLucene) {
+    public static Page<EsArticle> query(Map<String, ?> params, Long defaultSiteId, Pageable pageable,
+                                        ArticleLucene articleLucene, BrowsePermission browsePermission) {
+        return query(params, defaultSiteId, pageable, true, articleLucene, browsePermission);
+    }
+
+    /**
+     * @param countTotal 是否数出全部命中的条数：分页要用；列表只取排在前面的几条，不数
+     */
+    private static Page<EsArticle> query(Map<String, ?> params, Long defaultSiteId, Pageable pageable,
+                                         boolean countTotal, ArticleLucene articleLucene,
+                                         BrowsePermission browsePermission) {
+        // 排序字段在 Lucene / Elasticsearch 查询之前就检查：查询里的异常一律成了 500
+        EsArticle.requireSortable(pageable.getSort());
         Long siteId = getLong(params, SITE_ID);
         // 不获取所有站点，则给默认站点ID
         if (siteId == null && !getBoolean(params, IS_ALL_SITE, false)) {
@@ -82,7 +94,8 @@ public class EsArticleListDirective implements TemplateDirectiveModel {
         Boolean isIncludeBody = getBoolean(params, IS_INCLUDE_BODY, true);
         Boolean isOperatorAnd = getBoolean(params, IS_OPERATOR_AND, false);
         OffsetDateTime beginPublishDate = getOffsetDateTime(params, BEGIN_PUBLISH_DATE);
-        OffsetDateTime endPublishDate = getOffsetDateTime(params, END_PUBLISH_DATE);
+        // 截止日期含当天（搜索页的“时间范围”按日期填）：只写日期的，上界是次日零点
+        OffsetDateTime endPublishDate = Directives.getEndOffsetDateTime(params, END_PUBLISH_DATE);
         Boolean isWithImage = getBoolean(params, IS_WITH_IMAGE);
         List<Long> excludeIds = getLongs(params, EXCLUDE_ID);
         List<Integer> status = getIntegers(params, STATUS);
@@ -106,6 +119,7 @@ public class EsArticleListDirective implements TemplateDirectiveModel {
         }
         args.setOperatorAnd(Boolean.TRUE.equals(isOperatorAnd));
         args.setFragmentSize(fragmentSize);
+        args.setCountTotal(countTotal);
         args.setSiteId(siteId);
         args.setIncludeSubSite(Boolean.TRUE.equals(isIncludeSubSite));
         args.setChannelIds(channelIds);
@@ -137,6 +151,8 @@ public class EsArticleListDirective implements TemplateDirectiveModel {
         args.setB2(getBoolean(params, B2));
         args.setB3(getBoolean(params, B3));
         args.setB4(getBoolean(params, B4));
+        // 只在访问者能浏览的栏目里检索：没有权限的文章连同正文片段都不出现
+        browsePermission.restrict(args);
         return articleLucene.findAll(args, null, pageable);
     }
 
@@ -152,14 +168,15 @@ public class EsArticleListDirective implements TemplateDirectiveModel {
             int page = Directives.getPage(params, env) - 1;
             int pageSize = Directives.getPageSize(params, env);
             Pageable pageable = PageRequest.of(page, pageSize, sort);
-            Page<EsArticle> pagedList = query(params, defaultSiteId, pageable, articleLucene);
+            Page<EsArticle> pagedList = query(params, defaultSiteId, pageable, articleLucene, browsePermission);
             Directives.setTotalPages(pagedList.getTotalPages());
             loopVars[0] = env.getObjectWrapper().wrap(pagedList);
         } else {
             int offset = Directives.getOffset(params);
             int limit = Directives.getLimit(params);
             Pageable pageable = OffsetLimitRequest.of(offset, limit, sort);
-            Page<EsArticle> pagedList = query(params, defaultSiteId, pageable, articleLucene);
+            Page<EsArticle> pagedList = query(params, defaultSiteId, pageable, false, articleLucene,
+                    browsePermission);
             loopVars[0] = env.getObjectWrapper().wrap(pagedList.getContent());
         }
         body.render(env.getOut());
@@ -173,9 +190,11 @@ public class EsArticleListDirective implements TemplateDirectiveModel {
     }
 
     private final ArticleLucene articleLucene;
+    private final BrowsePermission browsePermission;
 
-    public EsArticleListDirective(ArticleLucene articleLucene) {
+    public EsArticleListDirective(ArticleLucene articleLucene, BrowsePermission browsePermission) {
         this.articleLucene = articleLucene;
+        this.browsePermission = browsePermission;
     }
 
 }

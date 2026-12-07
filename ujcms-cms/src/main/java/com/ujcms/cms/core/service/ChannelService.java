@@ -1,9 +1,11 @@
 package com.ujcms.cms.core.service;
 
 import com.github.pagehelper.page.PageMethod;
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.*;
+import com.ujcms.cms.core.support.SubDirRouteWords;
 import com.ujcms.cms.core.domain.generated.GeneratedChannel;
 import com.ujcms.cms.core.domain.generated.GeneratedGroup;
 import com.ujcms.cms.core.domain.generated.GeneratedRole;
@@ -46,6 +48,7 @@ import java.util.stream.Collectors;
 @Service
 public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
     private final HtmlService htmlService;
+    private final StaticPathGuard staticPathGuard;
     private final HtmlSanitizeService sanitizeService;
     private final AttachmentService attachmentService;
     private final ModelService modelService;
@@ -76,8 +79,10 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
             RoleChannelMapper roleChannelMapper, OrgArticleMapper orgArticleMapper, OrgChannelMapper orgChannelMapper,
             SnowflakeSequence snowflakeSequence, SlugGenerator slugGenerator, ContentStatEvictor contentStatEvictor,
             RoleService roleService, GroupService groupService,
-            ObjectProvider<ProcessDefinitionPort> processDefinitionPort, SiteMapper siteMapper) {
+            ObjectProvider<ProcessDefinitionPort> processDefinitionPort, SiteMapper siteMapper,
+            StaticPathGuard staticPathGuard) {
         this.htmlService = htmlService;
+        this.staticPathGuard = staticPathGuard;
         this.sanitizeService = sanitizeService;
         this.attachmentService = attachmentService;
         this.modelService = modelService;
@@ -107,10 +112,45 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
      */
     private void fillSlug(Channel bean, Predicate<String> reserved) {
         if (StringUtils.isBlank(bean.getSlug())) {
-            // 站点行锁之下、以锁定读查重（docs/spec/article-data-permission/plan.md D22）
+            // 站点行锁之下、以锁定读查重（docs/spec/article-data-permission/plan.md D22）；避开前台路由保留字
             bean.setSlug(slugGenerator.generate(bean.getSiteId(), bean.getName(), bean.getId(),
-                    SlugGenerator.CHANNEL_MAX_LENGTH, slug -> reserved.test(slug) || slugTakenByOtherForUpdate(bean, slug)));
+                    SlugGenerator.CHANNEL_MAX_LENGTH, slug -> reserved.test(slug) || isRouteWord(slug)
+                            || slugTakenByOtherForUpdate(bean, slug)));
         }
+    }
+
+    /**
+     * 别名不能是前台路由的首段（如 message-board、register、settings）：/channel/{别名} 会被子目录站点的同名路由抢走，栏目打不开
+     */
+    public void validateSlugNotRouteWord(@Nullable String slug) {
+        if (StringUtils.isNotBlank(slug) && isRouteWord(slug)) {
+            throw new Http400Exception("error.channel.slugReserved", slug);
+        }
+    }
+
+    /**
+     * 外来的别名（数据迁移、导入）能否原样采用：格式合法、不超长、不是前台路由的首段、本站没有同名栏目。
+     * 不能的留空，由保存时生成
+     */
+    public boolean isUsableSlug(@Nullable String slug, Long siteId) {
+        return StringUtils.isNotBlank(slug) && Slugs.isValid(slug) && slug.length() <= SlugGenerator.CHANNEL_MAX_LENGTH
+                && !isRouteWord(slug) && !existsBySlug(slug, siteId);
+    }
+
+    private boolean isRouteWord(String slug) {
+        SubDirRouteWords routeWords = routeWordsProvider != null ? routeWordsProvider.getIfAvailable() : null;
+        return routeWords != null && routeWords.routeWords().contains(slug.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * 前台路由保留字，由 Web 层提供。惰性获取：路由映射本身（经拦截器）依赖 Service 层，直接注入会形成循环依赖
+     */
+    @Nullable
+    private ObjectProvider<SubDirRouteWords> routeWordsProvider;
+
+    @Autowired
+    public void setRouteWordsProvider(ObjectProvider<SubDirRouteWords> routeWordsProvider) {
+        this.routeWordsProvider = routeWordsProvider;
     }
 
     private boolean slugTakenByOtherForUpdate(Channel bean, String slug) {
@@ -182,22 +222,40 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
     }
 
     /**
-     * 新建栏目的默认授权：前台浏览用户组、文章权限角色、栏目权限角色、投稿用户组（空表示全部用户组可投）
+     * 新建栏目的默认授权：前台浏览用户组、文章权限角色、栏目权限角色、投稿用户组（空表示全部用户组可投）、
+     * 文章权限组织、栏目权限组织
      */
     public record Grants(List<Long> groupIds, List<Long> articleRoleIds, List<Long> channelRoleIds,
-                         List<Long> contributeGroupIds) {
+                         List<Long> contributeGroupIds, List<Long> orgArticleIds, List<Long> orgChannelIds) {
+        /**
+         * 不授予组织权限
+         */
+        public Grants(List<Long> groupIds, List<Long> articleRoleIds, List<Long> channelRoleIds,
+                      List<Long> contributeGroupIds) {
+            this(groupIds, articleRoleIds, channelRoleIds, contributeGroupIds, List.of(), List.of());
+        }
+
+        /**
+         * 换掉投稿用户组，其余不变
+         */
+        public Grants withContributeGroupIds(List<Long> contributeGroupIds) {
+            return new Grants(groupIds, articleRoleIds, channelRoleIds, contributeGroupIds, orgArticleIds,
+                    orgChannelIds);
+        }
     }
 
     /**
-     * 新建栏目的默认授权：有上级栏目则照搬上级的；根栏目则授予所有未设“全部权限”的用户组与角色
-     * （设了全部权限的无需逐栏目授权）。投稿用户组同样照搬上级的，根栏目为空（全部用户组）
+     * 新建栏目的默认授权：有上级栏目则照搬上级的（用户组、角色、组织）；根栏目则授予所有未设“全部权限”的用户组与角色
+     * （设了全部权限的无需逐栏目授权），组织不授予。投稿用户组同样照搬上级的，根栏目为空（全部用户组）
      */
     public Grants defaultGrants(Long siteId, @Nullable Long parentId) {
         if (parentId != null) {
             return new Grants(groupAccessMapper.listGroupByChannelId(parentId, null),
                     roleArticleMapper.listRoleByChannelId(parentId, null),
                     roleChannelMapper.listRoleByChannelId(parentId, null),
-                    groupContributeMapper.listGroupByChannelId(parentId));
+                    groupContributeMapper.listGroupByChannelId(parentId),
+                    orgArticleMapper.listOrgByChannelId(parentId, null),
+                    orgChannelMapper.listOrgByChannelId(parentId, null));
         }
         return new Grants(
                 groupService.listNotAllAccessPermission().stream().map(GeneratedGroup::getId).toList(),
@@ -224,11 +282,13 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
      * @param reserved 生成别名时须额外避开的别名（批量新增时为同批中显式填写的别名）
      */
     private void doInsert(Channel bean, @Nullable Channel parent, Grants grants, Predicate<String> reserved) {
+        staticPathGuard.checkChannel(bean.getChannelStaticPath(), bean.getSiteId(), null);
         bean.setId(snowflakeSequence.nextId());
         fillSlug(bean, reserved);
         Model model = Optional.ofNullable(modelService.select(bean.getChannelModelId())).orElseThrow(() ->
                 new IllegalArgumentException(Model.NOT_FOUND + bean.getChannelModelId()));
         bean.disassembleCustoms(model, sanitizeService);
+        sanitizeText(bean);
         treeService.insert(bean, parent, bean.getSiteId());
         ChannelExt ext = bean.getExt();
         ext.setId(bean.getId());
@@ -237,6 +297,10 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
         insertArticleRoleIds(grants.articleRoleIds(), bean.getId(), bean.getSiteId());
         insertChannelRoleIds(grants.channelRoleIds(), bean.getId(), bean.getSiteId());
         insertContributeGroupIds(grants.contributeGroupIds(), bean.getId(), bean.getSiteId());
+        grants.orgArticleIds().forEach(orgId ->
+                orgArticleMapper.insert(new OrgArticle(orgId, bean.getId(), bean.getSiteId())));
+        grants.orgChannelIds().forEach(orgId ->
+                orgChannelMapper.insert(new OrgChannel(orgId, bean.getId(), bean.getSiteId())));
         attachmentService.insertRefer(GeneratedChannel.TABLE_NAME, bean.getId(), bean.getAttachmentUrls(model));
         contentStatEvictor.channel(bean.getSiteId());
     }
@@ -281,6 +345,7 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
                 continue;
             }
             validateSlugFormat(slug);
+            validateSlugNotRouteWord(slug);
             if (!slugs.add(slug.toLowerCase(Locale.ROOT))) {
                 throw new Http400Exception("error.channel.batch.slugDuplicated", slug);
             }
@@ -340,11 +405,13 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
     public void update(Channel bean, @Nullable List<Long> groupIds,
                        @Nullable List<Long> articleRoleIds, @Nullable List<Long> channelRoleIds,
                        @Nullable List<Long> contributeGroupIds) {
+        staticPathGuard.checkChannel(bean.getChannelStaticPath(), bean.getSiteId(), bean.getId());
         fillSlug(bean, slug -> false);
         bean.setModified(OffsetDateTime.now());
         Model model = Optional.ofNullable(modelService.select(bean.getChannelModelId())).orElseThrow(() ->
                 new IllegalArgumentException(Model.NOT_FOUND + bean.getChannelModelId()));
         bean.disassembleCustoms(model, sanitizeService);
+        sanitizeText(bean);
         mapper.update(bean);
         extMapper.update(bean.getExt());
         if (groupIds != null) {
@@ -511,6 +578,16 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
         return chunks;
     }
 
+    /**
+     * 单页栏目的正文与文章正文同级净化（PolicyTier.RICH）：模板原样输出，不净化就是存储型 XSS
+     */
+    private void sanitizeText(Channel bean) {
+        ChannelExt ext = bean.getExt();
+        if (ext.getText() != null) {
+            ext.setText(sanitizeService.sanitize(ext.getText(), PolicyTier.RICH));
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void update(ChannelExt ext) {
         extMapper.update(ext);
@@ -672,6 +749,9 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
         }
         requireNoPlacementCollision(fromId, toId);
         int moved = articleMapper.updateChannelId(fromId, toId);
+        // 指向源子树栏目的链接等改指目标栏目，再删源子树：删除的清理只该清掉真正没了去处的引用
+        List<Long> subtreeIds = mapper.listIdsByAncestorId(fromId);
+        deleteListeners().forEach(it -> it.preChannelMerge(subtreeIds, toId));
         deleteTree(fromId);
         return moved;
     }
@@ -755,7 +835,7 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
 
     @Transactional(rollbackFor = Exception.class)
     public int delete(Channel bean) {
-        deleteListeners.forEach(it -> it.preChannelDelete(bean.getId()));
+        deleteListeners().forEach(it -> it.preChannelDelete(bean.getId()));
         attachmentService.deleteRefer(GeneratedChannel.TABLE_NAME, bean.getId());
         groupAccessMapper.deleteByChannelId(bean.getId());
         groupContributeMapper.deleteByChannelId(bean.getId());
@@ -811,6 +891,13 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
 
     public List<Channel> listBySiteId(Long siteId) {
         return selectList(ChannelArgs.of().siteId(siteId).parentIdIsNull());
+    }
+
+    /**
+     * 这些栏目及其全部下级栏目的ID（去重）。不存在的栏目没有结果；{@code ancestorIds} 为空时返回空列表
+     */
+    public List<Long> listDescendantIds(Collection<Long> ancestorIds) {
+        return ancestorIds.isEmpty() ? Collections.emptyList() : treeMapper.listDescendantIds(ancestorIds);
     }
 
     public List<Channel> listBySiteIdAndSlug(@Nullable Long siteId, Collection<String> slugs,
@@ -987,10 +1074,35 @@ public class ChannelService implements ModelDeleteListener, SiteDeleteListener {
             FIELD_ARTICLE_TEMPLATE, FIELD_PROCESS_KEY, FIELD_NAV, FIELD_REAL, FIELD_ALLOW_SEARCH, FIELD_PAGE_SIZE);
 
     private List<ChannelDeleteListener> deleteListeners = Collections.emptyList();
+    @Nullable
+    private volatile List<ChannelDeleteListener> sortedDeleteListeners;
+
+    /**
+     * 删除前检查（各删除监听器的 {@link ChannelDeleteListener#checkChannelDelete}），不能删除时抛出异常
+     */
+    public void checkDelete(Long channelId) {
+        deleteListeners().forEach(it -> it.checkChannelDelete(channelId));
+    }
+
+    /**
+     * 删除监听器，按 {@link ChannelDeleteListener#deleteListenerOrder()} 从大到小，与删除站点相同。
+     * 注入的是延迟解析的代理，在设置时排序会提前创建各监听器而形成循环依赖，故在首次使用时排序
+     */
+    private List<ChannelDeleteListener> deleteListeners() {
+        List<ChannelDeleteListener> sorted = sortedDeleteListeners;
+        if (sorted == null) {
+            List<ChannelDeleteListener> list = new ArrayList<>(deleteListeners);
+            list.sort(Comparator.comparingInt(ChannelDeleteListener::deleteListenerOrder).reversed());
+            sorted = List.copyOf(list);
+            sortedDeleteListeners = sorted;
+        }
+        return sorted;
+    }
 
     @Lazy
     @Autowired(required = false)
     public void setDeleteListeners(List<ChannelDeleteListener> deleteListeners) {
         this.deleteListeners = deleteListeners;
+        this.sortedDeleteListeners = null;
     }
 }

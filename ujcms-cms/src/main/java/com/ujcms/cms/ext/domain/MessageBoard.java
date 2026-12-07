@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.JsonView;
+import com.ujcms.cms.core.aop.annotations.OperationLogMask;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.ext.domain.generated.GeneratedMessageBoard;
@@ -21,6 +22,7 @@ import java.util.List;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties("handler")
+@OperationLogMask({"contact", "phone", "email", "address"})
 public class MessageBoard extends GeneratedMessageBoard {
 
     @JsonIgnore
@@ -72,6 +74,25 @@ public class MessageBoard extends GeneratedMessageBoard {
     @JsonIgnore
     public boolean isDisplayable() {
         return getStatus() == STATUS_AUDITED && Boolean.TRUE.equals(getOpen());
+    }
+
+    /**
+     * 是否可由指定用户在前台查看：已审核且公开的人人可见；已审核而不公开的，只有登录的留言人自己可见（匿名留言无从认人）
+     *
+     * @param user 当前登录用户，未登录为 {@code null}
+     */
+    public boolean isDisplayableTo(@Nullable User user) {
+        if (isDisplayable()) {
+            return true;
+        }
+        return getStatus() == STATUS_AUDITED && isAuthor(user);
+    }
+
+    /**
+     * 是否为该用户的留言（匿名留言不属于任何人）
+     */
+    public boolean isAuthor(@Nullable User user) {
+        return user != null && !User.ANONYMOUS_ID.equals(user.getId()) && user.getId().equals(getUserId());
     }
 
     /**

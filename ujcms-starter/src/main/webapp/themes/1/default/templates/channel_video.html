@@ -1,6 +1,9 @@
 [#include '../layout/theme.html'/]
+[#include '../snippets/jsonld.html'/]
+[#assign pageViewCounted = true/]
 [#escape x as (x)!?html]
-[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'']
+[#assign extraHead][@breadcrumbJsonLd channel/][/#assign]
+[@layout title="${channel.title} - ${site.title}" keywords=channel.seoKeywords!'' description=channel.seoDescription!'' extraHead=extraHead]
 [#-- Breadcrumb sub-nav. Rendered only when there's a sibling/parent tree
    to navigate (channel.parent?? || channel.children?size gt 0). --]
 [#if channel.parent?? || channel.children?size gt 0]
@@ -61,18 +64,20 @@
     [#if pagedList.content?size == 0]
       <p class="py-8 text-center text-slate-500">暂无视频</p>
     [#else]
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      [#-- 主题设置 › 视频网格：每行数量（大屏）与是否显示时长。类名写全，Tailwind 才会生成 --]
+      [#assign videoColumnClasses = {'2': 'lg:grid-cols-2', '3': 'lg:grid-cols-3', '4': 'lg:grid-cols-4'}/]
+      <div class="grid grid-cols-2 ${videoColumnClasses[(pageConfig.video.columns)!'4']!'lg:grid-cols-4'} gap-3">
         [#list pagedList.content as bean]
           <div class="bg-white rounded border border-slate-200 hover:shadow-md transition-shadow overflow-hidden group">
             <a href="${bean.url}" class="block">
               <div class="relative aspect-video bg-slate-900">
                 [#if bean.image?has_content]
-                  <img src="${bean.image}" alt="${bean.title}" class="w-full h-full object-cover">
+                  <img src="${site.seedAssetUrl(bean.image)}" alt="${bean.title}" class="w-full h-full object-cover">
                 [/#if]
                 <div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/30">
                   <span class="size-10 inline-block text-white">[@icon 'play-circle-outline'/]</span>
                 </div>
-                [#if bean.videoTime?has_content]
+                [#if bean.videoTime?has_content && (pageConfig.video.showDuration)!true]
                   <div class="absolute right-1 bottom-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-xs">${bean.videoTime}</div>
                 [/#if]
               </div>

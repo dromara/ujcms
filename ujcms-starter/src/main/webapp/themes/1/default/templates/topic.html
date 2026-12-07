@@ -1,4 +1,5 @@
 [#include '../layout/theme.html'/]
+[#assign pageViewCounted = true/]
 [#--
   V11.2 专题落地页。文章排序来自策划维护（ujcms_article_topic.order_），父专题经
   ujcms_topic_tree 闭包表聚合子孙专题文章——[@ArticleTopicList] 直接走
@@ -25,7 +26,7 @@
 <div class="max-w-6xl mx-auto px-4 mt-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
   <div class="lg:col-span-2 space-y-4">
     [#if topic.image?has_content]
-      <img src="${topic.image}" alt="${topic.title}" class="w-full rounded-md object-cover" style="aspect-ratio:16/5;">
+      <img src="${site.seedAssetUrl(topic.image)}" alt="${topic.title}" class="w-full rounded-md object-cover" style="aspect-ratio:16/5;">
     [/#if]
     <header>
       <h1 class="text-2xl font-bold">${topic.title}</h1>
@@ -57,7 +58,8 @@
       [/#if]
       [#if pagedList.content?size == 0]
         <p class="border border-slate-200 rounded-md p-8 text-center text-sm text-slate-500">
-          [#if hasChildren]本专题暂无直接关联的文章，请查看上方子专题。[#else]本专题暂无文章。[/#if]
+          [#-- 列表已含各级子专题的文章：为空时子专题里也没有 --]
+          本专题暂无文章。
         </p>
       [#else]
         <ul class="divide-y divide-slate-200">

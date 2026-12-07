@@ -51,5 +51,10 @@ public class Tag extends GeneratedTag {
         this.site = site;
     }
 
+    /**
+     * 名称的长度上限（与 {@code GeneratedTag.name} 的 {@code @Length} 相同）
+     */
+    public static final int NAME_MAX = 50;
+
     public static final String NOT_FOUND = "Tag not found. ID: ";
 }

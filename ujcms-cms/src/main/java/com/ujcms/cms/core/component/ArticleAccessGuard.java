@@ -6,6 +6,7 @@ import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.service.ArticleService;
 import com.ujcms.cms.core.service.GroupService;
 import com.ujcms.cms.core.service.OrgService;
+import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.common.web.exception.Http401Exception;
 import com.ujcms.common.web.exception.Http403Exception;
 import com.ujcms.common.web.exception.Http404Exception;
@@ -21,7 +22,8 @@ import java.util.List;
  * 正常访问：文章须已发布或已归档，且访问者的会员组有该栏目的浏览权限。未公开的文章与不存在的文章回答相同（404），
  * 不透露“有这么一篇，只是你看不了”。
  * <p>
- * 预览（控制台的“前台预览”）：操作员须能进入文章所在的站点，且文章在他的文章权限与数据范围之内——与控制台读取
+ * 预览（控制台的“前台预览”）：身份须是控制台担保的（{@code PreviewTrust}：登录会话，或控制台带到前台的会话）；
+ * 操作员须能进入文章所在的站点，且文章在他的文章权限与数据范围之内——与控制台读取
  * 单篇文章是同一条规则（docs/spec/article-data-permission/plan.md D2：列表里看不到的文章，也不能凭 ID 读取）；
  * 持有该文章审核任务的审核人同样放行（D6）。以前预览只查文章权限：数据范围为“自身”的编辑能凭 ID 预览同事的草稿。
  *
@@ -88,8 +90,12 @@ public class ArticleAccessGuard {
         if (user == null) {
             throw new Http401Exception();
         }
+        // 身份须是控制台担保的：前台登录页的登录不经过双因子验证，后台账号凭它不能看没有发布的文章（PreviewTrust）
+        if (!Contexts.isPreviewTrusted()) {
+            throw new Http403Exception("error.previewFromConsole");
+        }
         // 能进入文章所在的站点（与后台按站点头的校验一致），且文章在其数据权限之内或持有其审核任务
-        boolean inSite = orgService.hasRelationship(user.getOrgId(), article.getSite().getOrgId());
+        boolean inSite = orgService.canEnterSite(user, article.getSite().getOrgId());
         if (!inSite || !(dataPermission.permits(user, article) || articleService.isReviewer(article, user))) {
             throw new Http403Exception("No preview permission. ID: " + article.getId());
         }

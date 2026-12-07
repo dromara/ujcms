@@ -29,17 +29,14 @@
     <dt class="font-semibold text-slate-600">创建日期</dt>
     <dd class="text-slate-800">${format(form.created, 'yyyy-MM-dd HH:mm')}</dd>
 
-    <dt class="font-semibold text-slate-600">IP</dt>
-    <dd class="text-slate-800">${form.ip}</dd>
-
     [#--
-      自定义字段 —— formType.model 仅含 id+name 轻量投影，运营方通常按表单
-      类型克隆本模板并内联所需的数据字段。此处将 customs 以通用键值表呈现，
-      便于查看全部字段。
+      自定义字段：按表单类型模型里的字段顺序逐项列出，标签是字段名称。单选、下拉、多选等字典字段在 customs 里另有
+      一个 xxxKey（字典的原始值），这里只显示 xxx（显示文字）。需要另排版式的，按表单类型克隆本模板。
     --]
-    [#if (form.customs)?has_content]
-      [#list form.customs as key, value]
-        <dt class="font-semibold text-slate-600">${key}</dt>
+    [#if (form.customs)?has_content && (formType.model.fieldList)??]
+      [#list formType.model.fieldList as field]
+        [#assign value = form.customs[field.code]!]
+        <dt class="font-semibold text-slate-600">${field.name}</dt>
         <dd class="text-slate-800 wrap-break-word">[#if value?is_boolean]${value?c}[#elseif value?is_sequence]${value?join('，')}[#else]${value!''}[/#if]</dd>
       [/#list]
     [/#if]

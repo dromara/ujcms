@@ -7,6 +7,7 @@ import freemarker.cache.StringTemplateLoader;
 import freemarker.core.Environment;
 import freemarker.template.Configuration;
 import freemarker.template.Template;
+import freemarker.template.TemplateDirectiveModel;
 import freemarker.template.TemplateException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -129,6 +130,24 @@ class TemplateErrorHandlerTest {
     }
 
     @Test
+    void theCauseOfADirectiveFailureIsShownAndRecorded() throws Exception {
+        // 标签里抛出的 Java 异常，FreeMarker 只报 “Directive has thrown an unchecked exception”，原因在异常链里
+        Contexts.setCurrentUser(user(User.TYPE_NORMAL));
+        TemplateDirectiveModel failing = (env, params, loopVars, body) -> {
+            throw new IllegalStateException("Missing body.", new IllegalArgumentException("inner reason"));
+        };
+
+        String out = render("before <@failing/> after", true, Map.of("failing", failing));
+
+        TemplateErrorRecorder.TemplateError error = recorder.list(null).get(0);
+        assertTrue(error.message().contains("Caused by: java.lang.IllegalStateException: Missing body."),
+                error.message());
+        assertTrue(error.message().contains("Caused by: java.lang.IllegalArgumentException: inner reason"),
+                error.message());
+        assertTrue(out.contains("Missing body.") && out.contains("after"), out);
+    }
+
+    @Test
     void recorderIsARingBuffer() {
         for (int i = 0; i <= TemplateErrorRecorder.CAPACITY; i++) {
             recorder.record(new TemplateException("boom " + i, null));
@@ -139,15 +158,21 @@ class TemplateErrorHandlerTest {
     }
 
     private String render(String source, boolean inlineDetails) throws Exception {
+        return render(source, inlineDetails, Map.of());
+    }
+
+    private String render(String source, boolean inlineDetails, Map<String, Object> model) throws Exception {
         Configuration configuration = new Configuration(Configuration.VERSION_2_3_31);
         configuration.setTemplateExceptionHandler(handler);
         configuration.setLogTemplateExceptions(false);
+        // 与 ContextConfig 一致：标签里抛出的非受检异常包装成模板异常，交给处理器
+        configuration.setWrapUncheckedExceptions(true);
         StringTemplateLoader loader = new StringTemplateLoader();
         loader.putTemplate("page.html", source);
         configuration.setTemplateLoader(loader);
         Template template = configuration.getTemplate("page.html");
         StringWriter out = new StringWriter();
-        Environment env = template.createProcessingEnvironment(Map.of(), out);
+        Environment env = template.createProcessingEnvironment(model, out);
         if (inlineDetails) {
             env.setCustomAttribute(TemplateErrorHandler.INLINE_DETAILS, Boolean.TRUE);
         }

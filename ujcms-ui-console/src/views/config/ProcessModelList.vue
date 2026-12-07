@@ -82,7 +82,7 @@ const handleDelete = async (ids: string[]) => {
       <column-setting name="processModel" class="ml-2" />
     </div>
     <div class="mt-3 app-block">
-      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => handleEdit(row.id)">
+      <el-table ref="table" v-loading="loading" :data="data" @selection-change="(rows) => (selection = rows)" @row-dblclick="(row) => !perm('processModel:update') && handleEdit(row.id)">
         <column-list name="processModel">
           <el-table-column type="selection" width="38"></el-table-column>
           <el-table-column property="id" label="ID" width="310" display="none" show-overflow-tooltip></el-table-column>

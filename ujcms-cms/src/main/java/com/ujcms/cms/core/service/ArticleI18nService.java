@@ -287,10 +287,8 @@ public class ArticleI18nService {
             if (Objects.equals(current.getGroupId(), other.getGroupId())) {
                 return;
             }
-            throw new Http400Exception(String.format(
-                    "Both articles already belong to translation groups (article %s in group %s, article %s in group %s)."
-                            + " Unlink one first — implicit group merging is not supported.",
-                    article.getId(), current.getGroupId(), target.getId(), other.getGroupId()));
+            // 两组不隐式合并：先取消其中一篇的关联
+            throw new Http400Exception("error.translationBothGrouped", article.getTitle(), target.getTitle());
         }
         OffsetDateTime now = OffsetDateTime.now();
         if (current == null && other == null) {
@@ -305,9 +303,8 @@ public class ArticleI18nService {
         Long existingArticleId = current != null ? article.getId() : target.getId();
         Article occupant = mapper.findMemberArticleByGroupAndSiteId(existingArticleId, joining.getSiteId());
         if (occupant != null && !Objects.equals(occupant.getId(), joining.getId())) {
-            throw new Http400Exception(String.format(
-                    "The translation group already contains article %s (%s) for site %s. Unlink it first.",
-                    occupant.getId(), occupant.getTitle(), joining.getSiteId()));
+            throw new Http400Exception("error.translationGroupOccupied", occupant.getTitle(),
+                    String.valueOf(occupant.getId()));
         }
         OffsetDateTime contentDate = anchorService.clampJoinContentDate(existing.getGroupId(), joining.getModified());
         mapper.insert(new ArticleI18n(joining.getId(), existing.getGroupId(), contentDate, now));
@@ -473,12 +470,16 @@ public class ArticleI18nService {
                     "Target channel %s does not belong to site %s (its site: %s)",
                     targetChannel.getId(), targetSite.getId(), targetChannel.getSiteId()));
         }
+        // 文章只放末级栏目（与文章编辑一致）：同别名栏目在目标站点可能有下级
+        List<Channel> children = targetChannel.getChildren();
+        if (children != null && !children.isEmpty()) {
+            throw new Http400Exception("error.article.translation.channelNotLeaf", targetChannel.getName());
+        }
         // 状态无关占位检查：该组在目标站点已有成员（含草稿）则拒绝
         Article occupant = mapper.findMemberArticleByGroupAndSiteId(source.getId(), targetSite.getId());
         if (occupant != null) {
-            throw new Http400Exception(String.format(
-                    "The translation group already contains article %s (%s) for site %s.",
-                    occupant.getId(), occupant.getTitle(), targetSite.getId()));
+            throw new Http400Exception("error.translationGroupOccupied", occupant.getTitle(),
+                    String.valueOf(occupant.getId()));
         }
         Article bean = new Article();
         bean.setSiteId(targetSite.getId());
@@ -504,17 +505,12 @@ public class ArticleI18nService {
      */
     private void validatePair(Article article, Article target) {
         if (Objects.equals(article.getSiteId(), target.getSiteId())) {
-            throw new Http400Exception(String.format(
-                    "Translation links require different sites. Both articles belong to site %s",
-                    article.getSiteId()));
+            throw new Http400Exception("error.translationSameSite");
         }
         Site site = article.getSite();
         Site targetSite = target.getSite();
         if (!Objects.equals(site.getLangGroupMasterId(), targetSite.getLangGroupMasterId())) {
-            throw new Http400Exception(String.format(
-                    "Translation links require sites of the same language group."
-                            + " site %s (group master %s) vs site %s (group master %s)",
-                    site.getId(), site.getLangGroupMasterId(), targetSite.getId(), targetSite.getLangGroupMasterId()));
+            throw new Http400Exception("error.langGroupTargetInvalid", String.valueOf(targetSite.getId()));
         }
     }
 

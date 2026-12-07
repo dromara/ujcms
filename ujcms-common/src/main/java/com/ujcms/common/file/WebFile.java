@@ -2,12 +2,9 @@ package com.ujcms.common.file;
 
 import com.ujcms.common.image.Images;
 import com.ujcms.common.web.UrlBuilder;
-import io.minio.StatObjectResponse;
-import io.minio.messages.Item;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
-import org.apache.commons.net.ftp.FTPFile;
 import org.jspecify.annotations.Nullable;
 
 import java.io.File;
@@ -61,51 +58,11 @@ public class WebFile {
         this.fillWithFile(file);
     }
 
-    public WebFile(String id, String displayPath, FTPFile file) {
-        this.id = id;
-        this.displayPath = displayPath;
-        this.fillWithFtp(file);
-    }
-
-    public WebFile(String id, String displayPath, StatObjectResponse stat) {
-        this.id = id;
-        this.displayPath = displayPath;
-        this.fillWithMinIoStat(stat);
-    }
-
-    public WebFile(String id, String displayPath, Item item) {
-        this.id = id;
-        this.displayPath = displayPath;
-        this.fillWithMinIoItem(item);
-    }
-
     public void fillWithFile(File file) {
         this.setDirectory(file.isDirectory());
         this.setLastModified(OffsetDateTime.ofInstant(Instant.ofEpochMilli(file.lastModified()),
                 ZoneId.systemDefault()));
         this.setLength(file.length());
-    }
-
-    public void fillWithFtp(FTPFile file) {
-        this.setDirectory(file.isDirectory());
-        this.setLastModified(OffsetDateTime.ofInstant(Instant.ofEpochMilli(file.getTimestamp().getTimeInMillis()),
-                ZoneId.systemDefault()));
-        this.setLength(file.getSize());
-    }
-
-    public void fillWithMinIoStat(StatObjectResponse stat) {
-        this.setDirectory(this.id.endsWith(SLASH));
-        this.setLastModified(stat.lastModified().toOffsetDateTime());
-        this.setLength(stat.size());
-    }
-
-    public void fillWithMinIoItem(Item item) {
-        this.setDirectory(this.id.endsWith(SLASH));
-        // 在minio中获取目录的lastModified()会报空指针异常
-        if (!isDirectory()) {
-            this.setLastModified(item.lastModified().toOffsetDateTime());
-        }
-        this.setLength(item.size());
     }
 
     public String getId() {

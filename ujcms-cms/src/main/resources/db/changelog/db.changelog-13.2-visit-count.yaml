@@ -1,0 +1,32 @@
+databaseChangeLog:
+  # 访问次数（会话数）。此前“访客数”统计的其实是会话数：按会话分组后再把每个会话的去重访客数相加；
+  # 改为在统计周期内对访客去重后，跳出率、平均访问时长、平均访问页数改以访问次数为分母。
+  # 已有统计数据里的访客数就是访问次数，原样复制过来。
+  - changeSet:
+      id: 13.2-visit-count
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_visit_stat
+            columns:
+              - column:
+                  constraints:
+                    nullable: false
+                  defaultValueNumeric: 0
+                  name: visit_count_
+                  remarks: 访问次数
+                  type: BIGINT
+        - addColumn:
+            tableName: ujcms_visit_trend
+            columns:
+              - column:
+                  constraints:
+                    nullable: false
+                  defaultValueNumeric: 0
+                  name: visit_count_
+                  remarks: 访问次数
+                  type: BIGINT
+        - sql:
+            sql: update ujcms_visit_stat set visit_count_ = uv_count_
+        - sql:
+            sql: update ujcms_visit_trend set visit_count_ = uv_count_

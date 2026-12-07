@@ -77,6 +77,15 @@ public class ArticleArgs extends BaseQueryArgs {
         return this;
     }
 
+    /**
+     * 只取该用户组可以浏览的栏目里的文章（前台浏览权限）。按栏目关联 ujcms_group_access：组与栏目是联合主键，
+     * 一篇文章至多连出一行，不会重复
+     */
+    public ArticleArgs browsableBy(Long groupId) {
+        queryMap.put("EQ_channel@GroupAccess@channel-groupId_Long", groupId);
+        return this;
+    }
+
     public ArticleArgs siteAncestorId(@Nullable Long siteAncestorId) {
         if (siteAncestorId != null) {
             queryMap.put("EQ_site@SiteTree@descendant-ancestorId_Long", siteAncestorId);
@@ -119,9 +128,13 @@ public class ArticleArgs extends BaseQueryArgs {
         return this;
     }
 
-    public ArticleArgs lePublishDate(@Nullable OffsetDateTime end) {
+    /**
+     * 发布日期早于（不含）这一刻。只写日期的截止日期先由 {@code Directives#getEndOffsetDateTime} 换成次日零点，
+     * 这一天就含在内，与全文检索的 {@code endPublishDate} 相同
+     */
+    public ArticleArgs ltPublishDate(@Nullable OffsetDateTime end) {
         if (end != null) {
-            queryMap.put("LE_publishDate_DateTime", end);
+            queryMap.put("LT_publishDate_DateTime", end);
         }
         return this;
     }

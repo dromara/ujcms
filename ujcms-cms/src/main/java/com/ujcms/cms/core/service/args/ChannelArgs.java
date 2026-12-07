@@ -31,6 +31,16 @@ public class ChannelArgs extends BaseQueryArgs {
         }
     }
 
+    /**
+     * 选用这个审核流程的栏目
+     */
+    public ChannelArgs processKey(@Nullable String processKey) {
+        if (processKey != null) {
+            queryMap.put("EQ_processKey", processKey);
+        }
+        return this;
+    }
+
     public ChannelArgs siteId(@Nullable Long siteId) {
         if (siteId != null) {
             queryMap.put("EQ_siteId_Long", siteId);

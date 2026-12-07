@@ -8,6 +8,7 @@ import DialogForm from '@/components/DialogForm.vue';
 import FieldItem from '@/views/config/components/FieldItem.vue';
 import { BaseUpload, ImageUpload } from '@/components/Upload';
 import ImageExtractor from './components/ImageExtractor.vue';
+import { customFieldRules } from '@/views/config/components/fieldRules';
 
 defineOptions({
   name: 'BlockItemForm',
@@ -158,7 +159,7 @@ const imageExtractorVisible = ref<boolean>(false);
           :rules="mains['image'].required ? { required: true, message: () => $t('v.required') } : undefined"
         >
           <image-upload v-model="values.image" :width="mains['image'].imageWidth" :height="mains['image'].imageHeight" :mode="mains['image'].imageMode ?? 'manual'"></image-upload>
-          <el-button v-if="images.length > 0" class="self-start ml-2" @click="() => (imageExtractorVisible = true)">{{ $t('article.extractImage') }}</el-button>
+          <el-button v-if="images.length > 0" class="self-start ml-2" @click="() => (imageExtractorVisible = true)">{{ $t('blockItem.pickArticleImage') }}</el-button>
         </el-form-item>
         <el-form-item
           v-if="mains['mobileImage']?.show"
@@ -180,7 +181,7 @@ const imageExtractorVisible = ref<boolean>(false);
           <base-upload type="video" pickable :on-success="(res: any) => (values.video = res.url)"></base-upload>
         </el-form-item>
         <template v-for="field in fields" :key="field.code">
-          <el-form-item :prop="`customs.${field.code}`" :label="field.name" :rules="field.required ? { required: true, message: () => $t('v.required') } : undefined">
+          <el-form-item :prop="`customs.${field.code}`" :label="field.name" :rules="customFieldRules(field, $t)">
             <field-item v-model="values.customs[field.code]" v-model:model-key="values.customs[field.code + 'Key']" :field="field"></field-item>
           </el-form-item>
         </template>
@@ -198,6 +199,12 @@ const imageExtractorVisible = ref<boolean>(false);
         </el-form-item>
       </template>
     </dialog-form>
-    <image-extractor v-model="imageExtractorVisible" :urls="images" :append-to-body="true" @finished="(urls: string[]) => (values.image = urls[0])" />
+    <image-extractor
+      v-model="imageExtractorVisible"
+      :urls="images"
+      :title="$t('blockItem.pickArticleImage')"
+      :append-to-body="true"
+      @finished="(urls: string[]) => (values.image = urls[0])"
+    />
   </div>
 </template>

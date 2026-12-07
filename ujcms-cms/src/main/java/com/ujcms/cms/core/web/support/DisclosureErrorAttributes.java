@@ -3,7 +3,7 @@ package com.ujcms.cms.core.web.support;
 import com.ujcms.cms.core.support.ErrorDisclosure;
 import com.ujcms.cms.core.support.TemplateErrorHandler;
 import com.ujcms.cms.core.support.TemplateErrorRecorder;
-import com.ujcms.common.web.exception.MessagedException;
+import com.ujcms.common.web.exception.Http503Exception;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
 import org.jspecify.annotations.Nullable;
@@ -23,7 +23,7 @@ import java.util.Map;
  * <p>
  * {@code server.error.include-message: always} 必须保留——控制台的错误弹窗与 4xx 业务错误（LogicException 等）
  * 依赖它；但 5xx 的 {@code message} 是异常原文（FreeMarker 定位信息、SQL、内部类名），不该给访客看。
- * 隐去的条件：状态码 ≥ 500、确有异常、且异常不是 {@link MessagedException}——站点禁用（503）等有意抛出的异常，
+ * 隐去的条件：状态码 ≥ 500、确有异常、且异常不是 {@link Http503Exception}——站点禁用（503）等有意抛出的异常，
  * 其 message 本就是写给访客的提示。{@code exception}（仅类名）保留：错误页 {@code 5xx.html} 据它分派站点禁用页。
  * <p>
  * 编号：模板错误沿用 {@link TemplateErrorHandler} 写入请求属性的编号（记录器已落日志）；其它 5xx 在此分配并记一条
@@ -53,7 +53,9 @@ public class DisclosureErrorAttributes extends DefaultErrorAttributes {
             return attributes;
         }
         Throwable error = unwrap(getError(webRequest));
-        if (error == null || error instanceof MessagedException) {
+        // 有意以 5xx 答复、写给访客看的只有 503（站点关闭等）。其它 MessagedException 到了这里是没被解析器换成 4xx
+        // 的（如模板渲染中途抛出），照服务器错误处理：给编号、对访客隐去原文
+        if (error == null || error instanceof Http503Exception) {
             return attributes;
         }
         Object path = webRequest.getAttribute(RequestDispatcher.ERROR_REQUEST_URI, RequestAttributes.SCOPE_REQUEST);

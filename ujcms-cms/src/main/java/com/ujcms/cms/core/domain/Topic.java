@@ -1,6 +1,7 @@
 package com.ujcms.cms.core.domain;
 
 import java.io.Serial;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -20,6 +21,7 @@ import com.ujcms.cms.core.domain.generated.GeneratedTopic;
 import com.ujcms.cms.core.support.Anchor;
 import com.ujcms.cms.core.support.UrlConstants;
 import com.ujcms.common.db.tree.TreeEntity;
+import com.ujcms.common.web.HtmlParserUtils;
 import com.ujcms.common.web.PageUrlResolver;
 import com.ujcms.common.web.UrlBuilder;
 
@@ -150,6 +152,7 @@ public class Topic extends GeneratedTopic implements PageUrlResolver, Anchor, Tr
      * V11.2 Phase 1 不发布专题静态页生成，静态 URL 暂时回落到动态 URL；待 Phase 4 接入
      * 静态化时再实现 {@code Site.Html.getTopicUrl/getTopicPath}。
      */
+    @Schema(description = "静态URL地址。专题不生成静态页，与 `dynamicUrl` 相同")
     public String getStaticUrl() {
         return getStaticUrl(1);
     }
@@ -213,6 +216,20 @@ public class Topic extends GeneratedTopic implements PageUrlResolver, Anchor, Tr
         Map<String, Object> map = model.sanitizeMap(getCustoms(), sanitizeService);
         setCustoms(map);
         model.disassembleMap(map, this::setMainsJson, this::setClobsJson);
+    }
+
+    /**
+     * 获取所有字段中的附件：标题图、正文里的附件、自定义字段中的附件
+     *
+     * @param model 专题模型
+     * @return 附件列表
+     */
+    public List<String> getAttachmentUrls(Model model) {
+        List<String> urls = new ArrayList<>();
+        Optional.ofNullable(getImage()).ifPresent(urls::add);
+        urls.addAll(HtmlParserUtils.getUrls(getText()));
+        urls.addAll(model.getUrlsFromMap(getCustoms()));
+        return urls;
     }
     // endregion
 

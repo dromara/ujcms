@@ -3,7 +3,11 @@ package com.ujcms.cms.core.service;
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.domain.Dict;
 import com.ujcms.cms.core.domain.generated.GeneratedDict;
+import com.ujcms.cms.core.domain.DictType;
+import com.ujcms.cms.core.domain.generated.GeneratedDictType;
 import com.ujcms.cms.core.mapper.DictMapper;
+import com.ujcms.cms.core.mapper.DictTypeMapper;
+import com.ujcms.cms.core.service.args.DictTypeArgs;
 import com.ujcms.cms.core.service.args.DictArgs;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.query.QueryInfo;
@@ -14,7 +18,10 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -25,10 +32,12 @@ import java.util.Objects;
 @Service
 public class DictService {
     private final DictMapper mapper;
+    private final DictTypeMapper typeMapper;
     private final SnowflakeSequence snowflakeSequence;
 
-    public DictService(DictMapper mapper, SnowflakeSequence snowflakeSequence) {
+    public DictService(DictMapper mapper, DictTypeMapper typeMapper, SnowflakeSequence snowflakeSequence) {
         this.mapper = mapper;
+        this.typeMapper = typeMapper;
         this.snowflakeSequence = snowflakeSequence;
     }
 
@@ -107,5 +116,25 @@ public class DictService {
      */
     public boolean existsByValue(Long typeId, String value) {
         return mapper.existsByValue(typeId, value) > 0;
+    }
+
+    /**
+     * 按别名取站点看得到的字典类型：别名的唯一性按“全局一组、每站一组”，本站私有类型可以与全局类型同名。
+     * 同名时取本站私有的那个（它遮住全局的），不把两个类型的字典混在一起
+     *
+     * @return 类型ID，按别名各取一个
+     */
+    public List<Long> resolveTypeIds(Collection<String> aliases, Long siteId) {
+        DictTypeArgs args = DictTypeArgs.of().scopeSiteId(siteId);
+        args.getQueryMap().put("In_alias", aliases);
+        QueryInfo queryInfo = QueryParser.parse(args.getQueryMap(), GeneratedDictType.TABLE_NAME, "order,id");
+        Map<String, DictType> chosen = new LinkedHashMap<>();
+        for (DictType type : typeMapper.selectAll(queryInfo, false)) {
+            DictType current = chosen.get(type.getAlias());
+            if (current == null || (current.isGlobal() && !type.isGlobal())) {
+                chosen.put(type.getAlias(), type);
+            }
+        }
+        return chosen.values().stream().map(DictType::getId).toList();
     }
 }

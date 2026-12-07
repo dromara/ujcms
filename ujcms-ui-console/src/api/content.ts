@@ -158,7 +158,11 @@ export const queryArticleTitleSimilarity = async (similarity: number, title: str
 export const queryArticleRelatedCandidates = async (params: Record<string, any>): Promise<any[]> =>
   (await axios.get('/backend/core/article/related-candidates', { params })).data;
 export const createArticle = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/article', data)).data;
-export const updateArticle = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/article?_method=put', data)).data;
+// 保存既有文章。baseModified：编辑所依据的那一份的修改时间（打开文章时读到的 modified）——这期间别人保存过，服务端答 409，不保存；
+// 不传则不核对。响应 result.modified 是保存后的修改时间，留在对话框里接着编辑时作为下一次的 baseModified。
+// 跳过全局错误弹窗：409 由文章表单问过用户后决定是否覆盖（与 saveRegionDraft 同型），其它错误由表单按原样提示
+export const updateArticle = async (data: Record<string, any>, baseModified?: string): Promise<any> =>
+  (await axios.post('/backend/core/article?_method=put', { ...data, baseModified }, { skipErrorHandler: true } as any)).data;
 export const updateArticleOrder = async (fromId: string, toId: string): Promise<any> => (await axios.post('/backend/core/article/update-order', { fromId, toId })).data;
 export const internalPushArticle = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/article/internal-push', data)).data;
 export const externalPushArticle = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/article/external-push', data)).data;

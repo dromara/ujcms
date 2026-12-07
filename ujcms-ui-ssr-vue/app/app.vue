@@ -10,6 +10,12 @@ import { fetchConfig, fetchCurrentSite } from '~/api/site';
  * header + footer; pages render only the inner <main> content.
  */
 const { session } = useSessionState();
+const { refreshUser } = useMember();
+
+await useAsyncData('ujcms-member-init', async () => {
+  await refreshUser().catch(() => undefined);
+  return true;
+});
 
 await useAsyncData('ujcms-session', async () => {
   const [site, config] = await Promise.all([fetchCurrentSite(), fetchConfig()]);

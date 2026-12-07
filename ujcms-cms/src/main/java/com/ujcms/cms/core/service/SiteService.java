@@ -2,10 +2,12 @@ package com.ujcms.cms.core.service;
 
 import com.github.pagehelper.Page;
 import com.github.pagehelper.page.PageMethod;
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.generated.GeneratedSite;
 import com.ujcms.cms.core.listener.ModelDeleteListener;
+import com.ujcms.cms.core.listener.OrgDeleteListener;
 import com.ujcms.cms.core.mapper.OrgMapper;
 import com.ujcms.cms.core.mapper.SiteMapper;
 import com.ujcms.cms.core.service.args.SiteArgs;
@@ -35,7 +37,7 @@ import java.util.Optional;
  * @author PONY
  */
 @Service
-public class SiteService implements ModelDeleteListener {
+public class SiteService implements ModelDeleteListener, OrgDeleteListener {
     private static final Logger logger = LoggerFactory.getLogger(SiteService.class);
 
     private final HtmlSanitizeService sanitizeService;
@@ -43,6 +45,7 @@ public class SiteService implements ModelDeleteListener {
     private final ModelService modelService;
     private final SiteMapper mapper;
     private final OrgMapper orgMapper;
+    private final CompositionCacheSync compositionCacheSync;
     /**
      * 前台路由保留字，由 Web 层提供。惰性获取：路由映射本身（经拦截器）依赖本 Service，直接注入会形成循环依赖
      */
@@ -50,12 +53,14 @@ public class SiteService implements ModelDeleteListener {
     private ObjectProvider<SubDirRouteWords> routeWordsProvider;
 
     public SiteService(HtmlSanitizeService sanitizeService, AttachmentService attachmentService,
-                       ModelService modelService, SiteMapper mapper, OrgMapper orgMapper) {
+                       ModelService modelService, SiteMapper mapper, OrgMapper orgMapper,
+                       CompositionCacheSync compositionCacheSync) {
         this.sanitizeService = sanitizeService;
         this.attachmentService = attachmentService;
         this.modelService = modelService;
         this.mapper = mapper;
         this.orgMapper = orgMapper;
+        this.compositionCacheSync = compositionCacheSync;
     }
 
     @Autowired
@@ -73,6 +78,16 @@ public class SiteService implements ModelDeleteListener {
         }
     }
 
+    /**
+     * 站点所属的组织不能删除（fk_site_org）
+     */
+    @Override
+    public void preOrgDelete(Long orgId) {
+        if (mapper.existsByOrgId(orgId) > 0) {
+            throw new LogicException("error.refer.siteOrg");
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void update(Site bean) {
         Model model = Optional.ofNullable(modelService.select(bean.getModelId())).orElseThrow(() ->
@@ -80,6 +95,14 @@ public class SiteService implements ModelDeleteListener {
         bean.disassembleCustoms(model, sanitizeService);
         mapper.update(bean);
         attachmentService.updateRefer(GeneratedSite.TABLE_NAME, bean.getId(), bean.getAttachmentUrls(model));
+    }
+
+    /** 面板缓存包含解析后的文章、栏目地址；生成任务须使用本次保存的静态路径。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void updateHtml(Site site, Site.Html html) {
+        site.setHtml(html);
+        update(site);
+        compositionCacheSync.invalidateAll("site-html");
     }
 
     /**
@@ -149,6 +172,20 @@ public class SiteService implements ModelDeleteListener {
         validateLangGroup(bean);
     }
 
+    /**
+     * 是否有站点用这个子目录（不区分大小写）：自定义栏目 / 文章访问地址的首段不能与之同名
+     */
+    public boolean existsSubDir(String subDir) {
+        return mapper.countBySubDirIgnoreCase(subDir.toLowerCase(Locale.ROOT)) > 0;
+    }
+
+    /**
+     * 被多个站点共用的子目录（多域名开启时允许）
+     */
+    public List<String> listSharedSubDirs() {
+        return mapper.listSharedSubDirs();
+    }
+
     private void validateSubDirNotRouteWord(@Nullable String subDir) {
         if (subDir == null || routeWordsProvider == null) {
             return;
@@ -179,27 +216,34 @@ public class SiteService implements ModelDeleteListener {
     private void validateLangGroup(Site bean) {
         Long langParentId = bean.getLangParentId();
         if (langParentId == null) {
+            // 主站点（或独立站点）改语言：不能与组里的其它站点重复，否则组里两个站点同一种语言，hreflang 互相打架
+            if (bean.getId() != null && mapper.countByLangGroupAndLang(bean.getId(), bean.getLang(), bean.getId()) > 0) {
+                throw new Http400Exception("error.siteLangDuplicated", bean.getLang());
+            }
             return;
         }
+        // 语言组仅一层：组里还有其它站点的主站点不能再挂到别的组下
+        if (bean.getId() != null) {
+            int variants = mapper.countByLangParentId(bean.getId());
+            if (variants > 0) {
+                throw new Http400Exception("error.siteLangMasterHasVariants", bean.getName(),
+                        String.valueOf(variants));
+            }
+        }
         if (langParentId.equals(bean.getId())) {
-            throw new Http400Exception(String.format("Site langParentId cannot reference itself. ID: %s",
-                    bean.getId()));
+            throw new Http400Exception("error.siteLangParentInvalid", String.valueOf(langParentId));
         }
         Site master = mapper.selectRefer(langParentId);
         if (master == null) {
-            throw new Http400Exception(String.format("Site langParentId not found: %s", langParentId));
+            throw new Http400Exception("error.siteLangParentInvalid", String.valueOf(langParentId));
         }
         // 语言组仅一层：目标必须是组主站点，不允许变体再挂变体（链）
         if (!master.isLangMaster()) {
-            throw new Http400Exception(String.format(
-                    "Site langParentId must reference a lang master (no chains). ID: %s, its langParentId: %s",
-                    langParentId, master.getLangParentId()));
+            throw new Http400Exception("error.siteLangParentInvalid", String.valueOf(langParentId));
         }
         // 同一语言组内（含主站点）语言不可重复
         if (mapper.countByLangGroupAndLang(langParentId, bean.getLang(), bean.getId()) > 0) {
-            throw new Http400Exception(String.format(
-                    "Site lang already exists in lang group. lang: %s, master site ID: %s",
-                    bean.getLang(), langParentId));
+            throw new Http400Exception("error.siteLangDuplicated", bean.getLang());
         }
     }
 
@@ -212,9 +256,7 @@ public class SiteService implements ModelDeleteListener {
     public void validateLangGroupBeforeDelete(Site bean) {
         int variants = mapper.countByLangParentId(bean.getId());
         if (variants > 0) {
-            throw new Http400Exception(String.format(
-                    "Cannot delete site(id=%s): it is the master of a lang group with %s variant(s). "
-                            + "Delete the variants first.", bean.getId(), variants));
+            throw new Http400Exception("error.siteLangMasterHasVariants", bean.getName(), String.valueOf(variants));
         }
     }
 

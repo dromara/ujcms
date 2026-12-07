@@ -48,7 +48,7 @@ public interface VoteOptionMapper {
      * @return 实体对象。没有找到数据，则返回 {@code null}
      */
     @Nullable
-    VoteOption select(Integer id);
+    VoteOption select(Long id);
 
     /**
      * 根据查询条件获取列表

@@ -90,17 +90,12 @@ export interface UseRegionDraftOptions {
 }
 
 /**
- * 面板设置一行摘要（结构视图 / 检查器共用）：优先 settings.title，其次首个非空字符串设置值；
- * 无可显示值返回空串（调用方隐藏该行）。启发式取值，无需回查组件设置结构。
+ * 面板设置一行摘要（结构视图 / 检查器共用）：只取 settings.title。其它字符串设置多是枚举代码或实体 ID（如 mode、vote），
+ * 显示出来没有意义；没有标题时返回空串（调用方隐藏该行）。
  */
 export const panelSettingsSummary = (panel: { settings?: Record<string, any> | null }): string => {
-  const settings: Record<string, any> = panel.settings ?? {};
-  const title = settings.title;
-  if (typeof title === 'string' && title.trim() !== '') return title;
-  for (const value of Object.values(settings)) {
-    if (typeof value === 'string' && value.trim() !== '') return value;
-  }
-  return '';
+  const title = (panel.settings ?? {}).title;
+  return typeof title === 'string' ? title.trim() : '';
 };
 
 // 客户端稳定 key（仅供 v-for / 拖拽）；行ID（持久化到树）用 UUID
@@ -211,13 +206,20 @@ export function useRegionDraft(options: UseRegionDraftOptions) {
     return true;
   };
 
-  const changeLayout = (row: RowVM, newKey: string, newCols: number): void => {
-    if (newKey === row.layout) return;
+  /**
+   * 改行布局。列数变少时多出的面板并入保留的最后一列；并入后超过单列面板上限时拒绝（返回 false，调用方不提交、不保存）
+   */
+  const changeLayout = (row: RowVM, newKey: string, newCols: number): boolean => {
+    if (newKey === row.layout) return false;
     const oldCols = row.columns.length;
     if (newCols < oldCols) {
       const overflow = row.columns.slice(newCols).flatMap((c) => c.panels);
       const keep = row.columns.slice(0, newCols);
       const lastKeep = keep[newCols - 1];
+      if (maxPanelsPerColumn.value != null && lastKeep != null && lastKeep.panels.length + overflow.length > maxPanelsPerColumn.value) {
+        ElMessage.warning(t('region.maxPanels', { max: maxPanelsPerColumn.value }));
+        return false;
+      }
       if (overflow.length > 0 && lastKeep != null) {
         lastKeep.panels.push(...overflow);
         ElMessage.warning(t('region.reflow.merged', { count: overflow.length }));
@@ -228,6 +230,7 @@ export function useRegionDraft(options: UseRegionDraftOptions) {
     }
     row.layout = newKey;
     dirty.value = true;
+    return true;
   };
 
   const removeRow = (index: number): void => {

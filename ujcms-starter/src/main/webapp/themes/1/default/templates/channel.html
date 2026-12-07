@@ -1,4 +1,5 @@
 [#include '../layout/theme.html'/]
+[#assign pageViewCounted = true/]
 [#include '../snippets/jsonld.html'/]
 [#escape x as (x)!?html]
 [#-- description 回退站点级：多数栏目不单独维护 SEO 描述，缺失时空 meta 会挂 Lighthouse SEO 审计 --]
@@ -11,10 +12,12 @@
       loggedIn: [#if user??]true[#else]false[/#if],
       followed: false,
       async init() {
+        // 登录状态在浏览器里问：静态页按游客生成，user 恒为空
+        window.currentMember().then(m => { this.loggedIn = !!m; });
         try { this.followed = (await window.request('GET', '${api}/follow/exists?channelId=${channel.id?c}')) === true; } catch (e) { /* 静默 */ }
       },
       async toggleFollow() {
-        if (!this.loggedIn) { window.displayAlert('请登录后关注！'); return; }
+        if (!this.loggedIn && !(await window.currentMember())) { window.displayAlert('请登录后关注！'); return; }
         try {
           await window.fetchCsrf();
           if (this.followed) await window.request('DELETE', '${api}/follow?channelId=${channel.id?c}');

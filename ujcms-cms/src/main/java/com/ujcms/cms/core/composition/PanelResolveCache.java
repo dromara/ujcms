@@ -13,7 +13,8 @@ import java.util.function.Supplier;
 
 /**
  * 面板解析缓存（§19.1）。键为 {@code (siteId, pageRef, region#panel:<id>, themeKey, ctxKey,
- * snapshotHash)}——{@code ctxKey} 涵盖 {@code $ctx} 参数值，使按频道而异的结果不互相覆盖；快照哈希在
+ * browseGroupId, snapshotHash)}——{@code ctxKey} 涵盖 {@code $ctx} 参数值，使按频道而异的结果不互相覆盖；
+ * {@code browseGroupId} 使受浏览权限限制的用户组各有一份（查询条目只含该组能浏览的文章）；快照哈希在
  * 注册表重载后自然作废全部旧键。LRU 上限 1 万、写后过期 TTL 可配置
  * （{@code ujcms.composition.resolve-cache-ttl-seconds}，默认 60 秒——显式作废已随
  * composition-invalidation 计划扩展到跨节点，TTL 仅剩职责：查询条目的文章 / 栏目 / 区块项内容漂移
@@ -83,13 +84,15 @@ public class PanelResolveCache {
      * @param pageRef      页面清单名
      * @param slotName     面板键（{@code <region>#panel:<id>}）
      * @param themeKey     主题命名空间
-     * @param ctxKey       {@code $ctx} 参数规范化串
-     * @param snapshotHash 注册表快照内容哈希
+     * @param ctxKey        {@code $ctx} 参数规范化串
+     * @param browseGroupId 访问者受浏览权限限制时的用户组ID（查询条目只含它能浏览的文章）；不受限为 {@code null}
+     * @param snapshotHash  注册表快照内容哈希
      * @return 缓存键
      */
-    public static String key(Long siteId, String pageRef, String slotName,
-                             @Nullable String themeKey, String ctxKey, String snapshotHash) {
+    public static String key(Long siteId, String pageRef, String slotName, @Nullable String themeKey,
+                             String ctxKey, @Nullable Long browseGroupId, String snapshotHash) {
         return String.join("|", String.valueOf(siteId), pageRef, slotName,
-                themeKey != null ? themeKey : "", ctxKey, snapshotHash);
+                themeKey != null ? themeKey : "", ctxKey,
+                browseGroupId != null ? String.valueOf(browseGroupId) : "", snapshotHash);
     }
 }

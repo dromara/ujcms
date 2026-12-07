@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
@@ -128,7 +129,8 @@ public class ThemePackageService {
     public ThemePackage require(Long id) {
         ThemePackage bean = mapper.select(id);
         if (bean == null) {
-            throw new ThemeInstallException("theme.package.error.notFound", ThemePackage.NOT_FOUND + id);
+            throw new ThemeInstallException("theme.package.error.notFound", ThemePackage.NOT_FOUND + id,
+                    String.valueOf(id));
         }
         return bean;
     }
@@ -191,6 +193,16 @@ public class ThemePackageService {
     @Transactional(rollbackFor = Exception.class)
     public ThemePackage save(Path zipFile, String source, @Nullable String slug, @Nullable String fallbackName) {
         File file = zipFile.toFile();
+        return store(file, identify(file, fallbackName), source, slug);
+    }
+
+    /**
+     * 包内清单给出的名称、版本与 ZIP 散列（入库前的校验同 {@link #save}）
+     */
+    private record Identity(String name, String version, String sha256) {
+    }
+
+    private Identity identify(File file, @Nullable String fallbackName) {
         ThemeInstallReport report;
         try (InputStream in = new FileInputStream(file)) {
             report = validator.validate(in, file.length(), maxSizeBytes());
@@ -211,10 +223,15 @@ public class ThemePackageService {
         if (!VERSION_PATTERN.matcher(version).matches()) {
             throw new ThemeInstallException("theme.package.error.invalidVersion",
                     "Invalid package version '" + version + "'. Use letters, digits, '.', '_', '-' only "
-                            + "(max 50 chars).");
+                            + "(max 50 chars).", version);
         }
-        String sha256 = sha256Hex(file);
+        return new Identity(name, version, sha256Hex(file));
+    }
 
+    private ThemePackage store(File file, Identity identity, String source, @Nullable String slug) {
+        String name = identity.name();
+        String version = identity.version();
+        String sha256 = identity.sha256();
         ThemePackage bean = mapper.selectByNameAndVersion(name, version);
         boolean fresh = bean == null;
         if (fresh) {
@@ -237,6 +254,81 @@ public class ThemePackageService {
         logger.info("Theme package saved: name={} version={} source={} sha256={} size={} fresh={}",
                 name, version, source, sha256, file.length(), fresh);
         return bean;
+    }
+
+    /**
+     * 入库后从库内副本安装 / 更新（写穿）。安装门槛（版本要求、构成校验、目录已存在、仅数据包带激活……）拒绝时撤销这次入库：
+     * 新入库的连同 ZIP 删掉；覆盖了同名同版本旧包的，把旧包的 ZIP 和元数据换回来——被拒绝的包不留在主题包库里，
+     * 更不顶掉库里原有的好包
+     *
+     * @param action 拿到库内 ZIP 路径后的安装 / 更新动作
+     */
+    public <T> T saveAndApply(Path zipFile, String source, @Nullable String slug, @Nullable String fallbackName,
+                              Function<Path, T> action) {
+        File file = zipFile.toFile();
+        Identity identity = identify(file, fallbackName);
+        // 另存一份旧行的值：同一会话里再查出来的可能是同一个对象，入库时被改掉
+        ThemePackage previous = Optional.ofNullable(mapper.selectByNameAndVersion(identity.name(), identity.version()))
+                .map(ThemePackageService::copyOf).orElse(null);
+        File backup = null;
+        try {
+            if (previous != null && packageFileExists(previous)) {
+                File copy = createTempZip();
+                backup = copy;
+                withPackageFile(previous, path -> {
+                    try {
+                        Files.copy(path, copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException e) {
+                        throw new ThemeInstallException("theme.install.error.io",
+                                "Failed to back up package file: " + e.getMessage(), e);
+                    }
+                    return null;
+                });
+            }
+            ThemePackage bean = store(file, identity, source, slug);
+            try {
+                return withPackageFile(bean, action);
+            } catch (RuntimeException e) {
+                undoSave(bean, previous, backup, e);
+                throw e;
+            }
+        } finally {
+            FileUtils.deleteQuietly(backup);
+        }
+    }
+
+    private static ThemePackage copyOf(ThemePackage bean) {
+        ThemePackage copy = new ThemePackage();
+        copy.setId(bean.getId());
+        copy.setName(bean.getName());
+        copy.setVersion(bean.getVersion());
+        copy.setSha256(bean.getSha256());
+        copy.setSize(bean.getSize());
+        copy.setSource(bean.getSource());
+        copy.setMarketplaceSlug(bean.getMarketplaceSlug());
+        copy.setCreated(bean.getCreated());
+        return copy;
+    }
+
+    private void undoSave(ThemePackage saved, @Nullable ThemePackage previous, @Nullable File backup,
+                          RuntimeException cause) {
+        try {
+            FileHandler fileHandler = packageFileHandler();
+            if (previous == null) {
+                mapper.delete(saved.getId());
+                fileHandler.deleteFileAndEmptyParentDir(saved.getStorePath());
+            } else {
+                if (backup != null) {
+                    fileHandler.store(previous.getStorePath(), backup);
+                }
+                mapper.update(previous);
+            }
+            logger.info("Theme package save undone after a refused install: name={} version={} restored={}",
+                    saved.getName(), saved.getVersion(), previous != null);
+        } catch (RuntimeException e) {
+            cause.addSuppressed(e);
+            logger.warn("Cannot undo theme package save: name={} version={}", saved.getName(), saved.getVersion(), e);
+        }
     }
 
     /**
@@ -298,8 +390,7 @@ public class ThemePackageService {
         File tempZip = createTempZip();
         try {
             zipPart.transferTo(tempZip);
-            ThemePackage bean = save(tempZip.toPath(), ThemePackage.SOURCE_UPLOAD, null, themeName);
-            return withPackageFile(bean, path ->
+            return saveAndApply(tempZip.toPath(), ThemePackage.SOURCE_UPLOAD, null, themeName, path ->
                     themeInstallService.install(path, siteId, themeName, activate, seedScope));
         } catch (IOException e) {
             throw new ThemeInstallException("theme.install.error.io",
@@ -319,8 +410,7 @@ public class ThemePackageService {
         File tempZip = createTempZip();
         try {
             zipPart.transferTo(tempZip);
-            ThemePackage bean = save(tempZip.toPath(), ThemePackage.SOURCE_UPLOAD, null, themeName);
-            return withPackageFile(bean, path ->
+            return saveAndApply(tempZip.toPath(), ThemePackage.SOURCE_UPLOAD, null, themeName, path ->
                     themeInstallService.update(path, siteId, themeName, seedScope, overwrite));
         } catch (IOException e) {
             throw new ThemeInstallException("theme.install.error.io",
@@ -340,7 +430,7 @@ public class ThemePackageService {
         if (!fileHandler.isFile(storePath)) {
             throw new ThemeInstallException("theme.package.error.fileMissing",
                     "Package file missing from package storage: " + storePath
-                            + ". Re-upload or re-download the package.");
+                            + ". Re-upload or re-download the package.", storePath);
         }
         File local = fileHandler.getFile(storePath);
         if (local != null && local.isFile()) {
@@ -492,8 +582,7 @@ public class ThemePackageService {
                 // 构成制品校验（安装 §12.1 同款门槛，对在地目录只读执行）
                 List<String> errors = manifestService.validateThemeArtifacts(siteId + "/" + themeName, themeDir);
                 if (errors != null && !errors.isEmpty()) {
-                    throw new ThemeInstallException("theme.install.error.compositionInvalid",
-                            "Theme composition artifacts are invalid: " + String.join("; ", errors));
+                    throw ThemeInstallException.compositionInvalid(errors, themeDir);
                 }
                 ThemeMetadata metadata = report.getMetadata();
                 String name = metadata != null && StringUtils.isNotBlank(metadata.getThemeName())

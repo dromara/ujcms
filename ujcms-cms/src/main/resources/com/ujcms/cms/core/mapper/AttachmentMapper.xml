@@ -32,6 +32,11 @@
             and t.created_ &gt;= #{created}
         </if>
     </select>
+    <update id="updateUser">
+        update ujcms_attachment
+        set user_id_ = #{toUserId}
+        where user_id_ = #{fromUserId}
+    </update>
     <select id="countByUserCreated" resultType="int">
         select count(*)
         from ujcms_attachment t

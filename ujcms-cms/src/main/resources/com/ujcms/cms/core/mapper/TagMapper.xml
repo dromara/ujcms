@@ -25,6 +25,7 @@
     <include refid="Column_List" />
     from ujcms_tag t
     where t.site_id_ = #{siteId} and t.name_ = #{name}
+    order by t.id_
   </select>
   <update id="reduceReferByArticleId">
     update ujcms_tag

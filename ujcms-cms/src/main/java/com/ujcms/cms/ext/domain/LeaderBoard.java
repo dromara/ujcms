@@ -17,7 +17,7 @@ public class LeaderBoard implements Serializable {
      */
     private Long id = 0L;
     /**
-     * 名称
+     * 名称：按排行榜的类型，是栏目名称、组织名称或用户的昵称（没有昵称时为用户名）
      */
     private String name = "";
     /**

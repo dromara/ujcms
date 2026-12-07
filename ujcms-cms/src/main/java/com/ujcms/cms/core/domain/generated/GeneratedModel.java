@@ -46,11 +46,11 @@ public class GeneratedModel implements Serializable {
     private String name = "";
 
     /**
-     * 类型(article:文章,channel:栏目,user:用户,site:站点设置,global:全局设置)
+     * 类型(article:文章,channel:栏目,topic:专题,blockItem:区块项,form:表单,user:用户,site:站点设置,global:全局设置)
      */
     @Length(max = 32)
     @NotNull
-    @Schema(description="类型(article:文章,channel:栏目,user:用户,site:站点设置,global:全局设置)")
+    @Schema(description="类型(article:文章,channel:栏目,topic:专题,blockItem:区块项,form:表单,user:用户,site:站点设置,global:全局设置)")
     private String type = "";
 
     /**
@@ -89,11 +89,11 @@ public class GeneratedModel implements Serializable {
     private String customs;
 
     /**
-     * 来源（如 theme:default——model-seeding D1，手工维护：生成器再生成后需保留）
+     * 来源（如 theme:default——model-seeding D1）
      */
     @Length(max = 128)
     @Nullable
-    @Schema(description = "来源")
+    @Schema(description = "数据来源：随主题的演示数据导入的为 `theme:主题名`（如 `theme:default`），在控制台添加的为空")
     private String origin;
 
     /**
@@ -101,7 +101,7 @@ public class GeneratedModel implements Serializable {
      */
     @Length(max = 128)
     @Nullable
-    @Schema(description = "来源ID")
+    @Schema(description = "在来源中的标识：随主题导入的数据是它在种子文件里的 ID，主题升级时据此对应")
     private String originId;
 
     /**
@@ -109,6 +109,6 @@ public class GeneratedModel implements Serializable {
      */
     @Length(max = 64)
     @Nullable
-    @Schema(description = "来源散列")
+    @Schema(description = "导入时内容的散列值，用于判断导入之后有没有被修改过")
     private String originHash;
 }

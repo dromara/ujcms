@@ -16,6 +16,7 @@ import java.util.Optional;
 
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.validator.constraints.Length;
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
 import org.jspecify.annotations.Nullable;
 
@@ -70,7 +71,7 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
         return getTitle();
     }
 
-    @Schema(description = "摘要。获取`seoDescription`，如不存在，则从正文中截取。最长 255 个字符（一个中文占两个字符）。")
+    @Schema(description = "摘要。有 `seoDescription` 时原样返回（最长 1000 个字符）；没有时从正文截取，最长 255 个汉字（510 个英文字符）。")
     public String getDescription() {
         return Optional.ofNullable(getExt().getSeoDescription())
                 .orElseGet(() -> Strings.substring(getPlainText(), 255));
@@ -134,8 +135,13 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
         List<String> urls = new ArrayList<>();
         Optional.ofNullable(getExt().getImage()).ifPresent(urls::add);
         Optional.ofNullable(getExt().getVideo()).ifPresent(urls::add);
+        Optional.ofNullable(getExt().getVideoOrig()).ifPresent(urls::add);
+        Optional.ofNullable(getExt().getAudio()).ifPresent(urls::add);
+        Optional.ofNullable(getExt().getAudioOrig()).ifPresent(urls::add);
         Optional.ofNullable(getExt().getFile()).ifPresent(urls::add);
         Optional.ofNullable(getExt().getDoc()).ifPresent(urls::add);
+        // 文库的原始文档（非 PDF 时 doc 是转换出的 PDF，原文件在 docOrig）
+        Optional.ofNullable(getExt().getDocOrig()).ifPresent(urls::add);
         getImageList().forEach(image -> urls.add(image.getUrl()));
         getFileList().forEach(file -> urls.add(file.getUrl()));
         // 获取正文中的附件url
@@ -236,7 +242,15 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
 
     @Override
     public String getUrl(int page) {
-        return getSite().isHtmlEnabled() ? getStaticUrl(page) : getDynamicUrl(page);
+        return isStaticPage() ? getStaticUrl(page) : getDynamicUrl(page);
+    }
+
+    /**
+     * 链接是否用静态页地址：站点开启了静态化，且游客能浏览文章所在的栏目。需要登录才能浏览的栏目不生成静态页
+     * （静态页访问时不再判断浏览权限），它的文章用动态地址
+     */
+    private boolean isStaticPage() {
+        return getSite().isHtmlEnabled() && BrowsePermission.staticAllowed(getSiteId(), getChannelId());
     }
 
     @Schema(description = "动态URL地址")
@@ -334,7 +348,7 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
     }
 
     public String getFullUrl(int page) {
-        return getSite().isHtmlEnabled() ? getStaticFullUrl(page) : getDynamicFullUrl(page);
+        return isStaticPage() ? getStaticFullUrl(page) : getDynamicFullUrl(page);
     }
     
     @Schema(description = "完整动态URL地址")
@@ -491,7 +505,7 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
     /**
      * 栏目
      */
-    @JsonIncludeProperties({"id", "name", "url", "paths", "articleModelId", "nav", "orderDesc"})
+    @JsonIncludeProperties({"id", "name", "slug", "url", "paths", "articleModelId", "nav", "orderDesc"})
     private Channel channel = new Channel();
     /**
      * 组织
@@ -551,24 +565,29 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
     /**
      * 管理表单负载：相关文章 {@code [{id, mutual}]}。Transient，不持久化；WRITE_ONLY
      */
+    @Schema(description = "相关文章，每项为文章ID与是否互相关联。只在控制台保存文章时提交，接口响应中没有此字段；"
+            + "读取相关文章用 `GET /api/article/{id}/related`")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private transient List<RelatedItem> related = null;
     /**
      * 管理表单负载：扩展栏目（REFER）ID 列表。Transient，不持久化。
      * WRITE_ONLY：可由请求体反序列化进来，但不出现在响应体里。
      */
+    @Schema(description = "扩展栏目ID列表（以“引用”方式出现在这些栏目）。只在控制台保存文章时提交，接口响应中没有此字段")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private transient List<Long> refersChannelIds = null;
     /**
      * 管理表单负载：复制到栏目（COPY）ID 列表。Transient，不持久化。
      * WRITE_ONLY：可由请求体反序列化进来，但不出现在响应体里。
      */
+    @Schema(description = "以“复制”方式出现的栏目ID列表。只在控制台保存文章时提交，接口响应中没有此字段")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private transient List<Long> copiesChannelIds = null;
     /**
      * 管理表单负载：专题 ID 列表。Transient，不持久化。
      * WRITE_ONLY：可由请求体反序列化进来，但不出现在响应体里。
      */
+    @Schema(description = "所属专题ID列表。只在控制台保存文章时提交，接口响应中没有此字段；文章详情中的专题见 `topicList`")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private transient List<Long> topicIds = null;
 
@@ -700,7 +719,13 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
     public static class RelatedItem implements Serializable {
         @Serial
         private static final long serialVersionUID = 1L;
+        /**
+         * 相关文章的ID
+         */
         private Long id = 0L;
+        /**
+         * 是否互相关联：为 `true` 时，对方文章的相关文章里也加上本文
+         */
         private boolean mutual = false;
 
         public Long getId() {
@@ -853,7 +878,7 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
         getExt().setEditor(editor);
     }
 
-    @Schema(description = "来源")
+    @Schema(description = "文章来源，即转载自哪里，如“新华社”")
     @Nullable
     public String getSource() {
         return getExt().getSource();
@@ -1344,7 +1369,7 @@ public class Article extends GeneratedArticle implements PageUrlResolver, Anchor
         @NotNull
         private String url = "";
         /**
-         * 文件大小
+         * 文件大小，单位：字节
          */
         @NotNull
         private Long length = 0L;

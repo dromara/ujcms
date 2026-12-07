@@ -115,7 +115,9 @@ export const importDataTestConnection = async (data: Record<string, any>): Promi
 export const previewImportData = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/ext/import-data/preview', data, { timeout: 120000 })).data;
 export const importDataChannel = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/ext/import-data/import-channel', data)).data;
 export const importDataArticle = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/ext/import-data/import-article', data)).data;
-export const queryImportDataTask = async (id: string): Promise<any> => (await axios.get(`/backend/ext/import-data/task/${id}`)).data;
+// silent：不经拦截器提示（服务器重启期间的重试）
+export const queryImportDataTask = async (id: string, silent = false): Promise<any> =>
+  (await axios.get(`/backend/ext/import-data/task/${id}`, { skipErrorHandler: silent } as any)).data;
 export const stopImportDataTask = async (id: string): Promise<any> => (await axios.post(`/backend/ext/import-data/task/${id}/stop`)).data;
 export const importDataDeleteCorrespond = async (): Promise<any> => (await axios.post('/backend/ext/import-data/delete-correspond?_method=delete')).data;
 export const exportImportDataCorrespond = async (): Promise<{ blob: Blob; filename: string }> => {

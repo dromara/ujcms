@@ -2,6 +2,9 @@ package com.ujcms.cms.core.composition;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ujcms.cms.core.composition.fields.FieldType;
+import com.ujcms.cms.core.composition.fields.FieldTypeRegistry;
+import com.ujcms.cms.core.composition.fields.types.BlockRefFieldType;
 import com.ujcms.cms.core.service.ConfigService;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -168,7 +171,11 @@ class ThemeShapeOwnershipTest {
         RegistrySnapshot.Builder builder = RegistrySnapshot.builder();
         scanner.scan(root.resolve("ujcms-starter/src/main/webapp/themes").toFile(), builder);
         RegistrySnapshot snapshot = builder.build();
-        assertEquals(List.of(), new SnapshotValidator(FieldTypeMatrixTest.registry()).validate(snapshot));
+        // 设置结构的字段类型加载时就校验：注册表要有主题实际用到的全部类型（含 blockRef，区块类面板的设置用）
+        List<FieldType> types = new ArrayList<>(FieldTypeMatrixTest.registry().names().stream()
+                .map(name -> FieldTypeMatrixTest.registry().get(name)).toList());
+        types.add(new BlockRefFieldType());
+        assertEquals(List.of(), new SnapshotValidator(new FieldTypeRegistry(types)).validate(snapshot));
 
         PageManifest site = snapshot.getThemeManifest("1/default", "site");
         assertTrue(site != null && site.getTemplates().isEmpty(), "default 主题须有无模板的 site 宿主清单");

@@ -33,6 +33,16 @@ public class FormTypeArgs extends BaseQueryArgs {
         super(queryMap);
     }
 
+    /**
+     * 选用这个审核流程的表单类型
+     */
+    public FormTypeArgs processKey(@Nullable String processKey) {
+        if (processKey != null) {
+            queryMap.put("EQ_processKey", processKey);
+        }
+        return this;
+    }
+
     public FormTypeArgs siteId(@Nullable Long siteId) {
         if (siteId != null) {
             queryMap.put("EQ_siteId_Long", siteId);

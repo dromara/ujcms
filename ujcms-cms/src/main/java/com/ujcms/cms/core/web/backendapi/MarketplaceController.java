@@ -44,6 +44,7 @@ import com.ujcms.cms.core.service.ThemeInstallService.SeedScope;
 import com.ujcms.cms.core.service.ThemeInstallService.UpdateReport;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.cms.core.support.UrlConstants;
+import com.ujcms.cms.core.web.support.SiteAccess;
 import com.ujcms.common.web.exception.Http400Exception;
 
 import jakarta.validation.Valid;
@@ -80,12 +81,13 @@ public class MarketplaceController {
     private final MarketplaceConnectionService connectionService;
     private final MarketplacePurchaseService purchaseService;
     private final Props props;
+    private final SiteAccess siteAccess;
     /** 店面站点地址（购买深链 D-K5 的基址；缺省随 base-url——生产环境店面与 API 同域） */
     private final String storefrontUrl;
 
     public MarketplaceController(MarketplaceClient client, MarketplaceInstallService installService,
                                  MarketplaceConnectionService connectionService,
-                                 MarketplacePurchaseService purchaseService, Props props,
+                                 MarketplacePurchaseService purchaseService, Props props, SiteAccess siteAccess,
                                  @org.springframework.beans.factory.annotation.Value(
                                          "${ujcms.marketplace.storefront-url:${ujcms.marketplace.base-url:https://market.ujcms.com}}")
                                  String storefrontUrl) {
@@ -94,6 +96,7 @@ public class MarketplaceController {
         this.connectionService = connectionService;
         this.purchaseService = purchaseService;
         this.props = props;
+        this.siteAccess = siteAccess;
         this.storefrontUrl = storefrontUrl.endsWith("/")
                 ? storefrontUrl.substring(0, storefrontUrl.length() - 1) : storefrontUrl;
     }
@@ -169,6 +172,8 @@ public class MarketplaceController {
     public ThemeInstallReport install(@RequestBody @Valid InstallParams params) {
         String themeName = params.themeName() == null || params.themeName().isBlank()
                 ? params.slug() : params.themeName().trim();
+        // 装到哪个站点由请求体指定：须是操作者进得去的站点
+        siteAccess.requireEnterable(params.siteId());
         return installService.install(params.slug(), params.version(), params.siteId(), themeName,
                 params.activate(), parseSeedScope(params.seedScope()));
     }
@@ -183,6 +188,7 @@ public class MarketplaceController {
     public UpdateReport update(@RequestBody @Valid UpdateParams params) {
         String themeName = params.themeName() == null || params.themeName().isBlank()
                 ? params.slug() : params.themeName().trim();
+        siteAccess.requireEnterable(params.siteId());
         return installService.update(params.slug(), params.version(), params.siteId(), themeName,
                 parseSeedScope(params.seedScope()), parseOverwrite(params.overwrite()));
     }

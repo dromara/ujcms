@@ -102,7 +102,7 @@ class UploadControllerDegenerateImageTest {
         assertEquals(400, result.getResponse().getStatus());
         String message = result.getResponse().getErrorMessage();
         assertNotNull(message);
-        assertTrue(message.contains("corrupt or unreadable"), message);
+        assertEquals("error.upload.imageCorrupt", message);
         verify(attachmentService, never()).insert(any());
     }
 
@@ -120,7 +120,7 @@ class UploadControllerDegenerateImageTest {
         // 空文件在格式嗅探处即 400（既有路径不受解码校验影响）
         MvcResult result = upload(new byte[0]);
         assertEquals(400, result.getResponse().getStatus());
-        assertEquals("Image format type not supported.", result.getResponse().getErrorMessage());
+        assertEquals("error.upload.imageFormat", result.getResponse().getErrorMessage());
         verify(attachmentService, never()).insert(any());
     }
 }

@@ -14,6 +14,11 @@ defineOptions({
   name: 'ProcessHistoryList',
 });
 const { t } = useI18n();
+// 结束原因：审核人（处理人 · 状态 · 意见）或系统（删除、重新提交、失效）
+const statusLabel = (status?: string) => {
+  const key = `processInstance.status.${status}`;
+  return status && t(key) !== key ? t(key) : status;
+};
 const table = ref<any>();
 const currentPage = ref<number>(1);
 const pageSize = ref<number>(10);
@@ -85,7 +90,13 @@ const handleDelete = async (ids: string[]) => {
           <el-table-column property="ended" :label="$t('processInstance.ended')" width="150">
             <template #default="{ row }">{{ row.ended ? dayjs(row.ended).format('YYYY-MM-DD HH:mm') : undefined }}</template>
           </el-table-column>
-          <el-table-column property="deleteReason" :label="$t('processInstance.deleteReason')" show-overflow-tooltip></el-table-column>
+          <el-table-column property="deleteReason" :label="$t('processInstance.deleteReason')" show-overflow-tooltip>
+            <template #default="{ row }">
+              <template v-if="row.deleteReason">
+                {{ [row.assignee, statusLabel(row.status), row.opinion].filter((it) => it).join(' · ') }}
+              </template>
+            </template>
+          </el-table-column>
           <el-table-column :label="$t('table.action')" width="140">
             <template #default="{ row }">
               <el-button type="primary" :disabled="perm('processInstance:task')" size="small" link @click="() => handleTask(row.id)">{{ $t('processInstance.op.task') }}</el-button>

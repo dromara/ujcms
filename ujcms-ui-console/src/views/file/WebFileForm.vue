@@ -3,6 +3,7 @@ import { ref, type PropType } from 'vue';
 import { Codemirror } from 'vue-codemirror';
 import { html } from '@codemirror/lang-html';
 import { editorTheme } from '@/views/design/template/editorTheme';
+import { codemirrorPhrases } from '@/views/design/template/codemirrorPhrases';
 import { useI18n } from 'vue-i18n';
 import DialogForm from '@/components/DialogForm.vue';
 import LabelTip from '@/components/LabelTip.vue';
@@ -121,7 +122,7 @@ const handleKeydown = (e: KeyboardEvent) => {
             <template #label><label-tip message="webFile.text" /></template>
             <codemirror
               v-model="values.text"
-              :extensions="[html(), ...editorTheme]"
+              :extensions="[html(), codemirrorPhrases(t), ...editorTheme]"
               :style="{ minHeight: '200px', width: '100%', border: '1px solid #dcdfe6' }"
               @keydown.s="handleKeydown"
             />

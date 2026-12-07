@@ -1,7 +1,6 @@
 <script setup lang="ts">
+import { copyWithMessage } from '@/utils/clipboard';
 import { toRefs, watch, ref } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
 import { queryGeneratedKey } from '@/api/personal';
 
 defineOptions({
@@ -16,7 +15,6 @@ interface GeneratedKeyResult {
   resetPassword: string;
 }
 
-const { t } = useI18n();
 const { modelValue: visible } = toRefs(props);
 const loading = ref<boolean>(false);
 const result = ref<GeneratedKeyResult>({ yaml: '', resetSql: '', resetPassword: '' });
@@ -39,14 +37,7 @@ watch(visible, () => {
 // 等宽字体便于逐字核对（O/0、l/1）；显示时 trimEnd 去掉末尾换行免得多出一空行，复制仍带换行，粘贴进配置文件即成整行
 const MONO = 'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
-const handleCopy = async (text: string) => {
-  try {
-    await navigator.clipboard.writeText(text);
-    ElMessage.success(t('success'));
-  } catch {
-    ElMessage.error(t('error.title'));
-  }
-};
+const handleCopy = (text: string) => copyWithMessage(text);
 </script>
 
 <template>

@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.web.directive;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.generated.GeneratedChannel;
 import com.ujcms.cms.core.service.ArticleService;
@@ -90,6 +91,11 @@ public class ArticleListDirective implements TemplateDirectiveModel {
      */
     public static final String IS_ALL_SITE = "isAllSite";
 
+    /**
+     * 不存在的栏目ID：栏目别名一个也没找到时作为条件，取不到任何文章
+     */
+    private static final Long NO_CHANNEL_ID = -1L;
+
     public static Collection<Long> getChannelIds(
             Map<String, ?> params, @Nullable Long siteId, Boolean isIncludeSubSite, ChannelService channelService) {
         Collection<Long> channelIds = Optional.ofNullable(getLongs(params, CHANNEL_ID))
@@ -129,6 +135,9 @@ public class ArticleListDirective implements TemplateDirectiveModel {
             } else {
                 args.inChannelIds(channelIds);
             }
+        } else if (CollectionUtils.isNotEmpty(getStrings(params, CHANNEL))) {
+            // 写了栏目别名却一个也没找到：没有文章。不能当成没写栏目，否则列出整个站点的文章
+            args.inChannelIds(List.of(NO_CHANNEL_ID));
         } else if (siteId != null) {
             if (Boolean.TRUE.equals(isIncludeSubSite)) {
                 args.siteAncestorId(siteId);
@@ -147,7 +156,7 @@ public class ArticleListDirective implements TemplateDirectiveModel {
 
         Optional.ofNullable(Directives.getLong(params, TAG_ID)).ifPresent(args::tagId);
         Optional.ofNullable(Directives.getOffsetDateTime(params, BEGIN_PUBLISH_DATE)).ifPresent(args::gePublishDate);
-        Optional.ofNullable(Directives.getOffsetDateTime(params, END_PUBLISH_DATE)).ifPresent(args::lePublishDate);
+        Optional.ofNullable(Directives.getEndOffsetDateTime(params, END_PUBLISH_DATE)).ifPresent(args::ltPublishDate);
         Optional.ofNullable(getBoolean(params, IS_WITH_IMAGE)).ifPresent(args::isWithImage);
         Optional.ofNullable(Directives.getString(params, Q)).ifPresent(args::q);
         Optional.ofNullable(Directives.getString(params, TITLE)).ifPresent(args::containsTitle);
@@ -164,6 +173,8 @@ public class ArticleListDirective implements TemplateDirectiveModel {
 
         ArticleArgs args = ArticleArgs.of(Directives.getQueryMap(params));
         assemble(args, params, Frontends.getSiteId(env), channelService);
+        // 只列访问者能浏览的栏目里的文章；生成静态页时按游客组
+        browsePermission.restrict(args);
 
         if (isPage) {
             int page = Directives.getPage(params, env);
@@ -189,9 +200,12 @@ public class ArticleListDirective implements TemplateDirectiveModel {
 
     private final ArticleService articleService;
     private final ChannelService channelService;
+    private final BrowsePermission browsePermission;
 
-    public ArticleListDirective(ArticleService articleService, ChannelService channelService) {
+    public ArticleListDirective(ArticleService articleService, ChannelService channelService,
+                                BrowsePermission browsePermission) {
         this.articleService = articleService;
         this.channelService = channelService;
+        this.browsePermission = browsePermission;
     }
 }

@@ -92,4 +92,11 @@ public class GeneratedVisitTrend implements Serializable {
     @NotNull
     @Schema(description="统计周期(1:分,2:时,3:日,4:月)")
     private Short period = 1;
+
+    /**
+     * 访问次数
+     */
+    @NotNull
+    @Schema(description="访问次数")
+    private Long visitCount = 0L;
 }

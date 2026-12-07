@@ -18,9 +18,11 @@ import com.ujcms.cms.core.web.support.ValidUtils;
 import com.ujcms.common.web.Entities;
 import com.ujcms.common.web.Responses.Body;
 import com.ujcms.common.web.Responses;
+import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.common.web.exception.Http404Exception;
 
 import java.util.List;
+import java.util.Set;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
@@ -44,18 +46,23 @@ public class TagController {
         this.service = service;
     }
 
+    /**
+     * 列表可以按创建人的用户名排序（创建人一列）
+     */
+    private static final Set<String> QUERY_JOINS = Set.of("user-username");
+
     @GetMapping
     @PreAuthorize("hasAnyAuthority('tag:list','*')")
     public Page<Tag> page(@RequestParam("page") Integer page, @RequestParam("pageSize") Integer pageSize,
                           HttpServletRequest request) {
-        TagArgs args = TagArgs.of(getQueryMap(request.getQueryString())).siteId(Contexts.getCurrentSiteId());
+        TagArgs args = TagArgs.of(getQueryMap(request.getQueryString(), QUERY_JOINS)).siteId(Contexts.getCurrentSiteId());
         return springPage(service.selectPage(args, validPage(page), validPageSize(pageSize)));
     }
 
     @GetMapping("list")
     @PreAuthorize("hasAnyAuthority('tag:list','*')")
     public List<Tag> list(@Nullable Integer offset, @Nullable Integer limit, HttpServletRequest request) {
-        TagArgs args = TagArgs.of(getQueryMap(request.getQueryString())).siteId(Contexts.getCurrentSiteId());
+        TagArgs args = TagArgs.of(getQueryMap(request.getQueryString(), QUERY_JOINS)).siteId(Contexts.getCurrentSiteId());
         return service.selectList(args, validOffset(offset), validLimit(limit));
     }
 
@@ -66,6 +73,7 @@ public class TagController {
         if (bean == null) {
             throw new Http404Exception(Tag.NOT_FOUND + id);
         }
+        ValidUtils.dataInSite(bean.getSiteId(), Contexts.getCurrentSiteId());
         return bean;
     }
 
@@ -79,6 +87,10 @@ public class TagController {
         Entities.copy(bean, tag, "siteId", "userId", "created", "refers");
         tag.setSiteId(site.getId());
         tag.setUserId(user.getId());
+        // 同名的标签不能有两个：文章按名称找标签，重名的话带这个标签的文章都保存不了
+        if (service.nameExists(site.getId(), tag.getName(), null)) {
+            throw new Http400Exception("error.tag.nameExists", tag.getName());
+        }
         service.insert(tag);
         return Responses.ok();
     }
@@ -94,6 +106,9 @@ public class TagController {
         }
         ValidUtils.dataInSite(tag.getSiteId(), site.getId());
         Entities.copy(bean, tag, "siteId", "userId", "created", "refers");
+        if (service.nameExists(site.getId(), tag.getName(), tag.getId())) {
+            throw new Http400Exception("error.tag.nameExists", tag.getName());
+        }
         service.update(tag);
         return Responses.ok();
     }

@@ -5,7 +5,9 @@ import com.ujcms.cms.core.composition.fields.FieldTypeRegistry;
 import com.ujcms.cms.core.composition.fields.FieldValueValidator;
 import com.ujcms.cms.core.composition.fields.FieldValueValidator.FieldError;
 import com.ujcms.cms.core.domain.ThemeState;
+import com.ujcms.cms.core.domain.generated.GeneratedThemeState;
 import com.ujcms.cms.core.mapper.ThemeStateMapper;
+import com.ujcms.cms.core.service.AttachmentService;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.web.exception.Http400Exception;
 import org.jspecify.annotations.Nullable;
@@ -36,15 +38,32 @@ public class ThemeSettingsService {
     private final CompositionCacheSync cacheSync;
     private final FieldValueValidator fieldValueValidator;
     private final SnowflakeSequence snowflakeSequence;
+    private final AttachmentService attachmentService;
 
     public ThemeSettingsService(ManifestService manifestService, ThemeStateMapper mapper,
                                 CompositionCacheSync cacheSync, FieldTypeRegistry fieldTypeRegistry,
-                                SnowflakeSequence snowflakeSequence) {
+                                SnowflakeSequence snowflakeSequence, AttachmentService attachmentService) {
         this.manifestService = manifestService;
         this.mapper = mapper;
         this.cacheSync = cacheSync;
         this.fieldValueValidator = new FieldValueValidator(fieldTypeRegistry);
         this.snowflakeSequence = snowflakeSequence;
+        this.attachmentService = attachmentService;
+    }
+
+    /**
+     * 记录设置值里用到的附件（主题设置里的图片、文件），否则“清理未使用”会删除它们。写入设置值行之后调用
+     */
+    public void recordRefers(ThemeState state) {
+        attachmentService.updateRefer(GeneratedThemeState.TABLE_NAME, state.getId(),
+                AttachmentService.urlsInJson(state.getSettingsJson()));
+    }
+
+    /**
+     * 删除设置值行时删除其附件引用
+     */
+    public void deleteRefers(Long stateId) {
+        attachmentService.deleteRefer(GeneratedThemeState.TABLE_NAME, stateId);
     }
 
     /**
@@ -227,6 +246,7 @@ public class ThemeSettingsService {
         state.setModified(OffsetDateTime.now());
         state.disassemble();
         mapper.update(state);
+        recordRefers(state);
         cacheSync.invalidateAll("theme-settings");
         return dropped;
     }
@@ -430,6 +450,30 @@ public class ThemeSettingsService {
             }
         }
         return result;
+    }
+
+    /**
+     * 按渲染上下文解析 {@code pageConfig}：未组装模板名（{@code index}、{@code channel_video}…）→ 主题的页面清单
+     * （页面名），再叠加活动变体（{@link #pageConfig}）。前台动态渲染（{@code FrontendInterceptor}）与静态页生成
+     * （{@code HtmlService}）都经这里，同一页面两种渲染取到的页面设置不会不同
+     *
+     * @param siteId       站点ID
+     * @param themeName    当前活动主题名（裸主题名；手机端为手机主题）
+     * @param templateName 未组装模板名；{@code null} 时只取变体设置
+     * @param variantKey   活动变体作用域键（{@code surface:value}；无 → {@code null}）
+     */
+    public Map<String, Map<String, Object>> pageConfigByTemplate(Long siteId, String themeName,
+                                                                 @Nullable String templateName,
+                                                                 @Nullable String variantKey) {
+        String pageName = null;
+        if (templateName != null) {
+            PageManifest manifest = manifestService.getSnapshot()
+                    .resolveThemeManifestByTemplate(themeKey(siteId, themeName), templateName);
+            if (manifest != null) {
+                pageName = manifest.getName();
+            }
+        }
+        return pageConfig(siteId, themeName, pageName, variantKey);
     }
 
     private Map<String, Map<String, Object>> storedValues(Long siteId, String themeName) {

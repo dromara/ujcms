@@ -15,7 +15,7 @@
     [#if bean.image?has_content]
       <a href="${bean.url}" class="shrink-0">
         [#-- 文库文章的封面是竖版文档页，用竖向缩略图盒子 --]
-        <img src="${bean.image}" alt="${bean.title}" class="[#if ((bean.channel.articleTemplate)!'') == 'article_wenku']cm-doc-thumb[#else]cm-list-thumb[/#if]" loading="lazy" decoding="async">
+        <img src="${site.seedAssetUrl(bean.image)}" alt="${bean.title}" class="[#if ((bean.channel.articleTemplate)!'') == 'article_wenku']cm-doc-thumb[#else]cm-list-thumb[/#if]" loading="lazy" decoding="async">
       </a>
     [/#if]
     <div class="flex-1 min-w-0">

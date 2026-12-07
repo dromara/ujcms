@@ -11,6 +11,7 @@
   "visit.pv": "Page views (PV)",
   "visit.uv": "Visitors (UV)",
   "visit.ip": "IPs",
+  "visit.noData": "No data",
   "visit.bounceRate": "Bounce rate",
   "visit.averageDuration": "Avg. visit duration",
   "visit.averagePv": "Avg. pages per visit",
@@ -21,6 +22,7 @@
   "visitVisitor.oldVisitor": "Returning visitors",
   "visitVisitor.pv": "Page views",
   "visitVisitor.uv": "Visitors",
+  "visitVisitor.visits": "Visits",
 
   "visitSource.name": "Source",
   "visitSource.type.DIRECT": "Direct",
@@ -30,6 +32,8 @@
   "visitDevice.name": "Device",
   "visitOs.name": "Operating system",
   "visitBrowser.name": "Browser",
+  "visitRegion.LAN": "Intranet",
+  "visitRegion.UNKNOWN": "Unknown",
 
   "articleStat.user": "User",
   "articleStat.org": "Organization",

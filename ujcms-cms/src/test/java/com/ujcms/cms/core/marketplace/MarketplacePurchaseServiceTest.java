@@ -57,6 +57,7 @@ class MarketplacePurchaseServiceTest {
         when(client.getBaseUrl()).thenReturn(BASE);
         MarketplaceConnectionStore store = mock(MarketplaceConnectionStore.class);
         when(store.load()).thenAnswer(inv -> stored.get());
+        when(store.loadFresh()).thenAnswer(inv -> stored.get());
         doAnswer(inv -> {
             stored.set(inv.getArgument(0));
             return null;

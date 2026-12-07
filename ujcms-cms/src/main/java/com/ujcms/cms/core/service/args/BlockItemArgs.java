@@ -14,6 +14,38 @@ import java.util.Map;
  * @author PONY
  */
 public class BlockItemArgs extends BaseQueryArgs {
+    @Nullable
+    private Long browseGroupId;
+
+    /**
+     * 只取该用户组可以浏览的区块项：不关联文章的照常取，关联了文章的须文章所在栏目可以浏览。
+     * {@code null} 不限（可以浏览全部栏目，或后台）
+     */
+    public BlockItemArgs browsableBy(@Nullable Long groupId) {
+        browseGroupId = groupId;
+        return this;
+    }
+
+    @Nullable
+    public Long getBrowseGroupId() {
+        return browseGroupId;
+    }
+
+    private boolean publishedArticlesOnly;
+
+    /**
+     * 前台：关联了文章的区块项，只取文章仍为已发布、已归档的。文章下线、进回收站、退回草稿后，推荐它的区块项随之不再显示
+     * （点进去是 404）
+     */
+    public BlockItemArgs publishedArticlesOnly() {
+        publishedArticlesOnly = true;
+        return this;
+    }
+
+    public boolean isPublishedArticlesOnly() {
+        return publishedArticlesOnly;
+    }
+
     public BlockItemArgs siteId(@Nullable Long siteId) {
         if (siteId != null) {
             queryMap.put("EQ_siteId_Long", siteId);

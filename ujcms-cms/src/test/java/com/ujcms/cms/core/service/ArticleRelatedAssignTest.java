@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.Article;
@@ -46,7 +47,7 @@ class ArticleRelatedAssignTest {
                 mock(ArticleTagMapper.class), mock(ArticleTopicMapper.class), relatedMapper,
                 mock(ArticleI18nMapper.class), mock(ArticleI18nAnchorService.class), mock(TopicService.class),
                 mock(AttachmentService.class), mock(SnowflakeSequence.class), mock(SlugGenerator.class),
-                mock(ContentStatEvictor.class), mock(SiteMapper.class));
+                mock(ContentStatEvictor.class), mock(SiteMapper.class), mock(StaticPathGuard.class));
         when(mapper.select(anyLong())).thenAnswer(inv -> article(inv.getArgument(0), 1L));
     }
 
@@ -73,6 +74,18 @@ class ArticleRelatedAssignTest {
                 .mapToObj(i -> item(i, false)).collect(Collectors.toList());
         assertThrows(LogicException.class, () -> service.assignRelated(1L, many));
         verify(relatedMapper, never()).deleteOutgoing(anyLong());
+    }
+
+    @Test
+    void aMutualLinkIsRefusedWhenTheTargetListIsFull() {
+        // 对方已有 20 篇：再加反向行就成了 21 篇，对方以后保存不了（D076）。整个保存回滚
+        when(relatedMapper.exists(2L, 1L)).thenReturn(0);
+        when(relatedMapper.countByArticleId(2L)).thenReturn(ArticleService.RELATED_MAX);
+        LogicException e = assertThrows(LogicException.class, () -> service.assignRelated(1L, List.of(item(2L, true))));
+        assertEquals("error.article.related.targetFull", e.getCode());
+        verify(relatedMapper, never()).insert(any());
+        // 单向关联不受对方上限影响
+        service.assignRelated(1L, List.of(item(2L, false)));
     }
 
     @Test

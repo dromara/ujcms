@@ -1,5 +1,7 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.support.SubDirRouteWords;
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.Article;
@@ -24,6 +26,7 @@ import com.ujcms.cms.core.mapper.RoleArticleMapper;
 import com.ujcms.cms.core.mapper.RoleChannelMapper;
 import com.ujcms.cms.core.mapper.SiteMapper;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
+import com.ujcms.cms.core.security.PolicyTier;
 import com.ujcms.cms.core.service.ChannelService.BatchItem;
 import com.ujcms.cms.core.service.ChannelService.BatchSettings;
 import com.ujcms.cms.core.service.ChannelService.Grants;
@@ -49,6 +52,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,9 +81,12 @@ class ChannelServiceTest {
     private static final long OTHER_ARTICLE_MODEL = 201L;
 
     private ChannelMapper mapper;
+    private HtmlSanitizeService sanitizeService;
     private ChannelTreeMapper treeMapper;
     private ArticleMapper articleMapper;
     private GroupAccessMapper groupAccessMapper;
+    private OrgArticleMapper orgArticleMapper;
+    private OrgChannelMapper orgChannelMapper;
     private RoleArticleMapper roleArticleMapper;
     private RoleChannelMapper roleChannelMapper;
     private RoleService roleService;
@@ -116,12 +123,15 @@ class ChannelServiceTest {
         SnowflakeSequence snowflakeSequence = mock(SnowflakeSequence.class);
         AtomicLong nextId = new AtomicLong(1000);
         when(snowflakeSequence.nextId()).thenAnswer(invocation -> nextId.incrementAndGet());
-        service = new ChannelService(mock(HtmlService.class), mock(HtmlSanitizeService.class),
+        sanitizeService = mock(HtmlSanitizeService.class);
+        orgArticleMapper = mock(OrgArticleMapper.class);
+        orgChannelMapper = mock(OrgChannelMapper.class);
+        service = new ChannelService(mock(HtmlService.class), sanitizeService,
                 mock(AttachmentService.class), modelService, mapper, mock(ChannelExtMapper.class), treeMapper,
                 articleMapper, groupAccessMapper, mock(GroupContributeMapper.class), roleArticleMapper, roleChannelMapper,
-                mock(OrgArticleMapper.class), mock(OrgChannelMapper.class), snowflakeSequence,
+                orgArticleMapper, orgChannelMapper, snowflakeSequence,
                 new SlugGenerator(mock(SiteMapper.class)), mock(ContentStatEvictor.class), roleService, groupService,
-                processDefinitionPort, siteMapper);
+                processDefinitionPort, siteMapper, mock(StaticPathGuard.class));
     }
 
     private static Model model(long id, String type, Long siteId) {
@@ -287,6 +297,48 @@ class ChannelServiceTest {
         assertEquals(new Grants(List.of(3L), List.of(4L), List.of(), List.of()), service.defaultGrants(SITE, null));
     }
 
+    @Test
+    void defaultGrantsUnderAParentCopyItsOrgGrantsToo() {
+        when(groupAccessMapper.listGroupByChannelId(50L, null)).thenReturn(List.of(7L));
+        when(orgArticleMapper.listOrgByChannelId(50L, null)).thenReturn(List.of(11L));
+        when(orgChannelMapper.listOrgByChannelId(50L, null)).thenReturn(List.of(12L));
+        Grants grants = service.defaultGrants(SITE, 50L);
+        assertEquals(List.of(11L), grants.orgArticleIds());
+        assertEquals(List.of(12L), grants.orgChannelIds());
+        // 换投稿用户组不丢组织授权
+        assertEquals(List.of(11L), grants.withContributeGroupIds(List.of(9L)).orgArticleIds());
+    }
+
+    @Test
+    void slugsThatAreFrontEndRouteWordsAreRejected() {
+        SubDirRouteWords routeWords = () -> Set.of("message-board", "register");
+        @SuppressWarnings("unchecked")
+        ObjectProvider<SubDirRouteWords> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(routeWords);
+        service.setRouteWordsProvider(provider);
+        assertEquals("error.channel.slugReserved", assertThrows(Http400Exception.class,
+                () -> service.validateSlugNotRouteWord("Message-Board")).getCode());
+        service.validateSlugNotRouteWord("news");
+    }
+
+    /** 迁入的别名：格式不对、超长、是路由词、本站已有的都不用，留空由保存时生成（D219） */
+    @Test
+    void anImportedSlugIsUsedOnlyWhenItIsValidFreeAndNotARouteWord() {
+        @SuppressWarnings("unchecked")
+        ObjectProvider<SubDirRouteWords> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(() -> Set.of("register"));
+        service.setRouteWordsProvider(provider);
+        when(mapper.existsBySlug("taken", SITE)).thenReturn(1);
+
+        assertTrue(service.isUsableSlug("news", SITE));
+        assertFalse(service.isUsableSlug(null, SITE));
+        assertFalse(service.isUsableSlug("old news", SITE));
+        assertFalse(service.isUsableSlug("a/b", SITE));
+        assertFalse(service.isUsableSlug("x".repeat(SlugGenerator.CHANNEL_MAX_LENGTH + 1), SITE));
+        assertFalse(service.isUsableSlug("Register", SITE));
+        assertFalse(service.isUsableSlug("taken", SITE));
+    }
+
     // ---------------------------------------------------------------- 编辑
 
     @Test
@@ -301,6 +353,18 @@ class ChannelServiceTest {
         verify(roleChannelMapper).deleteByChannelId(60L);
         verify(roleChannelMapper).insert(any(RoleChannel.class));
         verify(roleArticleMapper, never()).insert(any(RoleArticle.class));
+    }
+
+    /** 单页栏目的正文按文章正文的级别净化后才保存（模板原样输出） */
+    @Test
+    void updateSanitizesTheBodyBeforeWriting() {
+        Channel bean = channel(61L, null, "单页");
+        bean.getExt().setText("<p>ok</p><script>alert(1)</script>");
+        when(sanitizeService.sanitize("<p>ok</p><script>alert(1)</script>", PolicyTier.RICH)).thenReturn("<p>ok</p>");
+
+        service.update(bean, null, null, List.of(), null);
+
+        assertEquals("<p>ok</p>", bean.getExt().getText());
     }
 
     // ---------------------------------------------------------------- 批量设置
@@ -484,6 +548,21 @@ class ChannelServiceTest {
         order.verify(mapper).delete(12L);
         order.verify(mapper).delete(10L);
         verify(mapper, never()).delete(20L);
+    }
+
+    @Test
+    void mergeLetsListenersRepointBeforeTheBranchIsDeleted() {
+        // 指向源子树的链接改指目标栏目（D079）：改指在删除之前，删除时的清理就清不到它们
+        mergeFixture();
+        com.ujcms.cms.core.listener.ChannelDeleteListener listener =
+                mock(com.ujcms.cms.core.listener.ChannelDeleteListener.class);
+        service.setDeleteListeners(List.of(listener));
+
+        service.mergeBatch(List.of(10L), 20L, SITE);
+
+        InOrder order = inOrder(listener);
+        order.verify(listener).preChannelMerge(List.of(10L, 11L, 12L), 20L);
+        order.verify(listener).preChannelDelete(11L);
     }
 
     @Test

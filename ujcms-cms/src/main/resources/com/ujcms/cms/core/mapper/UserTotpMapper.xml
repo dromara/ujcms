@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ujcms.cms.core.mapper.UserTotpMapper"><resultMap id="BaseResultMap" type="com.ujcms.cms.core.domain.UserTotp">
+    <id column="id_" jdbcType="BIGINT" property="id" />
+    <result column="secret_" property="secret" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+    <result column="confirmed_" jdbcType="TIMESTAMP" property="confirmed" />
+    <result column="last_step_" jdbcType="BIGINT" property="lastStep" />
+    <result column="created_" jdbcType="TIMESTAMP" property="created" />
+  </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.core.domain.UserTotp" />
+    <!-- 本文件不设二级缓存，见接口上的说明 -->
+    <update id="replacePending">
+        update ujcms_user_totp
+        set secret_ = #{secret,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            created_ = #{created,jdbcType=TIMESTAMP},
+            last_step_ = 0
+        where id_ = #{id,jdbcType=BIGINT}
+          and confirmed_ is null
+    </update>
+    <!-- 密钥列是密文，每次加密的结果都不同，不能拿来做条件：用生成时间（精确到秒）认出是哪一个密钥 -->
+    <update id="confirm">
+        update ujcms_user_totp
+        set confirmed_ = #{confirmed,jdbcType=TIMESTAMP},
+            last_step_ = #{step,jdbcType=BIGINT}
+        where id_ = #{id,jdbcType=BIGINT}
+          and confirmed_ is null
+          and created_ = #{created,jdbcType=TIMESTAMP}
+    </update>
+    <update id="advanceStep">
+        update ujcms_user_totp
+        set last_step_ = #{step,jdbcType=BIGINT}
+        where id_ = #{id,jdbcType=BIGINT}
+          and confirmed_ is not null
+          and last_step_ &lt; #{step,jdbcType=BIGINT}
+    </update>
+    <select id="listEnrolledIds" resultType="java.lang.Long">
+        select t.id_
+        from ujcms_user_totp t
+        where t.confirmed_ is not null
+          and t.id_ in
+        <foreach close=")" collection="ids" item="id" open="(" separator=",">#{id,jdbcType=BIGINT}</foreach>
+    </select>
+    <select id="listForReencrypt" resultMap="ResultMapWithBLOBs">
+        select t.id_, t.secret_, t.confirmed_, t.last_step_, t.created_
+        from ujcms_user_totp t
+        where t.id_ &gt; #{lastId}
+        order by t.id_ asc
+    </select>
+    <update id="updateEncrypted" parameterType="com.ujcms.cms.core.domain.UserTotp">
+        update ujcms_user_totp
+        set secret_ = #{secret,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}
+        where id_ = #{id,jdbcType=BIGINT}
+    </update>
+    <select id="select" parameterType="java.lang.Long" resultMap="ResultMapWithBLOBs">
+        select
+        <include refid="Column_List" />
+        from ujcms_user_totp t
+        where t.id_ = #{id,jdbcType=BIGINT}
+    </select>
+    <delete id="delete" parameterType="java.lang.Long">
+        delete
+        from ujcms_user_totp
+        where id_ = #{id,jdbcType=BIGINT}
+    </delete><update id="update" parameterType="com.ujcms.cms.core.domain.UserTotp">
+    update ujcms_user_totp
+    set secret_ = #{secret,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+      confirmed_ = #{confirmed,jdbcType=TIMESTAMP},
+      last_step_ = #{lastStep,jdbcType=BIGINT},
+      created_ = #{created,jdbcType=TIMESTAMP}
+    where id_ = #{id,jdbcType=BIGINT}
+  </update><update id="updateBase" parameterType="com.ujcms.cms.core.domain.UserTotp">
+    update ujcms_user_totp
+    set secret_ = #{secret,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+      confirmed_ = #{confirmed,jdbcType=TIMESTAMP},
+      last_step_ = #{lastStep,jdbcType=BIGINT},
+      created_ = #{created,jdbcType=TIMESTAMP}
+    where id_ = #{id,jdbcType=BIGINT}
+  </update><insert id="insert" parameterType="com.ujcms.cms.core.domain.UserTotp">
+    insert into ujcms_user_totp (id_, secret_, confirmed_, last_step_, created_)
+    values (#{id,jdbcType=BIGINT}, #{secret,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}, #{confirmed,jdbcType=TIMESTAMP}, #{lastStep,jdbcType=BIGINT}, #{created,jdbcType=TIMESTAMP})
+  </insert><sql id="Column_List">
+    t.id_, t.secret_, t.confirmed_, t.last_step_, t.created_
+  </sql></mapper>

@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'notification'/]
 [#escape x as (x)!?html]
-[@layout title='通知 - ' + site.title]
+[@layout title='通知 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -29,7 +29,7 @@
       link(bean) {
         if (bean.article && bean.article.url) return bean.article.url;
         if (bean.channel && bean.channel.url) return bean.channel.url;
-        return bean.url || null;
+        return /^(https?:\/\/|\/)/i.test(bean.url || '') ? bean.url : null;
       },
       senderName(bean) {
         if (!bean.sender) return '系统';

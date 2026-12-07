@@ -52,7 +52,9 @@ import org.springframework.web.bind.annotation.RestController;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import static com.ujcms.cms.core.support.Constants.validPage;
@@ -140,7 +142,29 @@ public class AttachmentController {
     }
 
     /**
-     * 将分类名（image/video/audio/media/doc/file）翻译为 {@code Config.Upload} 中配置的扩展名清单。
+     * 资源库筛选专用的两个分类：文档（Word 文档 + 文库类型）、其他文件（允许的文件类型去掉图片、音视频、文档）。
+     * 选择器按上传类型（doc、file）过滤，不用这两个
+     */
+    private static final String DOCUMENTS_FILTER = "documents";
+    private static final String OTHER_FILTER = "other";
+    /**
+     * 不可能出现的扩展名：“其他文件”没有剩下的类型时，用它让列表为空，而不是不过滤
+     */
+    private static final String NO_EXTENSION = "-";
+
+    private static Set<String> union(@Nullable String... lists) {
+        Set<String> set = new LinkedHashSet<>();
+        for (String list : lists) {
+            if (list != null) {
+                Arrays.stream(list.split(",")).map(s -> s.trim().toLowerCase(Locale.ROOT))
+                        .filter(s -> !s.isEmpty()).forEach(set::add);
+            }
+        }
+        return set;
+    }
+
+    /**
+     * 将分类名（image/video/audio/media/doc/file，以及资源库筛选用的 documents/other）翻译为 {@code Config.Upload} 中配置的扩展名清单。
      * 其中 "media" 不是真实上传类型，而是图片选择器（如 TinyMCE 媒体对话框）使用的「视频+音频」合并过滤组。
      * 未指定或为 "all" 时返回 null，表示不做类型过滤。
      */
@@ -167,6 +191,15 @@ public class AttachmentController {
             }
             case DOC_TYPE -> upload.getDocTypes();
             case FILE_TYPE -> upload.getFileTypes();
+            // 资源库的“文档”筛选：Word 文档加文库类型（PDF、Excel、PPT 等）
+            case DOCUMENTS_FILTER -> String.join(",", union(upload.getDocTypes(), upload.getLibraryTypes()));
+            // 资源库的“其他文件”筛选：允许的文件类型里除去图片、视频、音频、文档的
+            case OTHER_FILTER -> {
+                Set<String> other = union(upload.getFileTypes());
+                other.removeAll(union(upload.getImageTypes(), upload.getVideoTypes(), upload.getAudioTypes(),
+                        upload.getDocTypes(), upload.getLibraryTypes()));
+                yield other.isEmpty() ? NO_EXTENSION : String.join(",", other);
+            }
             default -> null;
         };
         if (types == null || types.isBlank()) {
@@ -367,7 +400,8 @@ public class AttachmentController {
         if ("shared".equalsIgnoreCase(params.getScope())) {
             service.share(attachment.getId(), params.getCategoryId());
         } else if ("my".equalsIgnoreCase(params.getScope())) {
-            service.favorite(attachment.getId(), userId);
+            // 收进当前选中的个人分类，与在同一页签里上传一致
+            service.categorizeFavorite(attachment.getId(), userId, params.getCategoryId());
         }
         return attachment;
     }

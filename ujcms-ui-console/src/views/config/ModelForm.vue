@@ -73,7 +73,7 @@ const nameRules = [
     :init-values="(): any => ({ type: modelType, scope: 0 })"
     :to-values="toValues"
     :disable-edit="(bean: any) => readonly(bean)"
-    :disable-delete="(bean: any) => isSystemModel(bean) || usageOf(bean).count > 0"
+    :disable-delete="(bean: any) => readonly(bean) || isSystemModel(bean) || usageOf(bean).count > 0"
     perms="model"
     :model-value="modelValue"
     @update:model-value="(event) => $emit('update:modelValue', event)"

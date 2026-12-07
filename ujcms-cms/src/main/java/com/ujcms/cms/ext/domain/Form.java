@@ -4,12 +4,14 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
+import com.fasterxml.jackson.annotation.JsonView;
 import com.ujcms.cms.core.domain.Model;
 import com.ujcms.cms.core.domain.Org;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.ext.domain.generated.GeneratedForm;
 import com.ujcms.common.db.order.OrderEntity;
+import com.ujcms.common.web.Views;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.apache.commons.lang3.StringUtils;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
@@ -25,7 +27,7 @@ import java.util.Map;
  * @author PONY
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonIgnoreProperties({"handler", "mainsJsons"})
+@JsonIgnoreProperties({"handler", "mainsJson"})
 public class Form extends GeneratedForm implements OrderEntity {
     /**
      * 站点
@@ -75,6 +77,23 @@ public class Form extends GeneratedForm implements OrderEntity {
 
     public List<String> getAttachmentUrls(Model model) {
         return model.getUrlsFromMap(getCustoms());
+    }
+
+    /**
+     * 是否可在前台显示：类型开启了前台可浏览，且表单已审核。待审核、审核中、已退回、已删除、草稿都不公开
+     */
+    @JsonIgnore
+    public boolean isDisplayable() {
+        return Boolean.TRUE.equals(getType().getViewable()) && getStatus() == STATUS_REVIEWED;
+    }
+
+    /**
+     * 提交者的 IP 只在后台显示：前台接口的列表、详情使用 {@link Views.List}，不含此项
+     */
+    @JsonView(Views.Whole.class)
+    @Override
+    public String getIp() {
+        return super.getIp();
     }
 
     @Schema(description = "是否可编辑")

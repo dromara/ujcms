@@ -168,6 +168,33 @@ public class InstallService {
         INSTALLED
     }
 
+    /**
+     * 中断后续装时已保存的站点地址和管理员用户名：与引导数据的初值（http://localhost:8080、admin）不同才算保存过，
+     * 没保存过的那部分为 {@code null}，向导照旧按请求预填。只在校验令牌之后返回（地址和用户名不对未持令牌者公开）
+     */
+    public Saved getSaved() {
+        Site site = siteService.select(INIT_SITE_ID);
+        User admin = userService.select(INIT_USER_ID);
+        Integer port = configService.getUnique().getPort();
+        boolean siteSaved = site != null && !("http".equals(site.getProtocol()) && "localhost".equals(site.getDomain())
+                && Integer.valueOf(BOOTSTRAP_PORT).equals(port));
+        boolean adminSaved = admin != null && !"admin".equals(admin.getUsername());
+        return new Saved(siteSaved ? site.getProtocol() : null, siteSaved ? site.getDomain() : null,
+                siteSaved ? port : null, adminSaved ? admin.getUsername() : null);
+    }
+
+    /**
+     * 引导数据里全局设置的端口（SystemCoreBootstrap）
+     */
+    private static final int BOOTSTRAP_PORT = 8080;
+
+    /**
+     * 续装时已保存的值，见 {@link #getSaved()}
+     */
+    public record Saved(@Nullable String protocol, @Nullable String domain, @Nullable Integer port,
+                        @Nullable String adminUsername) {
+    }
+
     public InstallState getState() {
         if (installedMemo) {
             return InstallState.INSTALLED;
@@ -328,7 +355,23 @@ public class InstallService {
             userService.update(user);
         }
         if (StringUtils.isNotBlank(password)) {
+            rejectPlaceholder(password, "ujcms.install.admin.password");
             userService.updatePassword(user, user.getExt(), password, mustChangeNext);
+        }
+    }
+
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[^}]*}");
+
+    /**
+     * 清单里写 {@code ${UJCMS_ADMIN_PASSWORD}} 而环境变量没设时，Spring 绑定配置时原样保留这串文字。
+     * 不拦下，它就成了密码——而这串文字印在公开的文档里。这一步报错，安装停在这一步。
+     * 密码本身含 {@code ${…}} 的也一并拒绝：两者分不开
+     */
+    static void rejectPlaceholder(String password, String property) {
+        if (PLACEHOLDER.matcher(password).find()) {
+            // 不把值写进消息：万一真是一个含 ${…} 的密码
+            throw new IllegalStateException(property + " contains an unresolved ${...} placeholder: set the "
+                    + "environment variable it refers to, or write the password itself");
         }
     }
 
@@ -523,7 +566,7 @@ public class InstallService {
                     throw new ThemeInstallException("theme.package.error.notFound",
                             "Library package not found: " + themeRef
                                     + ". Upload it to the package library (or mount it via "
-                                    + "ujcms.install.library-dir) first.");
+                                    + "ujcms.install.library-dir) first.", themeRef.toString());
                 }
                 yield installFromPackage(site, pkg, themeRef.name(), scope);
             }
@@ -819,6 +862,7 @@ public class InstallService {
         if (StringUtils.isBlank(entry.getPassword())) {
             throw new IllegalStateException("Manifest user '" + username + "' requires a password");
         }
+        rejectPlaceholder(entry.getPassword(), "ujcms.install.users[" + username + "].password");
         List<Role> roles = resolveRoles(entry.getRoles(), username);
         short rank = entry.getRank() != null ? entry.getRank() : 0;
         for (Role role : roles) {
@@ -929,7 +973,7 @@ public class InstallService {
      * @return 完成报告（含 C5 模板存储一致性检查结果）
      */
     public CompleteResult complete() {
-        String warning = checkTemplateStorage();
+        TemplateStorageMismatch warning = checkTemplateStorage();
         int flipped = configMapper.flipInstalled();
         installedMemo = true;
         tokenFile.delete();
@@ -949,7 +993,7 @@ public class InstallService {
             }
         });
         if (warning != null) {
-            logger.warn("Install template-storage check: {}", warning);
+            logger.warn("Install template-storage check: {}", warning.describe());
         }
         logger.info("System installed. Install endpoints closed.");
         return new CompleteResult(true, false, seeders, warning);
@@ -961,11 +1005,16 @@ public class InstallService {
      * 斜杠后比对；模板存储非本地类型或加载路径含 {@code file:} 前缀等无法静态比对的情形
      * 不报告（避免误报）。
      *
-     * @return 不一致描述；一致或无法比对时为 {@code null}
+     * @return 不一致的两处路径（控制台按语言显示）；一致或无法比对时为 {@code null}
      */
     @Nullable
-    public String checkTemplateStorage() {
-        String storagePath = configService.getUnique().getTemplateStorage().getPath();
+    public TemplateStorageMismatch checkTemplateStorage() {
+        Config.Storage templateStorage = configService.getUnique().getTemplateStorage();
+        // 非本地存储点（FTP、对象存储）的路径与模板加载路径无法静态比对
+        if (templateStorage.getType() != Config.Storage.TYPE_LOCAL) {
+            return null;
+        }
+        String storagePath = templateStorage.getPath();
         String[] loaderPaths = freeMarkerProperties.getTemplateLoaderPath();
         String normalizedStorage = stripTrailingSlash(storagePath);
         boolean matched = Arrays.stream(loaderPaths)
@@ -974,9 +1023,24 @@ public class InstallService {
         if (matched) {
             return null;
         }
-        return "spring.freemarker.template-loader-path " + Arrays.toString(loaderPaths)
-                + " does not contain Config.templateStorage.path '" + storagePath
-                + "' — templates will not resolve; align the two settings";
+        return new TemplateStorageMismatch(List.of(loaderPaths), storagePath);
+    }
+
+    /**
+     * 模板加载路径与模板存储路径不一致（C5）
+     *
+     * @param loaderPaths {@code spring.freemarker.template-loader-path}
+     * @param storagePath 全局设置里模板存储的路径
+     */
+    public record TemplateStorageMismatch(List<String> loaderPaths, String storagePath) {
+        /**
+         * 日志、自动安装报告用的英文描述
+         */
+        public String describe() {
+            return "spring.freemarker.template-loader-path " + loaderPaths
+                    + " does not contain Config.templateStorage.path '" + storagePath
+                    + "' — templates will not resolve; align the two settings";
+        }
     }
 
     private static String stripTrailingSlash(String path) {
@@ -1001,9 +1065,9 @@ public class InstallService {
      * @param installed        恒为 true（完成后）
      * @param alreadyInstalled 本次调用前已由他方完成（续装/并发）
      * @param seeders          本次运行的安装完成 seeder（含失败标注；他方完成时为空）
-     * @param warning          C5 检查不一致描述，可为 null
+     * @param warning          C5 检查不一致的两处路径，可为 null
      */
     public record CompleteResult(boolean installed, boolean alreadyInstalled, List<String> seeders,
-                                 @Nullable String warning) {
+                                 @Nullable TemplateStorageMismatch warning) {
     }
 }

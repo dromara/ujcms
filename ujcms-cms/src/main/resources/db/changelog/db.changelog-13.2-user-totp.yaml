@@ -1,0 +1,62 @@
+databaseChangeLog:
+  # 动态口令（docs/spec/two-factor-login/plan.md “TOTP”）：双因子验证的方式选“动态口令”时，后台用户用手机上的验证器 App
+  # 算出的 6 位数字作第二因子。每个登记了的账号一行，主键就是用户 ID。
+  #   secret_：App 与服务器共享的密钥，SM4 加密保存（与手机号码、邮箱相同的处理）。
+  #   confirmed_：登记完成的时间。扫码之后要输对一次口令才算登记完成；为空表示扫了码还没有确认，这时的密钥不能用来登录。
+  #   last_step_：最近一次核对通过的口令所在的时间步（自 1970 年起每 30 秒一步）。同一个口令、以及更早的口令不再接受。
+  # 单独一张表而不是加在用户表上：用户对象随每个请求读出并进入二级缓存，密钥只在登录和登记时才需要，不应该跟着到处走。
+  # tableExists 守卫令开发期已建表的库幂等（MARK_RAN）。
+  - changeSet:
+      id: 13.2-user-totp-table
+      author: PONY
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: ujcms_user_totp
+      changes:
+        - createTable:
+            tableName: ujcms_user_totp
+            remarks: 用户动态口令表
+            columns:
+              - column:
+                  name: id_
+                  remarks: 用户ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    primaryKey: true
+              - column:
+                  name: secret_
+                  remarks: 密钥(Base32，SM4加密保存)
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: confirmed_
+                  remarks: 登记完成时间(为空表示尚未确认)
+                  type: datetime
+              - column:
+                  name: last_step_
+                  remarks: 最近一次核对通过的时间步(防止口令重复使用)
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_
+                  remarks: 密钥生成时间
+                  type: datetime
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: ujcms_user_totp
+            baseColumnNames: id_
+            constraintName: fk_usertotp_user
+            referencedTableName: ujcms_user
+            referencedColumnNames: id_
+            onDelete: RESTRICT
+            onUpdate: RESTRICT
+            deferrable: false
+            initiallyDeferred: false
+            validate: true

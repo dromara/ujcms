@@ -71,7 +71,7 @@
     },
     "layoutVariants": {
       "type": "object",
-      "description": "主题声明的布局变体目录（manifest 2.0 §4.1）。与 SSR 制品的 layoutVariants 块同为统一注册表（R1）的声明来源，按站点合并（SSR ∪ 活动主题，同 value SSR 胜出）。value 存入既有 *_layout_ 选择列；template 为变体绑定的未组装模板名（模板轨道渲染精度：显式模板选择 > 变体绑定 > 默认）；settings 为变体作用域设置结构（§4.2 语法，存值键 variants.<surface>:<value>）",
+      "description": "主题声明的布局变体目录（manifest 2.0 §4.1）。变体是模板的元数据，按 template（未组装的模板名）绑定：栏目、文章、专题的有效模板为各自显式选择的模板，否则为默认模板；当前变体由有效模板反查得到。value 是变体的标识；settings 为变体作用域设置结构（§4.2 语法，存值键 variants.<surface>:<value>）",
       "properties": {
         "channel": { "$ref": "#/$defs/variantList" },
         "article": { "$ref": "#/$defs/variantList" },
@@ -141,7 +141,7 @@
         "value": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$",
-          "description": "变体键（语义键，跨主题/跨轨道存续）；存入 *_layout_ 选择列"
+          "description": "变体键（语义键，跨主题存续）；变体作用域设置按 variants.<surface>:<value> 存值"
         },
         "label": { "$ref": "#/$defs/localizedLabel" },
         "enabled": {

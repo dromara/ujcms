@@ -3,10 +3,13 @@ package com.ujcms.cms.core.web.frontend;
 import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
+import com.ujcms.cms.core.security.SiteLoginFailureHandler;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.UserService;
 import com.ujcms.cms.core.web.support.FrontendController;
+import com.ujcms.common.web.Servlets;
 import com.ujcms.common.web.exception.Http404Exception;
+import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,8 +37,16 @@ public class MemberController {
     private static final String REGISTER_TEMPLATE = "mem_register";
     private static final String PASSWORD_RESET_TEMPLATE = "mem_password_reset";
 
+    /**
+     * 登录页。模板变量 {@code loginMessage}：上一次登录没有完成的确切原因（账号没有登记手机号码或动态口令、
+     * 验证超时），只在有这类原因时存在；口令不对仍然只有地址上的 {@code error} 参数，不区分原因
+     */
     @GetMapping("/login")
-    public String login(Site site) {
+    public String login(Site site, HttpServletRequest request, Map<String, Object> modelMap) {
+        String message = SiteLoginFailureHandler.takeMessage(request);
+        if (message != null) {
+            modelMap.put("loginMessage", Servlets.getMessage(request, message));
+        }
         return site.assembleTemplate(LOGIN_TEMPLATE);
     }
 

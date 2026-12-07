@@ -8,6 +8,8 @@ import com.ujcms.cms.core.mapper.ThemeStateMapper;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.common.file.FileHandler;
 import com.ujcms.common.web.PathResolver;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.stereotype.Component;
 
 /**
@@ -51,7 +53,18 @@ public class CompositionSiteDeleteListener implements SiteDeleteListener {
         regionMapper.deleteBySiteId(siteId);
         themeStateMapper.deleteBySiteId(siteId);
         FileHandler uploadHandler = configService.getUnique().getUploadStorage().getFileHandler(pathResolver);
-        uploadHandler.deleteDirectory(SeedAssetCopier.THEME_SEED_DIR + siteId);
+        // 文件删除不随事务回滚：等站点真正删除（提交）后再删演示数据的图片目录
+        Runnable deleteSeedAssets = () -> uploadHandler.deleteDirectory(SeedAssetCopier.THEME_SEED_DIR + siteId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deleteSeedAssets.run();
+                }
+            });
+        } else {
+            deleteSeedAssets.run();
+        }
         cacheSync.invalidateAll("site-delete");
     }
 

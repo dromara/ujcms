@@ -49,7 +49,7 @@ public class GeneratedThemeState implements Serializable {
     /**
      * 主题版本(来自theme.manifest.json)
      */
-    @Length(max = 32)
+    @Length(max = 50)
     @Nullable
     @Schema(description = "主题版本")
     private String version;

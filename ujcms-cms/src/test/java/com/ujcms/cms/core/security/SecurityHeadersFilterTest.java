@@ -3,6 +3,7 @@ package com.ujcms.cms.core.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -136,6 +137,45 @@ class SecurityHeadersFilterTest {
     }
 
     @Test
+    void errorOnACacheablePath_isNoStore() throws Exception {
+        // 可缓存地址答了错误：错误页不沿用页面、站点地图的缓存时间（D052）
+        for (String path : new String[]{"/article/3", "/sitemap.xml"}) {
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            new SecurityHeadersFilter().doFilter(new MockHttpServletRequest("GET", path), resp,
+                    (req, res) -> ((jakarta.servlet.http.HttpServletResponse) res).sendError(404));
+            assertEquals("no-store", resp.getHeader(CACHE_CONTROL), path);
+        }
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        assertThrows(IllegalStateException.class, () -> new SecurityHeadersFilter().doFilter(
+                new MockHttpServletRequest("GET", "/"), resp, (req, res) -> {
+                    throw new IllegalStateException("boom");
+                }));
+        assertEquals("no-store", resp.getHeader(CACHE_CONTROL));
+        MockHttpServletResponse ok = runFilter(new MockHttpServletRequest("GET", "/article/3"));
+        assertEquals("private, max-age=300, must-revalidate", ok.getHeader(CACHE_CONTROL));
+    }
+
+    @Test
+    void frontendApi_isNeverCached() throws Exception {
+        // 浏览计数、顶踩数这些前台接口不能被浏览器缓存（D061）；frontend 不能被当作子目录站点剥掉
+        assertEquals("no-store", runFilter(new MockHttpServletRequest("GET", "/frontend/article/view/1")).getHeader(CACHE_CONTROL));
+        assertEquals("no-store", runFilter(new MockHttpServletRequest("GET", "/frontend/article/buffer/1")).getHeader(CACHE_CONTROL));
+    }
+
+    @Test
+    void staticPagesAndCustomPrefixes_areBrowserCacheable() throws Exception {
+        // 程序直接发送的静态页（D060）与改过的栏目、文章访问地址（D062）同前台页
+        String page = "private, max-age=300, must-revalidate";
+        assertEquals(page, runFilter(new MockHttpServletRequest("GET", "/channels/news/index.html")).getHeader(CACHE_CONTROL));
+        assertEquals(page, runFilter(new MockHttpServletRequest("GET", "/articles/42.html")).getHeader(CACHE_CONTROL));
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new SecurityHeadersFilter(false, java.util.Map::of, () -> List.of("/categories/"))
+                .doFilter(new MockHttpServletRequest("GET", "/categories/news"), resp, new MockFilterChain());
+        assertEquals(page, resp.getHeader(CACHE_CONTROL));
+        assertEquals("no-store", runFilter(new MockHttpServletRequest("GET", "/categories/news")).getHeader(CACHE_CONTROL));
+    }
+
+    @Test
     void cpRoute_setsNoStore_andLooserCsp() throws Exception {
         MockHttpServletResponse resp = runFilter(new MockHttpServletRequest("GET", "/cp/index.html"));
 
@@ -146,6 +186,8 @@ class SecurityHeadersFilterTest {
         assertTrue(csp.contains("'unsafe-eval'"), "ElementPlus runtime template compile needs unsafe-eval");
         assertTrue(csp.contains("font-src 'self' data:"),
                 "bpmn-js palette icon font is base64 data: URIs; without font-src data: the flow designer shows tofu");
+        assertTrue(csp.contains("media-src 'self' blob:"),
+                "audio/video uploads read duration and the cover frame from a blob: URL; without media-src blob: they stay empty");
     }
 
     // -------------------------------------------------------------- private (no CSP)
@@ -239,6 +281,15 @@ class SecurityHeadersFilterTest {
     }
 
     @Test
+    void backofficeRouteUnderContextPath_stillGetsCsp() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/ujcms/cp/index.html");
+        req.setContextPath("/ujcms");
+        MockHttpServletResponse resp = runFilter(req);
+        assertNotNull(resp.getHeader(CSP), "console pages under a context path keep the backoffice CSP");
+        assertEquals("no-store", resp.getHeader(CACHE_CONTROL));
+    }
+
+    @Test
     void backofficeRoute_setsFrameOptionsDeny() throws Exception {
         MockHttpServletResponse resp = runFilter(new MockHttpServletRequest("GET", "/cp/index.html"));
         assertEquals("DENY", resp.getHeader(XFO));
@@ -318,6 +369,57 @@ class SecurityHeadersFilterTest {
                     new MockHttpServletRequest("GET", uri), resp, new MockFilterChain());
             assertEquals("max-age=31536000; includeSubDomains", resp.getHeader(HSTS), "HSTS on " + uri);
         }
+    }
+
+    // ------------------------------------------- Referrer-Policy, frame-ancestors, Service Worker
+
+    @Test
+    void everyResponseStatesTheReferrerPolicy() throws Exception {
+        // 预览地址里带着短期的预览令牌、前台登录码：跨站只给出来源，不带路径和参数
+        for (String uri : new String[]{"/", "/cp/index.html", "/api/article/3", "/login"}) {
+            MockHttpServletResponse resp = runFilter(new MockHttpServletRequest("GET", uri));
+            assertEquals("strict-origin-when-cross-origin", resp.getHeader("Referrer-Policy"), uri);
+        }
+    }
+
+    @Test
+    void theConsoleCannotBeFramed() throws Exception {
+        String csp = runFilter(new MockHttpServletRequest("GET", "/cp/index.html")).getHeader(CSP);
+
+        assertTrue(csp.contains("frame-ancestors 'none'"), csp);
+    }
+
+    @Test
+    void serviceWorkerScriptsAreNotServed() throws Exception {
+        // 浏览器取 Service Worker 的脚本时带着这个请求头。Service Worker 注册后长期驻留，退出登录、改密都清除不了它
+        for (String uri : new String[]{"/sw.js", "/themes/1/default/assets/js/sw.js", "/uploads/sw.js"}) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", uri);
+            req.addHeader("Service-Worker", "script");
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+
+            new SecurityHeadersFilter().doFilter(req, resp, chain);
+
+            assertEquals(404, resp.getStatus(), uri);
+            assertNull(chain.getRequest(), "the request must not reach the application: " + uri);
+        }
+        // 同一个文件当普通脚本取，照常提供
+        MockFilterChain chain = new MockFilterChain();
+        new SecurityHeadersFilter().doFilter(new MockHttpServletRequest("GET", "/sw.js"), new MockHttpServletResponse(),
+                chain);
+        assertNotNull(chain.getRequest());
+    }
+
+    @Test
+    void serviceWorkersCanBeAllowedByConfiguration() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/sw.js");
+        req.addHeader("Service-Worker", "script");
+        MockFilterChain chain = new MockFilterChain();
+
+        new SecurityHeadersFilter(false, true, java.util.Map::of, java.util.List::of)
+                .doFilter(req, new MockHttpServletResponse(), chain);
+
+        assertNotNull(chain.getRequest());
     }
 
     private static void assertNull(Object o, String message) {

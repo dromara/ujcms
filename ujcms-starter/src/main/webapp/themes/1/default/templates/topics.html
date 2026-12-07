@@ -31,7 +31,7 @@
           <li>
             <a href="${bean.url}" class="flex h-full flex-col overflow-hidden rounded-md border border-slate-200 bg-white transition hover:border-primary hover:shadow">
               [#if bean.image?has_content]
-                <img src="${bean.image}" alt="${bean.title}" class="w-full aspect-video object-cover">
+                <img src="${site.seedAssetUrl(bean.image)}" alt="${bean.title}" class="w-full aspect-video object-cover">
               [#else]
                 <div class="flex aspect-video w-full items-center justify-center bg-slate-100">
                   <span class="size-12 text-slate-400">[@icon 'bookmark-outline'/]</span>

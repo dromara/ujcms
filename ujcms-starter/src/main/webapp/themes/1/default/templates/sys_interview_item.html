@@ -25,7 +25,7 @@
     cap: null,
     submitting: false, error: '',
     initCaptcha() {
-      // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
+      // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；弹层模式，需要时点击提交才弹出题目
       this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', scope: 'interview', popup: true });
     },
     async submitQuestion() {
@@ -56,7 +56,7 @@
       }
     }
   }"
-  x-init="[#if interview.questionEnabled && interview.status != 2]initCaptcha()[/#if]"
+  x-init="[#if interview.questionEnabled && interview.status != 2 && (user?? || !site.interview.loginRequired)]initCaptcha()[/#if]"
   @interview-ended.window="status = 2"
 >
   <div class="space-y-4">
@@ -69,7 +69,7 @@
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
       [#if interview.image?has_content]
-        <div><img src="${interview.image}" alt="${interview.title}" class="w-full rounded-lg"></div>
+        <div><img src="${site.seedAssetUrl(interview.image)}" alt="${interview.title}" class="w-full rounded-lg"></div>
       [/#if]
       <div class="md:col-span-2 text-sm space-y-1 text-slate-600">
         [#if interview.org?has_content]<p>访谈单位：${interview.org}</p>[/#if]
@@ -126,6 +126,8 @@
     </ul>
 
     [#if interview.questionEnabled && interview.status != 2]
+    [#-- 开启了“提问需登录”时，未登录的访客只看到登录提示（提交会被转到登录页，表单只能报“提交失败”） --]
+    [#if user?? || !site.interview.loginRequired]
     <form x-show="status !== 2" @submit.prevent="submitQuestion"
           class="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
       <div>
@@ -155,6 +157,11 @@
         <span x-show="submitting" x-cloak>提交中…</span>
       </button>
     </form>
+    [#else]
+    <p x-show="status !== 2" class="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-500">
+      请<a href="${def}/login" class="cm-link">登录</a>后提问
+    </p>
+    [/#if]
     [/#if]
   </div>
 </div>

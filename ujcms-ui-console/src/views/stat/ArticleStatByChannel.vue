@@ -27,6 +27,12 @@ const fetchData = async () => {
   }
 };
 
+// 换了日期范围从第一页看起
+const search = () => {
+  currentPage.value = 1;
+  fetchData();
+};
+
 onMounted(async () => {
   range.value[0] = dayjs().subtract(1, 'month').add(1, 'day').startOf('day').toDate();
   range.value[1] = dayjs().startOf('day').toDate();
@@ -43,7 +49,7 @@ onMounted(async () => {
         </div>
         <div>
           <el-button-group class="ml-2">
-            <el-button native-type="submit" :icon="Search" @click.prevent="() => fetchData()">{{ $t('search') }}</el-button>
+            <el-button native-type="submit" :icon="Search" @click.prevent="search">{{ $t('search') }}</el-button>
           </el-button-group>
         </div>
       </form>

@@ -118,7 +118,11 @@ const handleCancel = () => handleBeforeClose(close);
           <template #default="{ row }"><el-input v-model="row.name" :placeholder="$t(row.label)" class="w-11/12" /></template>
         </el-table-column>
         <el-table-column prop="show" :label="$t('model.field.show')" width="90">
-          <template #default="{ row }"><el-switch v-model="row.show" :disabled="row.must"></el-switch></template>
+          <template #default="{ row }">
+            <!-- 栏目的正文只在单页栏目显示，且总是显示：是否显示对它不起作用 -->
+            <span v-if="bean.type === 'channel' && row.code === 'text'" class="text-xs text-gray-secondary">{{ $t('model.field.show.singlePage') }}</span>
+            <el-switch v-else v-model="row.show" :disabled="row.must"></el-switch>
+          </template>
         </el-table-column>
         <el-table-column prop="double" :label="$t('model.field.double')" width="90">
           <template #default="{ row }"><el-switch v-model="row.double"></el-switch></template>

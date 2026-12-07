@@ -36,10 +36,16 @@ public class UserDetailsServiceImpl implements UserDetailsService, UserDetailsPa
         return user;
     }
 
+    /**
+     * 登录成功后升级口令的存储格式（如 {@code {bcrypt}}、不带标识的旧值改为 {@code {pbkdf2}}，
+     * 迭代次数低于当前配置的按当前的次数重存），由 Spring Security 调用。
+     * {@code newPassword} 已是新格式的存储值，原样保存：交给 {@link UserService#updatePassword} 会被再算一次哈希，
+     * 存下的成了“哈希的哈希”，本人从此登录不了。
+     */
     @Override
     public UserDetails updatePassword(UserDetails userDetails, String newPassword) {
-        if (userDetails instanceof User user ) {
-            userService.updatePassword(user, user.getExt(), newPassword);
+        if (userDetails instanceof User user) {
+            userService.updateEncodedPassword(user, newPassword);
             return userDetails;
         }
         throw new IllegalArgumentException("user not instanceof User:" + userDetails);

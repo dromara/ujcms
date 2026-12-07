@@ -13,13 +13,14 @@
  *      <head> 起始而非 </body> 的原因；
  *   2. 捕获同源链接点击与 GET 表单提交（站内搜索等），为导航目标补参数——操作员能在预览态下浏览整站，
  *      不因点击链接静默掉回活动主题 / 已发布页；
- *   3. 固定横幅标示当前预览态（候选主题未激活 / 草稿含未发布改动），并提供「退出预览」（去参回到
+ *   3. 固定横幅标示当前预览态（主题预览 / 草稿含未发布改动），并提供「退出预览」（去参回到
  *      正常渲染）。
  * 令牌过期后：主题预览的导航/子请求得到 401（预览失败要响亮，绝不静默回退）；草稿预览退回已发布页
  * 且不再注入本脚本（横幅消失即提示）。回控制台重新预览即可。零依赖 IIFE；不发请求、不写任何状态。
  */
 (function () {
   'use strict';
+  var exitLink;
   var params = new URLSearchParams(window.location.search);
   var theme = params.get('_theme');
   var token = params.get('_ptoken');
@@ -114,7 +115,7 @@
         return;
       }
       var anchor = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-      if (!anchor || anchor.hasAttribute('download')) {
+      if (!anchor || anchor === exitLink || anchor.hasAttribute('download')) {
         return;
       }
       if (anchor.target && anchor.target !== '_self') {
@@ -205,7 +206,8 @@
     exit.searchParams.delete('_ptoken');
     var parts = [];
     if (theme) {
-      parts.push('主题预览：' + theme + '（未激活）');
+      // 预览的可能是未激活的候选主题，也可能就是当前主题（模板管理的“预览”）：本脚本分不出，不写“未激活”
+      parts.push('主题预览：' + theme);
     }
     if (draft) {
       parts.push('草稿预览（含未发布的改动）');
@@ -219,6 +221,7 @@
     var label = document.createElement('span');
     label.textContent = parts.join(' · ') + '，仅本次浏览可见';
     var link = document.createElement('a');
+    exitLink = link;
     link.href = exit.toString();
     link.textContent = '退出预览';
     link.style.cssText = 'color:#93c5fd;text-decoration:underline';

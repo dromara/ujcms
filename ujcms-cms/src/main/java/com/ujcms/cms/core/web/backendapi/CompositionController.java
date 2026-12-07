@@ -5,6 +5,7 @@ import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.security.PreviewTokenService;
 import com.ujcms.cms.core.support.Contexts;
+import com.ujcms.cms.core.web.support.BackgroundRequest;
 import com.ujcms.common.web.exception.Http400Exception;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
@@ -38,11 +39,13 @@ public class CompositionController {
      * 签发区域预览令牌（Phase 7 / §11.2 / §7.0）。构建器预览画布用它构造 iframe 的
      * {@code ?_preview=draft&_ptoken=} ——浏览器导航携带不了 Bearer 头，故以短时签发人隔离令牌过草稿门禁。
      * 主题画廊的预览（P2-1，{@code ?_theme=&_ptoken=}）同用此令牌，故 {@code theme:list} 同样放行——
-     * 令牌只承载身份（草稿可见 + 主题试看均为只读渲染），可看主题者可试看。
+     * 令牌只承载身份（草稿可见 + 主题试看均为只读渲染），可看主题者可试看。前台渲染时按同一组权限
+     * （{@link PreviewTokenService#PREVIEW_PERMISSIONS}）再判一次，改这里的权限码须同步改那里。
      * 取 GET：签发是无状态签名、不落任何数据，演示站只读账号（{@code BackendInterceptor} 仅放行 GET）
      * 也要能加载预览画布；{@code /api} 响应一律 {@code no-store}，令牌不会被缓存复用。
      */
     @GetMapping("preview-token")
+    @BackgroundRequest
     @PreAuthorize("hasAnyAuthority('pageRegion:show','theme:list','*')")
     public PreviewTokenResult previewToken() {
         User user = Contexts.getCurrentUser();

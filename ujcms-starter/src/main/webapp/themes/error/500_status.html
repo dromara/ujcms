@@ -15,7 +15,7 @@
     main{max-width:48rem;width:100%;text-align:center}
     .status{font-size:6rem;font-weight:700;line-height:1;color:var(--primary);margin:0}
     h1{font-size:1.25rem;font-weight:600;margin:1rem 0 0}
-    .detail{margin-top:1.5rem;font-size:.875rem;color:#64748b;text-align:left;border-top:1px solid #e2e8f0;padding-top:1rem;word-break:break-all}
+    .detail{margin-top:1.5rem;font-size:.875rem;color:#64748b;text-align:left;border-top:1px solid #e2e8f0;padding-top:1rem;overflow-wrap:anywhere}
     .detail p{margin:.25rem 0}
     code{background:#f1f5f9;border-radius:.25rem;padding:.125rem .375rem;font-size:.8125rem}
     pre{white-space:pre-wrap;word-wrap:break-word;text-align:left;font-size:.75rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:.375rem;padding:.75rem;overflow-x:auto}
@@ -32,7 +32,7 @@
   <div class="detail">
     <p>path: ${path!}</p>
     <p>timestamp: ${timestamp?string("yyyy-MM-dd'T'HH:mm:ss.SSSXX")}</p>
-    [#-- 错误编号：与服务器日志、控制台「模板管理 › 最近错误」里的编号一致，访客据此向管理员反馈即可定位 --]
+    [#-- 错误编号：与服务器日志、控制台「设计 → 模板 › 最近错误」里的编号一致，访客据此向管理员反馈即可定位 --]
     [#if errorId??]<p>错误编号: <code>${errorId}</code>（反馈问题时请提供此编号）</p>[/#if]
     [#if message??]<p><code>${message}</code></p>[/#if]
     [#if trace??]<pre><code>${trace}</code></pre>[/#if]

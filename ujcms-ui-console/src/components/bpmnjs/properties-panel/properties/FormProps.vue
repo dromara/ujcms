@@ -218,7 +218,8 @@ const deleteOption = (option: any) => {
             </draggable>
           </table>
         </el-form-item>
-        <el-form-item prop="default" :rules="{ required: property.required, message: () => $t('v.required') }">
+        <!-- “是否必填”管审核人填表时这一项能不能空着，与默认值无关：默认值总是可以不填 -->
+        <el-form-item prop="default">
           <template #label><label-tip message="flowable.form.default" /></template>
           <el-input v-model="property.default" />
         </el-form-item>

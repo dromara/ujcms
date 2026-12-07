@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.StringJoiner;
@@ -19,6 +20,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.hibernate.validator.constraints.Length;
+import com.ujcms.common.web.exception.Http400Exception;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
 import org.jspecify.annotations.Nullable;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -35,9 +37,10 @@ import com.ujcms.cms.core.support.Commercial;
 import com.ujcms.cms.core.support.Constants;
 import com.ujcms.common.file.FileHandler;
 import com.ujcms.common.file.FtpClientProperties;
-import com.ujcms.common.file.FtpFileHandler;
 import com.ujcms.common.file.LocalFileHandler;
-import com.ujcms.common.file.MinIoFileHandler;
+import com.ujcms.common.file.RemoteFileHandlerFactory;
+import com.ujcms.common.file.RemoteFileHandlers;
+import com.ujcms.common.web.exception.LogicException;
 import com.ujcms.common.security.oauth.QqOauthClient;
 import com.ujcms.common.security.oauth.WeiboOauthClient;
 import com.ujcms.common.security.oauth.WeixinOauthClient;
@@ -66,12 +69,18 @@ import jakarta.validation.constraints.Size;
 public class Config extends GeneratedConfig {
 
     /**
-     * 是否置灰
+     * 一键置灰的权限码：它在 {@link Commercial} 里登记的级别就是这项功能所需的版本
+     */
+    private static final String GREY_PERMISSION = "config:grey:update";
+
+    /**
+     * 是否置灰。一键置灰所需的版本未解锁时恒为 `false`：置灰设置只能在包含这项功能的版本里修改，换到较低的版本后
+     * 已开启的置灰如果照旧生效，前台到了日期就变灰，控制台里却没有任何地方能关掉它。设置本身留在库里，换回原版本后照旧生效
      *
      * @return 当开启置灰，且处于置灰日，返回 `true`，否则返回 `false`
      */
     public boolean isGreyStyle() {
-        return getGrey().isEnabled() && getGrey().isOnDate();
+        return Commercial.isUnlocked(GREY_PERMISSION) && getGrey().isEnabled() && getGrey().isOnDate();
     }
 
     /**
@@ -465,73 +474,27 @@ public class Config extends GeneratedConfig {
     @JsonIgnore
     private Storage packageStorage;
 
-    /**
-     * AI设置原始 JSON 字段。映射 ujcms_config.ai_settings_，不放入 GeneratedConfig（generated 文件不手工编辑）
-     */
-    @Nullable
-    private String aiSettings;
-
-    @Nullable
-    public String getAiSettings() {
-        return aiSettings;
-    }
-
-    public void setAiSettings(@Nullable String aiSettings) {
-        this.aiSettings = aiSettings;
-    }
-
-    /**
-     * 第三方登录设置原始 JSON 字段。映射 ujcms_config.oauth_settings_（SM4 加密落库），不放入 GeneratedConfig（生成器 ignoreColumn）
-     */
-    @Nullable
-    private String oauthSettings;
     @Nullable
     @JsonIgnore
     private Oauth oauth;
 
-    @Nullable
-    public String getOauthSettings() {
-        return oauthSettings;
-    }
-
+    /**
+     * 原始 JSON（oauth_settings_，SM4 加密落库）一换，已解析的 {@link #getOauth()} 即作废
+     */
+    @Override
     public void setOauthSettings(@Nullable String oauthSettings) {
-        this.oauthSettings = oauthSettings;
+        super.setOauthSettings(oauthSettings);
         this.oauth = null;
     }
 
-    /**
-     * 主题包存储点设置原始 JSON 字段。映射 ujcms_config.package_storage_settings_，
-     * 不放入 GeneratedConfig（generated 文件不手工编辑）
-     */
-    @Nullable
-    private String packageStorageSettings;
-
-    @Nullable
-    public String getPackageStorageSettings() {
-        return packageStorageSettings;
-    }
-
-    public void setPackageStorageSettings(@Nullable String packageStorageSettings) {
-        this.packageStorageSettings = packageStorageSettings;
-    }
-
-    /**
-     * 控制台默认外观原始 JSON 字段。映射 ujcms_config.console_settings_，不放入 GeneratedConfig（生成器 ignoreColumn）。
-     * 随“基础设置”整行保存（Entities.copy 只拷简单类型，故拷的是本字段而非 {@link #getConsole()}）。
-     */
-    @Nullable
-    private String consoleSettings;
+    // 控制台默认外观的原始 JSON（console_settings_）随“基础设置”整行保存：Entities.copy 只拷简单类型，故拷的是原始字段而非 getConsole()。
     // 缓存字段不加 @JsonIgnore：Jackson 对某一访问器的忽略会连带整个 console 属性，getConsole() 就不再序列化（upload/grey 同例）
     @Nullable
     private Console console;
 
-    @Nullable
-    public String getConsoleSettings() {
-        return consoleSettings;
-    }
-
+    @Override
     public void setConsoleSettings(@Nullable String consoleSettings) {
-        this.consoleSettings = consoleSettings;
+        super.setConsoleSettings(consoleSettings);
         this.console = null;
     }
 
@@ -563,22 +526,14 @@ public class Config extends GeneratedConfig {
         }
     }
 
-    /**
-     * 验证码设置原始 JSON 字段。映射 ujcms_config.captcha_settings_（SM4-GCM 加密落库），不放入 GeneratedConfig
-     * （生成器 ignoreColumn）。含厂商密钥：不随 Config 序列化，基础设置整行保存时排除（GlobalSettingsController.updateBase）
-     */
-    @Nullable
-    private String captchaSettings;
+    // 验证码设置的原始 JSON（captcha_settings_，SM4-GCM 加密落库）含厂商密钥：不随 Config 序列化，
+    // 基础设置整行保存时排除（GlobalSettingsController.updateBase）
     @Nullable
     private Captcha captcha;
 
-    @Nullable
-    public String getCaptchaSettings() {
-        return captchaSettings;
-    }
-
+    @Override
     public void setCaptchaSettings(@Nullable String captchaSettings) {
-        this.captchaSettings = captchaSettings;
+        super.setCaptchaSettings(captchaSettings);
         this.captcha = null;
     }
 
@@ -632,28 +587,47 @@ public class Config extends GeneratedConfig {
         this.model = model;
     }
 
+    /**
+     * 上下文路径须以 / 开头，否则站点的动态地址、接口地址和主题资源地址都成了相对地址
+     */
     @Nullable
     @Override
     @Length(max = 50)
-    @Pattern(regexp = "^$|^/[\\w-]*$")
+    @Pattern(regexp = "^$|^/[\\w./-]*$")
+    public String getContextPath() {
+        return super.getContextPath();
+    }
+
+    /**
+     * 栏目、文章、专题访问地址清空后保存的是空串，按没有填写处理（用默认前缀）：不然生成的地址缺这段前缀而打不开
+     */
+    @Nullable
+    private static String blankToNull(@Nullable String url) {
+        return StringUtils.isBlank(url) ? null : url;
+    }
+
+    @Nullable
+    @Override
+    @Length(max = 50)
+    @Pattern(regexp = "^$|^/[\\w-]+$")
     public String getChannelUrl() {
-        return super.getChannelUrl();
+        return blankToNull(super.getChannelUrl());
     }
 
     @Nullable
     @Override
     @Length(max = 50)
-    @Pattern(regexp = "^$|^/[\\w-]*$")
+    @Pattern(regexp = "^$|^/[\\w-]+$")
     public String getArticleUrl() {
-        return super.getArticleUrl();
+        return blankToNull(super.getArticleUrl());
     }
 
     @Nullable
     @Override
     @Length(max = 50)
-    @Pattern(regexp = "^$|^/[\\w-]*$")
+    @Pattern(regexp = "^$|^/[\\w-]+$")
     public String getTopicUrl() {
-        return super.getTopicUrl();
+        return blankToNull(super.getTopicUrl());
     }
 
     public String getUploadsExtensionBlacklist() {
@@ -719,27 +693,27 @@ public class Config extends GeneratedConfig {
          */
         private String fileTypes = "zip,7z,gz,bz2,iso,rar,doc,docx,xls,xlsx,ppt,pptx,pdf,mp3,ogg,wav,mp4,webm,ogg,jpg,jpeg,jfif,pjpeg,pjp,png,gif,webp";
         /**
-         * 图片最大长度。单位 MB
+         * 图片最大长度。单位 MB，0 为不限
          */
         private int imageLimit = 0;
         /**
-         * 视频最大长度。单位 MB
+         * 视频最大长度。单位 MB，0 为不限
          */
         private int videoLimit = 0;
         /**
-         * 音频最大长度。单位 MB
+         * 音频最大长度。单位 MB，0 为不限
          */
         private int audioLimit = 0;
         /**
-         * 文库最大长度。单位 MB
+         * 文库最大长度。单位 MB，0 为不限
          */
         private int libraryLimit = 0;
         /**
-         * DOC导入最大长度。单位 MB
+         * DOC导入最大长度。单位 MB，0 为不限
          */
         private int docLimit = 0;
         /**
-         * 文件最大长度。单位 MB
+         * 文件最大长度。单位 MB，0 为不限
          */
         private int fileLimit = 0;
         /**
@@ -755,6 +729,8 @@ public class Config extends GeneratedConfig {
          * 0 为按“图片最大长度”；两者都不为 0 时取较小者。“图片最大长度”默认 0（不限）对编辑合适，
          * 对每个自助注册的会员都能调用的接口不行，所以这里默认给了上限
          */
+        @Schema(description = "会员上传单张图片的大小上限，单位 MB，0～1024，默认 5。评论图片、投稿图片等前台会员上传共用。"
+                + "0 为按“图片最大长度”（`imageLimit`）；两者都不为 0 时取较小者，实际生效的值见 `memberImageLimitByte`")
         @Min(0)
         @Max(1024)
         private int memberImageLimit = 5;
@@ -773,7 +749,8 @@ public class Config extends GeneratedConfig {
          */
         public static String toInputAccept(String types) {
             StringJoiner joiner = new StringJoiner(",.", ".", "");
-            Arrays.asList(types.split(",")).forEach(joiner::add);
+            // 逐项去掉首尾空格、忽略空项：“jpg, png” 生成的是 .png 而不是 “. png”
+            Arrays.stream(types.split(",")).map(String::trim).filter(item -> !item.isEmpty()).forEach(joiner::add);
             return joiner.toString();
         }
 
@@ -790,7 +767,7 @@ public class Config extends GeneratedConfig {
         }
 
         /**
-         * 媒体大小限制。取视频和音频中值更大的那个。
+         * 媒体大小限制。单位 MB：视频、音频有一个不限（0）时为 0（不限），否则取两者中较大的
          */
         public int getMediaLimit() {
             // 0 为不限制，优先取 0
@@ -800,34 +777,58 @@ public class Config extends GeneratedConfig {
             return Math.max(this.videoLimit, this.audioLimit);
         }
 
+        /**
+         * 允许上传的图片类型，写成文件输入框 accept 属性的格式（`imageTypes` 的每项前加点），如：`.jpg,.jpeg,.png`
+         */
         public String getImageInputAccept() {
             return toInputAccept(getImageTypes());
         }
 
+        /**
+         * 允许上传的视频类型，写成文件输入框 accept 属性的格式（`videoTypes` 的每项前加点）
+         */
         public String getVideoInputAccept() {
             return toInputAccept(getVideoTypes());
         }
 
+        /**
+         * 允许上传的音频类型，写成文件输入框 accept 属性的格式（`audioTypes` 的每项前加点）
+         */
         public String getAudioInputAccept() {
             return toInputAccept(getAudioTypes());
         }
 
+        /**
+         * 允许上传的媒体（视频和音频）类型，写成文件输入框 accept 属性的格式（`mediaTypes` 的每项前加点）
+         */
         public String getMediaInputAccept() {
             return toInputAccept(getMediaTypes());
         }
 
+        /**
+         * 允许上传的文库类型，写成文件输入框 accept 属性的格式（`libraryTypes` 的每项前加点）
+         */
         public String getLibraryInputAccept() {
             return toInputAccept(getLibraryTypes());
         }
 
+        /**
+         * 允许DOC导入的文件类型，写成文件输入框 accept 属性的格式（`docTypes` 的每项前加点）
+         */
         public String getDocInputAccept() {
             return toInputAccept(getDocTypes());
         }
 
+        /**
+         * 允许上传的文件类型，写成文件输入框 accept 属性的格式（`fileTypes` 的每项前加点）
+         */
         public String getFileInputAccept() {
             return toInputAccept(getFileTypes());
         }
 
+        /**
+         * 图片最大长度，单位字节（`imageLimit` × 1024 × 1024）。0 为不限
+         */
         public long getImageLimitByte() {
             return this.imageLimit * 1024L * 1024L;
         }
@@ -847,26 +848,44 @@ public class Config extends GeneratedConfig {
             return Math.min(memberLimitByte, imageLimitByte);
         }
 
+        /**
+         * 视频最大长度，单位字节（`videoLimit` × 1024 × 1024）。0 为不限
+         */
         public long getVideoLimitByte() {
             return this.videoLimit * 1024L * 1024L;
         }
 
+        /**
+         * 音频最大长度，单位字节（`audioLimit` × 1024 × 1024）。0 为不限
+         */
         public long getAudioLimitByte() {
             return this.audioLimit * 1024L * 1024L;
         }
 
+        /**
+         * 媒体最大长度，单位字节（`mediaLimit` × 1024 × 1024）。视频、音频有一个不限时为 0（不限），否则取两者中较大的
+         */
         public long getMediaLimitByte() {
             return getMediaLimit() * 1024L * 1024L;
         }
 
+        /**
+         * 文库最大长度，单位字节（`libraryLimit` × 1024 × 1024）。0 为不限
+         */
         public long getLibraryLimitByte() {
             return this.libraryLimit * 1024L * 1024L;
         }
 
+        /**
+         * DOC导入最大长度，单位字节（`docLimit` × 1024 × 1024）。0 为不限
+         */
         public long getDocLimitByte() {
             return this.docLimit * 1024L * 1024L;
         }
 
+        /**
+         * 文件最大长度，单位字节（`fileLimit` × 1024 × 1024）。0 为不限
+         */
         public long getFileLimitByte() {
             return this.fileLimit * 1024L * 1024L;
         }
@@ -1131,6 +1150,20 @@ public class Config extends GeneratedConfig {
             return usernameMinLength;
         }
 
+        /**
+         * 前台注册（含第三方登录绑定时新建账号）的用户名长度是否在“用户名最小长度”“用户名最大长度”之内。
+         * 注册页上的长度限制只是页面属性，接口要自己再查一遍
+         *
+         * @throws Http400Exception 超出范围时
+         */
+        public void requireUsernameLength(String username) {
+            int length = username.length();
+            if (length < usernameMinLength || length > usernameMaxLength) {
+                throw new Http400Exception("error.register.usernameLength",
+                        String.valueOf(usernameMinLength), String.valueOf(usernameMaxLength));
+            }
+        }
+
         public void setUsernameMinLength(int usernameMinLength) {
             this.usernameMinLength = usernameMinLength;
         }
@@ -1264,8 +1297,8 @@ public class Config extends GeneratedConfig {
         @Max(1440)
         private int userLockMinutes = 30;
         /**
-         * IP验证码次数
-         * 0-100。0必须提供验证码，常用值3
+         * IP验证码次数：同一 IP 登录失败达到该次数后要求人机验证
+         * 0-100。0不要求人机验证，常用值3
          */
         @Min(0)
         @Max(100)
@@ -1278,20 +1311,46 @@ public class Config extends GeneratedConfig {
         @Max(999)
         private int ipMaxAttempts = 0;
         /**
-         * 双因子认证
+         * 双因子认证。只对能进入后台的账号（超级管理员、有任一角色的用户）起作用，不论它从哪个入口登录
          */
         private boolean twoFactor = false;
+        /**
+         * 双因子认证的方式：{@code sms} 短信验证码（发往账号登记的手机号码），{@code totp} 动态口令（手机上的验证器 App）。
+         * 没有短信通道的内网环境用动态口令
+         */
+        @Pattern(regexp = "sms|totp")
+        private String twoFactorMethod = TWO_FACTOR_SMS;
         /**
          * 首次登录强制改密。开启后，{@code pwd_must_change_} 为 true 的用户（后台新建用户 / 管理员重置口令后、
          * 种子 admin）登录时需先修改密码。默认关闭，不影响开箱行为（等保 身份鉴别）。
          */
         private boolean forceChangePasswordOnFirstLogin = false;
         /**
+         * 同时登录数：同一个账号同时有效的登录会话数上限，控制台会话和应用会话分别计数。0 不限制
+         * （docs/spec/login-session/plan.md D10）
+         */
+        @Min(0)
+        @Max(99)
+        private int sessionLimit = 0;
+        /**
+         * 同时登录数达到上限时怎样处理新的登录：{@code false} 拒绝新的登录，{@code true} 结束最早的登录。
+         * 几个人共用一个账号时，“结束最早的登录”会把同事踢下线，所以默认是拒绝
+         */
+        private boolean sessionLimitReplace = false;
+        /**
          * SSRF白名单
          */
         @Size(max = 1500)
         private String ssrfWhiteList = "";
 
+        /**
+         * 双因子认证的方式：短信验证码
+         */
+        public static final String TWO_FACTOR_SMS = "sms";
+        /**
+         * 双因子认证的方式：动态口令
+         */
+        public static final String TWO_FACTOR_TOTP = "totp";
         /**
          * SSRF白名单通配符
          */
@@ -1320,7 +1379,7 @@ public class Config extends GeneratedConfig {
         @JsonProperty(access = JsonProperty.Access.READ_ONLY)
         public List<String> getSsrfList() {
             return Arrays.stream(StringUtils.split(getSsrfWhiteList(), "\r\n"))
-                    .filter(StringUtils::isNotBlank).map(String::trim).toList();
+                    .filter(StringUtils::isNotBlank).map(s -> s.trim().toLowerCase(Locale.ROOT)).toList();
         }
 
         public String getPasswordPattern() {
@@ -1435,12 +1494,44 @@ public class Config extends GeneratedConfig {
             this.twoFactor = twoFactor;
         }
 
+        public String getTwoFactorMethod() {
+            return twoFactorMethod;
+        }
+
+        public void setTwoFactorMethod(String twoFactorMethod) {
+            this.twoFactorMethod = twoFactorMethod;
+        }
+
+        /**
+         * 双因子认证的方式是否为动态口令
+         */
+        @JsonIgnore
+        public boolean isTwoFactorTotp() {
+            return TWO_FACTOR_TOTP.equals(twoFactorMethod);
+        }
+
         public boolean isForceChangePasswordOnFirstLogin() {
             return forceChangePasswordOnFirstLogin;
         }
 
         public void setForceChangePasswordOnFirstLogin(boolean forceChangePasswordOnFirstLogin) {
             this.forceChangePasswordOnFirstLogin = forceChangePasswordOnFirstLogin;
+        }
+
+        public int getSessionLimit() {
+            return sessionLimit;
+        }
+
+        public void setSessionLimit(int sessionLimit) {
+            this.sessionLimit = sessionLimit;
+        }
+
+        public boolean isSessionLimitReplace() {
+            return sessionLimitReplace;
+        }
+
+        public void setSessionLimitReplace(boolean sessionLimitReplace) {
+            this.sessionLimitReplace = sessionLimitReplace;
         }
 
         public String getSsrfWhiteList() {
@@ -1757,10 +1848,10 @@ public class Config extends GeneratedConfig {
         @Valid
         private Mt mt = new Mt();
         /**
-         * 日志保留天数。网络安全法第21条要求日志留存不少于六个月，故默认180天、最低30天
+         * 日志保留天数。网络安全法第二十三条要求日志留存不少于六个月（连续六个月最长 184 天），故默认 184 天、最低 30 天
          */
         @Min(30)
-        private int logRetentionDays = 180;
+        private int logRetentionDays = 184;
         /**
          * 全局每日token上限（提示词+生成，全部站点合计）。0为不限制
          */
@@ -2227,7 +2318,9 @@ public class Config extends GeneratedConfig {
         }
 
         /**
-         * 应用密钥留空的服务商沿用本设置中的已存密钥（配合后台“只写不回显”脱敏）
+         * 应用密钥留空的服务商沿用本设置中的已存密钥（配合后台“只写不回显”脱敏），且仅当应用ID 没有变：
+         * 密钥属于它登记的那个应用，与邮件、存储点的已存密码只沿用到同一目的地是同一条规则。
+         * 应用ID 留空即清除已存的密钥（此前无论怎样保存都清不掉，只能用另一个值覆盖）；应用ID 改了则要重新填写密钥
          *
          * @param bean 表单提交的设置
          */
@@ -2235,7 +2328,9 @@ public class Config extends GeneratedConfig {
             for (String provider : PROVIDERS) {
                 Client submitted = bean.client(provider);
                 Client stored = client(provider);
-                if (submitted != null && stored != null && StringUtils.isBlank(submitted.getClientSecret())) {
+                if (submitted != null && stored != null && StringUtils.isBlank(submitted.getClientSecret())
+                        && StringUtils.isNotBlank(submitted.getClientId())
+                        && submitted.getClientId().equals(stored.getClientId())) {
                     submitted.setClientSecret(stored.getClientSecret());
                 }
             }
@@ -2335,8 +2430,11 @@ public class Config extends GeneratedConfig {
         private String from = "username@email.com";
         @Length(max = 50)
         private String username = "username";
+        /**
+         * 默认为空：尚未配置过邮件服务时没有已存密码可沿用（见 {@link #fillStoredSecrets}）
+         */
         @Length(max = 50)
-        private String password = "password";
+        private String password = "";
         /**
          * IP每日最大量
          */
@@ -2364,8 +2462,11 @@ public class Config extends GeneratedConfig {
         @Length(max = 50)
         private String testTo = "";
 
+        public static final int SSL_PORT = 465;
+        public static final int DEFAULT_TIMEOUT_MILLIS = 10000;
+
         public void sendMail(String[] to, String subject, String text) {
-            if (host == null) {
+            if (StringUtils.isBlank(host)) {
                 throw new IllegalStateException("Email SMTP host is not set");
             }
             JavaMailSenderImpl mailSender = new JavaMailSenderImpl();
@@ -2373,16 +2474,22 @@ public class Config extends GeneratedConfig {
             mailSender.setUsername(username);
             mailSender.setPassword(password);
             mailSender.setDefaultEncoding("UTF-8");
-            mailSender.setPort(port != null ? port : JavaMailSenderImpl.DEFAULT_PORT);
+            // 端口留空：SSL 用 465，否则用 25
+            mailSender.setPort(port != null ? port : (ssl ? SSL_PORT : JavaMailSenderImpl.DEFAULT_PORT));
 
             Properties prop = new Properties();
             prop.setProperty("mail.smtp.auth", "true");
             if (ssl) {
-                prop.setProperty("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory");
+                prop.setProperty("mail.smtp.ssl.enable", "true");
+            } else {
+                // 不用 SSL 时，服务器支持 STARTTLS（如 587 端口）就升级为加密连接，不支持时照常发送
+                prop.setProperty("mail.smtp.starttls.enable", "true");
             }
-            if (timeout != null) {
-                prop.setProperty("mail.smtp.timeout", timeout.toString());
-            }
+            // 连接、读、写都限时：服务器不应答时尽早失败，不让请求一直挂着（控制台请求 30 秒超时）
+            String millis = String.valueOf(timeout != null ? timeout : DEFAULT_TIMEOUT_MILLIS);
+            prop.setProperty("mail.smtp.connectiontimeout", millis);
+            prop.setProperty("mail.smtp.timeout", millis);
+            prop.setProperty("mail.smtp.writetimeout", millis);
             mailSender.setJavaMailProperties(prop);
             MimeMessage msg = mailSender.createMimeMessage();
             try {
@@ -2537,7 +2644,8 @@ public class Config extends GeneratedConfig {
     public static class Storage implements Serializable {
         private static final long serialVersionUID = 1L;
         /**
-         * 存储类型(0:本地服务器,1:MinIO,2:阿里云,3:腾讯云,4:七牛云)
+         * 存储类型（0:本地服务器, 1:FTP 服务器, 10:对象存储）。对象存储走 S3 协议，MinIO、阿里云 OSS、腾讯云 COS、
+         * 七牛云 Kodo、AWS S3 都用 10。其它值按本地服务器处理
          */
         private int type = 0;
         /**
@@ -2585,15 +2693,28 @@ public class Config extends GeneratedConfig {
             this.url = url;
         }
 
+        /**
+         * FTP 服务器与对象存储的实现在商业版标准版（{@link RemoteFileHandlerFactory}，由 CommercialT2Config 登记）。
+         * 低于标准版的程序遇到已存的这两种类型（如从标准版换回）时报错，而不是改存到本地：访问地址仍指向远程存储，
+         * 存到本地的文件访问不到。把存储类型改回“本地服务器”即可恢复
+         */
         public FileHandler getFileHandler(PathResolver pathResolver) {
             if (getType() == TYPE_MINIO) {
-                return new MinIoFileHandler(endpoint, region, bucket, accessKey, secretKey, path, url);
+                return remoteFactory().objectStorage(endpoint, region, bucket, accessKey, secretKey, path, url);
             } else if (getType() == TYPE_FTP) {
                 FtpClientProperties properties = new FtpClientProperties(hostname, port, username, password,
                         encoding, passive, encryption);
-                return new FtpFileHandler(properties, path, url);
+                return remoteFactory().ftp(properties, path, url);
             }
             return new LocalFileHandler(pathResolver, path, url);
+        }
+
+        private static RemoteFileHandlerFactory remoteFactory() {
+            RemoteFileHandlerFactory factory = RemoteFileHandlers.get();
+            if (factory == null) {
+                throw new LogicException("error.storageTypeLocked");
+            }
+            return factory;
         }
 
         /**
@@ -2746,21 +2867,9 @@ public class Config extends GeneratedConfig {
          */
         public static final int TYPE_FTP = 1;
         /**
-         * 存储类型：MinIO
+         * 存储类型：对象存储（S3 协议：MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、AWS S3）
          */
         public static final int TYPE_MINIO = 10;
-        /**
-         * 存储类型：阿里云
-         */
-        public static final int TYPE_ALIYUN = 11;
-        /**
-         * 存储类型：腾讯云
-         */
-        public static final int TYPE_QCLOUD = 12;
-        /**
-         * 存储类型：七牛云
-         */
-        public static final int TYPE_QINIU = 13;
     }
 
     /**

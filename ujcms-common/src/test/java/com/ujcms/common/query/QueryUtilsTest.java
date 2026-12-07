@@ -452,5 +452,16 @@ class QueryUtilsTest {
         assertEquals("test", result.get("Like_name"));
         assertFalse(result.containsKey("other"));
     }
+
+    @Test
+    void malformedNumbersAndDatesAreQueryErrors() {
+        // 请求参数写错（page=abc、超出范围、日期写错）：QueryException，接口回答 400 而不是 500
+        assertThrows(QueryException.class, () -> QueryUtils.parseInteger("abc"));
+        assertThrows(QueryException.class, () -> QueryUtils.parseInteger("99999999999"));
+        assertThrows(QueryException.class, () -> QueryUtils.parseLongs("1,x"));
+        assertThrows(QueryException.class, () -> QueryUtils.parseDate("2026-13-45"));
+        assertEquals(20, QueryUtils.parseInteger("20"));
+        assertNull(QueryUtils.parseInteger(" "));
+    }
 }
 

@@ -29,7 +29,7 @@ import java.util.List;
 @JsonIgnoreProperties("handler")
 public class UserExt extends GeneratedUserExt {
     /**
-     * 控制台偏好 JSON（列 preferences_，MEDIUMTEXT）。手写列，不在生成器输出中（generatorCoreConfig 已 ignoreColumn）。
+     * 控制台偏好 JSON（列 preferences_，MEDIUMTEXT）。手写列，声明在本类而不在 GeneratedUserExt 中。
      * 控制台只经 {@link #getPreferences()} / {@link #setPreferences(Preferences)} 读写；
      * 两个访问器均不参与用户 JSON 序列化，偏好由个人接口与 backend-state 显式返回。
      */

@@ -1,6 +1,7 @@
 package com.ujcms.cms.core.web.backendapi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ujcms.common.web.exception.Http400Exception;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -18,6 +20,7 @@ import com.ujcms.cms.core.security.HtmlSanitizeService;
 import com.ujcms.cms.core.service.ConfigService;
 import com.ujcms.cms.core.service.ModelService;
 import com.ujcms.cms.core.service.ShortMessageService;
+import com.ujcms.cms.core.service.SiteService;
 import com.ujcms.cms.core.support.Constants;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.common.captcha.CaptchaTokenService;
@@ -33,7 +36,8 @@ class GlobalSettingsControllerSecretTest {
         ConfigService service = mock(ConfigService.class);
         when(service.getUnique()).thenReturn(config);
         return new GlobalSettingsController(mock(HtmlSanitizeService.class), mock(ModelService.class),
-                mock(ShortMessageService.class), service, mock(CaptchaTokenService.class), mock(Props.class));
+                mock(ShortMessageService.class), service, mock(CaptchaTokenService.class), mock(Props.class),
+                mock(SiteService.class));
     }
 
     private Config configWithSms() {
@@ -79,6 +83,29 @@ class GlobalSettingsControllerSecretTest {
         newController(config).showSms();
         assertEquals("AKSECRET-top-secret", config.getSms().getAccessKeySecret(),
                 "脱敏只作用于返回副本，缓存的真实配置不应被改动");
+    }
+
+    /** 第一次配置短信服务时没有已存的密钥可沿用，密钥留空不能保存 */
+    @Test
+    void firstSmsConfigurationRequiresTheSecret() {
+        Config config = new Config();
+        for (int provider : new int[]{Config.Sms.PROVIDER_ALIYUN, Config.Sms.PROVIDER_TENCENTCLOUD}) {
+            Config.Sms bean = new Config.Sms();
+            bean.setProvider(provider);
+            bean.setAccessKeyId("AKID");
+            bean.setSecretId("SID");
+            Http400Exception e = assertThrows(Http400Exception.class, () -> newController(config).updateSms(bean));
+            assertEquals("error.smsSecretRequired", e.getMessage());
+        }
+    }
+
+    /** 尚未配置过邮件服务时没有已存密码，测试发送不应误报“服务器地址已变更” */
+    @Test
+    void anUnconfiguredEmailHasNoStoredPasswordToKeep() {
+        Config.Email bean = new Config.Email();
+        bean.setHost("smtp.example.com");
+        bean.setPassword("");
+        assertFalse(bean.fillStoredSecrets(new Config().getEmail()));
     }
 
     @Test
@@ -140,7 +167,7 @@ class GlobalSettingsControllerSecretTest {
         when(service.getUnique()).thenReturn(config);
         GlobalSettingsController controller = new GlobalSettingsController(mock(HtmlSanitizeService.class),
                 mock(ModelService.class), shortMessageService, service, mock(CaptchaTokenService.class),
-                mock(Props.class));
+                mock(Props.class), mock(SiteService.class));
 
         // 把服务器改成自己的主机再点“发送测试邮件”，SMTP 认证就会交出已存密码
         Responses.Body body = controller.sendEmail(email("smtp.attacker.example", ""),

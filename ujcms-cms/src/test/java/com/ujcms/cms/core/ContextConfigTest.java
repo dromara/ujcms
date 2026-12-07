@@ -1,5 +1,6 @@
 package com.ujcms.cms.core;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.component.LangAlternateService;
 import com.ujcms.cms.core.composition.RegionTemplateSupport;
 import com.ujcms.cms.core.lucene.ArticleLucene;
@@ -53,7 +54,8 @@ class ContextConfigTest {
                 mock(LangAlternateService.class),
                 configuration, mock(Props.class), mock(ResourceLoader.class),
                 // 真实处理器：匿名查看者路径重新抛出异常（Mockito mock 会吞掉异常，使 ?new 的拒绝无法观测）
-                new TemplateErrorHandler(new TemplateErrorRecorder(), new ErrorDisclosure(mock(UserService.class))));
+                new TemplateErrorHandler(new TemplateErrorRecorder(), new ErrorDisclosure(mock(UserService.class))),
+                mock(BrowsePermission.class));
         contextConfig.afterPropertiesSet();
     }
 

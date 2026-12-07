@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.composition;
 
+import com.ujcms.cms.core.service.AttachmentService;
 import com.ujcms.cms.core.domain.Placement;
 import com.ujcms.cms.core.mapper.PlacementMapper;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
@@ -43,8 +44,11 @@ class PlacementServiceTest {
         CompositionCacheSync cacheSync = new CompositionCacheSync(resolveCache,
                 mock(com.ujcms.cms.core.mapper.CacheStampMapper.class), false,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-        service = new PlacementService(placementMapper, cacheSync, new SnowflakeSequence(0, 0));
+        attachmentService = org.mockito.Mockito.mock(AttachmentService.class);
+        service = new PlacementService(placementMapper, cacheSync, new SnowflakeSequence(0, 0), attachmentService);
     }
+
+    private AttachmentService attachmentService;
 
     private static PageManifest.SlotDef region() {
         return new PageManifest.SlotDef(false, List.of("PromoCards"), List.of("full"), null, null);
@@ -83,6 +87,19 @@ class PlacementServiceTest {
         ArgumentCaptor<Placement> captor = ArgumentCaptor.forClass(Placement.class);
         verify(placementMapper).insert(captor.capture());
         assertNotNull(captor.getValue().getSettingsJson());
+    }
+
+    @Test
+    void savePanelRecordsAttachmentsInSettingsAndDeleteDropsThem() {
+        // 组件设置里的图片要记为附件引用，否则“清理未使用”会删除它们（D022）
+        Placement fresh = panelBean(0L, "PromoCards");
+        fresh.setSettings(new HashMap<>(Map.of("cards", List.of(Map.of("image", "/uploads/1/image/card.png")))));
+        Long id = service.savePanel(fresh, region());
+        verify(attachmentService).updateRefer(org.mockito.ArgumentMatchers.eq("placement"),
+                org.mockito.ArgumentMatchers.eq(id), org.mockito.ArgumentMatchers.argThat(
+                        urls -> urls.contains("/uploads/1/image/card.png")));
+        service.delete(id);
+        verify(attachmentService).deleteRefer("placement", id);
     }
 
     @Test

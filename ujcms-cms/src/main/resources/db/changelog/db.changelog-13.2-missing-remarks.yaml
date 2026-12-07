@@ -1,0 +1,88 @@
+databaseChangeLog:
+  # 补齐缺失的表注释与列注释（数据库设计说明按注释生成表名与列说明）。
+  # 四张表建表时没写表注释：ujcms_attachment_refer、ujcms_collection、ujcms_collection_field、ujcms_login_log。
+  # ujcms_org_article、ujcms_org_channel 的三列（org_id_、channel_id_、site_id_）建表时没写列注释，
+  # 注释文字与实体类 GeneratedOrgArticle / GeneratedOrgChannel 的 @Schema 一致。
+  #
+  # 表注释用 setTableRemarks：各数据库都只改注释（MySQL 为 ALTER TABLE … COMMENT = …）。
+  # 列注释分两路：Liquibase 在 MySQL / MariaDB 上把 setColumnRemarks 生成为 ALTER TABLE … MODIFY，列定义只按变更集给出的
+  # 属性重建，会丢掉 NOT NULL（同 13.2-renamed-columns-not-null 的成因），故这两种库按原定义整列重建（类型、非空与注释写在同一句里，
+  # 外键与主键不受影响）；其它数据库用 setColumnRemarks（COMMENT ON COLUMN），只改注释。
+  #
+  # ujcms_follow.site_id_ 建表时有注释，只在 MySQL / MariaDB 上丢了：12.1-follow-users 的 dropNotNullConstraint 在这两种库上
+  # 生成为 MODIFY，列定义按变更集给出的属性重建，注释随之丢失（其它数据库是 DROP NOT NULL，注释还在）。按现定义（可空）整列重建。
+  - changeSet:
+      id: 13.2-missing-table-remarks
+      author: PONY
+      changes:
+        - setTableRemarks:
+            tableName: ujcms_attachment_refer
+            remarks: 附件引用表
+        - setTableRemarks:
+            tableName: ujcms_collection
+            remarks: 采集表
+        - setTableRemarks:
+            tableName: ujcms_collection_field
+            remarks: 采集字段表
+        - setTableRemarks:
+            tableName: ujcms_login_log
+            remarks: 登录日志表
+  - changeSet:
+      id: 13.2-org-permission-column-remarks-mysql
+      author: PONY
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: alter table ujcms_org_article modify org_id_ bigint not null comment '组织ID'
+        - sql:
+            sql: alter table ujcms_org_article modify channel_id_ bigint not null comment '栏目ID'
+        - sql:
+            sql: alter table ujcms_org_article modify site_id_ bigint null comment '站点ID'
+        - sql:
+            sql: alter table ujcms_org_channel modify org_id_ bigint not null comment '组织ID'
+        - sql:
+            sql: alter table ujcms_org_channel modify channel_id_ bigint not null comment '栏目ID'
+        - sql:
+            sql: alter table ujcms_org_channel modify site_id_ bigint null comment '站点ID'
+  - changeSet:
+      id: 13.2-follow-site-column-remark-mysql
+      author: PONY
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: alter table ujcms_follow modify site_id_ bigint null comment '站点ID'
+  - changeSet:
+      id: 13.2-org-permission-column-remarks
+      author: PONY
+      dbms: '!mysql,!mariadb'
+      changes:
+        - setColumnRemarks:
+            tableName: ujcms_org_article
+            columnName: org_id_
+            columnDataType: BIGINT
+            remarks: 组织ID
+        - setColumnRemarks:
+            tableName: ujcms_org_article
+            columnName: channel_id_
+            columnDataType: BIGINT
+            remarks: 栏目ID
+        - setColumnRemarks:
+            tableName: ujcms_org_article
+            columnName: site_id_
+            columnDataType: BIGINT
+            remarks: 站点ID
+        - setColumnRemarks:
+            tableName: ujcms_org_channel
+            columnName: org_id_
+            columnDataType: BIGINT
+            remarks: 组织ID
+        - setColumnRemarks:
+            tableName: ujcms_org_channel
+            columnName: channel_id_
+            columnDataType: BIGINT
+            remarks: 栏目ID
+        - setColumnRemarks:
+            tableName: ujcms_org_channel
+            columnName: site_id_
+            columnDataType: BIGINT
+            remarks: 站点ID

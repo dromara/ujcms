@@ -122,8 +122,10 @@ public class OperationLogService implements SiteDeleteListener, UserDeleteListen
         if (securityProperties.isAuditImmutable()) {
             return;
         }
-        extMapper.deleteBySiteId(siteId);
-        mapper.deleteBySiteId(siteId);
+        // 设置了留存天数：只级联删除留存期以外的日志，留存期内的保留（否则建个账号、操作、再删账号就能抹掉记录）
+        OffsetDateTime createdBefore = retentionBound();
+        extMapper.deleteBySiteId(siteId, createdBefore);
+        mapper.deleteBySiteId(siteId, createdBefore);
     }
 
     @Override
@@ -137,7 +139,17 @@ public class OperationLogService implements SiteDeleteListener, UserDeleteListen
         if (securityProperties.isAuditImmutable()) {
             return;
         }
-        extMapper.deleteByUserId(userId);
-        mapper.deleteByUserId(userId);
+        OffsetDateTime createdBefore = retentionBound();
+        extMapper.deleteByUserId(userId, createdBefore);
+        mapper.deleteByUserId(userId, createdBefore);
+    }
+
+    /**
+     * 留存期的起点：设置了留存天数时，早于它的日志才可删除；未设置返回 {@code null}（不限）。
+     */
+    @Nullable
+    private OffsetDateTime retentionBound() {
+        int retainDays = securityProperties.getAuditRetainDays();
+        return retainDays > 0 ? OffsetDateTime.now().minusDays(retainDays) : null;
     }
 }

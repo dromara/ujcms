@@ -15,11 +15,8 @@
       const fd = new FormData(form);
       const opts = fd.getAll('options');
       if (opts.length === 0) { window.displayAlert('请选择至少一项'); return; }
-      // VoteController.VoteParams.getOptionIds expects a single String
-      // (a JSON array deserialises to ArrayList and is rejected). Match
-      // jquery.serializeJSON's last-wins behaviour from the FreeMarker
-      // baseline: take the last checked option in DOM order.
-      const payload = { id: this.voteId, options: opts[opts.length - 1] };
+      // 多选投票提交全部勾选的选项（JSON 数组）；单选只有一项
+      const payload = { id: this.voteId, options: opts };
       window.fetchCsrf().then(() => window.request('POST', '${api}/vote/cast', payload))
         .then(data => {
           if (data.status === 0) { window.displaySuccess('投票成功'); form.reset(); }
@@ -46,7 +43,7 @@
             type="[#if bean.multiple]checkbox[#else]radio[/#if]"
             name="options"
             value="${option.id?c}"
-            required
+            [#if !bean.multiple]required[/#if]
           >
           <span>${option.title}</span>
         </label>
@@ -62,8 +59,15 @@
 </section>
 [/#macro]
 [#if (settings.vote.id)?has_content && !((settings.vote.deleted)!false)]
+  [#-- 指定的投票已停用时与失联一样回退最新投票：停用的投票打不开、也不能投 --]
   [@Vote id=settings.vote.id; bean]
-    [#if bean??][@voteSection bean/][/#if]
+    [#if bean?? && bean.enabled]
+      [@voteSection bean/]
+    [#else]
+      [@VoteList limit='1'; voteList]
+        [#list voteList as latest][@voteSection latest/][/#list]
+      [/@VoteList]
+    [/#if]
   [/@Vote]
 [#else]
   [@VoteList limit='1'; voteList]

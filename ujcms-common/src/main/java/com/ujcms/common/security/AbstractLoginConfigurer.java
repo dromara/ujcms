@@ -61,7 +61,7 @@ public abstract class AbstractLoginConfigurer<B extends HttpSecurityBuilder<B>,
     @Nullable
     private AuthenticationDetailsSource<HttpServletRequest, ?> authenticationDetailsSource;
 
-    private SavedRequestAwareAuthenticationSuccessHandler defaultSuccessHandler = new SavedRequestAwareAuthenticationSuccessHandler();
+    private SavedRequestAwareAuthenticationSuccessHandler defaultSuccessHandler = relativeSuccessHandler();
 
     private AuthenticationSuccessHandler successHandler = this.defaultSuccessHandler;
 
@@ -95,12 +95,21 @@ public abstract class AbstractLoginConfigurer<B extends HttpSecurityBuilder<B>,
         }
     }
 
+    /**
+     * 登录成功跳回原页面时用路径跳转：放在 HTTPS 反向代理之后不会跳到 http://（见 {@link SameServerRelativeRedirectStrategy}）
+     */
+    private static SavedRequestAwareAuthenticationSuccessHandler relativeSuccessHandler() {
+        SavedRequestAwareAuthenticationSuccessHandler handler = new SavedRequestAwareAuthenticationSuccessHandler();
+        handler.setRedirectStrategy(new SameServerRelativeRedirectStrategy());
+        return handler;
+    }
+
     public final T defaultSuccessUrl(String defaultSuccessUrl) {
         return defaultSuccessUrl(defaultSuccessUrl, false);
     }
 
     public final T defaultSuccessUrl(String defaultSuccessUrl, boolean alwaysUse) {
-        SavedRequestAwareAuthenticationSuccessHandler handler = new SavedRequestAwareAuthenticationSuccessHandler();
+        SavedRequestAwareAuthenticationSuccessHandler handler = relativeSuccessHandler();
         handler.setDefaultTargetUrl(defaultSuccessUrl);
         handler.setAlwaysUseDefaultTargetUrl(alwaysUse);
         this.defaultSuccessHandler = handler;
@@ -264,6 +273,9 @@ public abstract class AbstractLoginConfigurer<B extends HttpSecurityBuilder<B>,
     private void setLoginPage(String loginPage) {
         this.loginPage = loginPage;
         this.authenticationEntryPoint = new LoginUrlAuthenticationEntryPoint(loginPage);
+        // 跳转登录页用相对地址，由浏览器按当前协议补全：放在 HTTPS 反向代理之后时不会跳到 http://
+        // （与 server.tomcat.use-relative-redirects 一致，不依赖信任 X-Forwarded-Proto）
+        this.authenticationEntryPoint.setFavorRelativeUris(true);
     }
 
     @SuppressWarnings("unchecked")

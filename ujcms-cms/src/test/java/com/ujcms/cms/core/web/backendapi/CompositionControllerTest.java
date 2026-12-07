@@ -1,12 +1,14 @@
 package com.ujcms.cms.core.web.backendapi;
 
 import com.ujcms.cms.core.composition.PreviewUrlResolver;
+import com.ujcms.cms.core.domain.LoginSession;
 import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
+import com.ujcms.cms.core.security.LoginSessions;
 import com.ujcms.cms.core.security.PreviewTokenService;
+import com.ujcms.cms.core.service.LoginSessionService;
 import com.ujcms.cms.core.service.OrgService;
 import com.ujcms.cms.core.service.SiteService;
-import com.ujcms.cms.core.service.UserService;
 import com.ujcms.cms.core.support.Props;
 import com.ujcms.cms.core.web.support.BackendInterceptor;
 import org.junit.jupiter.api.AfterEach;
@@ -29,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 预览令牌端点契约：取 GET——演示站只读账号（{@code ujcms.demo=true} + 固定 ID 10，{@link BackendInterceptor}
  * 仅放行 GET）也要能签发令牌，否则构建器预览画布与主题试看对演示账号一律 403。
- * 请求经真实拦截器（standalone MockMvc 同线程执行，登录身份经 {@link SecurityContextHolder} 注入）。
+ * 请求经真实拦截器（standalone MockMvc 同线程执行，控制台会话经请求属性注入，与认证过滤器放进去的相同）。
  */
 class CompositionControllerTest {
     private static final String USERNAME = "demo";
@@ -45,15 +47,22 @@ class CompositionControllerTest {
         demo.setId((long) DEMO_USER_ID);
         demo.setUsername(USERNAME);
         demo.setOrgId(ORG);
-        UserService userService = mock(UserService.class);
-        when(userService.selectByUsername(USERNAME)).thenReturn(demo);
+        // 认证过滤器解析出的控制台会话，这里直接放进请求属性
+        LoginSession session = new LoginSession();
+        session.setId(100L);
+        session.setType(LoginSession.TYPE_CONSOLE);
         SiteService siteService = mock(SiteService.class);
         when(siteService.findFirstByUserIdAndOrgId(demo.getId(), ORG)).thenReturn(new Site());
         Props props = new Props();
         props.setDemo(true);
         mvc = MockMvcBuilders
                 .standaloneSetup(new CompositionController(previewTokenService, mock(PreviewUrlResolver.class)))
-                .addInterceptors(new BackendInterceptor(userService, siteService, mock(OrgService.class), props))
+                .addInterceptors(new BackendInterceptor(mock(LoginSessionService.class), siteService,
+                        mock(OrgService.class), props))
+                .defaultRequest(get("/").with(request -> {
+                    LoginSessions.set(request, session, demo);
+                    return request;
+                }))
                 .build();
         SecurityContextHolder.getContext()
                 .setAuthentication(new UsernamePasswordAuthenticationToken(USERNAME, null, List.of()));

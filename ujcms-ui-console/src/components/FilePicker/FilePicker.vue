@@ -41,7 +41,8 @@ export interface PickItem {
 // zIndex：可选层级。富文本编辑器（TinyMCE/Cherry）的对话框层级固定为 1300，高于本应用
 // 设置的 Element Plus 基准层级（el-config-provider z-index=500），从编辑器内唤起时必须显式抬高，
 // 否则选择器会被编辑器自身的弹窗盖住。普通表单场景不传，沿用自适应层级以免盖住其内部的提示/确认框。
-const props = withDefaults(defineProps<{ modelValue: boolean; accept?: Accept; multiple?: boolean; zIndex?: number }>(), {
+// watermark：上传的图片按站点的水印设置加水印（编辑器、文章图片集里打开时传入，与它们的直接上传一致）
+const props = withDefaults(defineProps<{ modelValue: boolean; accept?: Accept; multiple?: boolean; zIndex?: number; watermark?: boolean }>(), {
   accept: 'any',
   multiple: false,
 });
@@ -59,6 +60,8 @@ type Source = 'my' | 'shared' | 'all';
 // 服务器文件标签页：需要列出上传目录（webFileUpload:list）且能登记为附件（resource:import）
 const canPickWebFile = computed(() => !perm('webFileUpload:list') && !perm('resource:import'));
 const canUpload = computed(() => !perm('attachment:create'));
+// 没有 资源库 → 列表 权限时不显示资源库页签（否则打开就是 403），只能上传或选服务器文件
+const canBrowse = computed(() => !perm('attachment:list'));
 
 // 记住上次使用的标签页 / 范围 / “上传后加入”勾选（仅本浏览器），减少每次插入文件时的重复操作
 const PREF_KEY = 'ujcms.filePicker';
@@ -73,6 +76,8 @@ const prefs = readPrefs();
 const initialTab = (): Tab => {
   if (prefs.tab === 'upload' && canUpload.value) return 'upload';
   if (prefs.tab === 'webfile' && canPickWebFile.value) return 'webfile';
+  if (!canBrowse.value && canUpload.value) return 'upload';
+  if (!canBrowse.value && canPickWebFile.value) return 'webfile';
   return 'library';
 };
 const tab = ref<Tab>(initialTab());
@@ -136,6 +141,7 @@ const uploadData = computed<Record<string, any>>(() => {
   const data: Record<string, any> = {};
   if (addToMy.value) data.addToMy = true;
   if (addToShared.value) data.addToShared = true;
+  if (props.watermark) data.isWatermark = true;
   return data;
 });
 
@@ -180,7 +186,7 @@ const handleWebFilePick = async (row: any) => {
     class="file-picker-dialog"
   >
     <el-tabs v-model="tab">
-      <el-tab-pane :label="$t('menu.content.resourceLibrary')" name="library">
+      <el-tab-pane v-if="canBrowse" :label="$t('menu.content.resourceLibrary')" name="library">
         <el-segmented v-model="source" :options="sourceOptions" size="default" class="mb-3" />
         <div class="picker-library">
           <!-- 共享/我的：带分类树导航（只读），与资源库管理页一致；全部附件无分类 -->

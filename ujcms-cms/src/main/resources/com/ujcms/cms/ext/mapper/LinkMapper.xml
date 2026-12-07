@@ -63,6 +63,12 @@
         from ujcms_link
         where group_id_ = #{groupId,jdbcType=BIGINT}
     </delete>
+    <update id="updateChannelId">
+        update ujcms_link
+        set channel_id_ = #{toChannelId,jdbcType=BIGINT}
+        where channel_id_ in
+        <foreach collection="fromChannelIds" item="id" open="(" separator="," close=")">#{id,jdbcType=BIGINT}</foreach>
+    </update>
     <delete id="deleteByChannelId" parameterType="java.lang.Long">
         delete
         from ujcms_link

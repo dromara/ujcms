@@ -222,7 +222,7 @@ const handleTask = (id: string) => {
             v-loading="loading"
             :data="data"
             @selection-change="(rows) => (selection = rows)"
-            @row-dblclick="(row) => handleEdit(row)"
+            @row-dblclick="(row) => !perm('form:update') && handleEdit(row)"
           >
             <column-list :name="`form_${model.id}`">
               <el-table-column type="selection" width="45"></el-table-column>

@@ -78,9 +78,9 @@ export function getPermsTreeData(): any[] {
             { label: t('edit'), key: 'article:update', perms: ['article:update', 'article:show', 'jodConvert:doc', 'jodConvert:library'] },
             { label: t('article.op.recommendTo'), key: 'article:recommendTo', perms: ['article:recommendTo', 'blockItem:create', 'blockItem:delete'] },
             { label: t('article.op.internalPush'), key: 'article:internalPush', perms: ['article:internalPush'] },
-            { label: t('article.op.externalPush'), key: 'article:externalPush', perms: ['article:externalPush'] },
+            { label: t('article.op.externalPush'), key: 'article:externalPush', perms: ['article:externalPush', 'site:list'] },
             { label: t('article.op.createTranslation'), key: 'article:createTranslation', perms: ['article:createTranslation'] },
-            { label: t('article.i18n.batchTranslate'), key: 'article:translateBatch', perms: ['article:translateBatch'] },
+            { label: t('article.i18n.batchTranslate'), key: 'article:translateBatch', perms: ['article:translateBatch', 'site:list'] },
             { label: t('article.op.updateOrder'), key: 'article:updateOrder', perms: ['article:updateOrder'] },
             { label: t('article.op.sticky'), key: 'article:sticky', perms: ['article:sticky'] },
             { label: t('article.op.submit'), key: 'article:submit', perms: ['article:submit'] },
@@ -102,21 +102,21 @@ export function getPermsTreeData(): any[] {
             { label: t('review.pass'), key: 'articleReview:pass', perms: ['articleReview:pass'] },
             { label: t('review.reject'), key: 'articleReview:reject', perms: ['articleReview:reject'] },
             { label: t('review.back'), key: 'articleReview:back', perms: ['articleReview:back'] },
-            { label: t('review.delegate'), key: 'articleReview:delegate', perms: ['articleReview:delegate'] },
-            { label: t('review.transfer'), key: 'articleReview:transfer', perms: ['articleReview:transfer'] },
+            { label: t('review.delegate'), key: 'articleReview:delegate', perms: ['articleReview:delegate', 'user:list'] },
+            { label: t('review.transfer'), key: 'articleReview:transfer', perms: ['articleReview:transfer', 'user:list'] },
           ],
         },
         {
           label: t('menu.content.channel'),
           key: 'channel.key',
-          perms: ['channel:page', 'channel:list', 'processModel:list', 'processDefinition:list', 'dict:list', 'performanceType:list', 'model:list'],
+          perms: ['channel:page', 'channel:list', 'processModel:list', 'processDefinition:list', 'dict:list', 'performanceType:list', 'model:list', 'group:list'],
           children: [
             { label: t('list'), key: 'channel:page' },
             { label: t('add'), key: 'channel:create', perms: ['channel:create'] },
             { label: t('edit'), key: 'channel:update', perms: ['channel:update', 'channel:show'] },
             { label: t('delete'), key: 'channel:delete', perms: ['channel:delete'] },
             { label: t('tidyTree'), key: 'channel:tidyTree', perms: ['channel:tidyTree'] },
-            { label: t('channel.op.translateBatch'), key: 'channel:translateBatch', perms: ['channel:translateBatch'] },
+            { label: t('channel.op.translateBatch'), key: 'channel:translateBatch', perms: ['channel:translateBatch', 'site:list'] },
           ],
         },
         {
@@ -126,7 +126,7 @@ export function getPermsTreeData(): any[] {
           // 需栏目树与文章分页
           label: t('menu.content.topic'),
           key: 'topic.key',
-          perms: ['topic:page', 'topic:list', 'topic:show', 'model:list'],
+          perms: ['topic:page', 'topic:list', 'topic:show', 'model:list', 'dict:list'],
           children: [
             { label: t('list'), key: 'topic:page' },
             { label: t('add'), key: 'topic:create', perms: ['topic:create'] },
@@ -152,7 +152,7 @@ export function getPermsTreeData(): any[] {
           // model:list：区块项表单按区块所绑定的区块项模型取字段定义，区块表单选择区块项模型
           label: t('menu.content.blockItem'),
           key: 'blockItem.key',
-          perms: ['blockItem:page', 'blockItem:list', 'block:list', 'block:validation', 'model:list'],
+          perms: ['blockItem:page', 'blockItem:list', 'block:list', 'block:validation', 'model:list', 'dict:list'],
           children: [
             { label: t('list'), key: 'blockItem:page' },
             { label: t('add'), key: 'blockItem:create', perms: ['blockItem:create'] },
@@ -210,8 +210,8 @@ export function getPermsTreeData(): any[] {
           perms: ['collection:page', 'collection:list'],
           children: [
             { label: t('list'), key: 'collection:page' },
-            { label: t('add'), key: 'collection:create', perms: ['collection:create'] },
-            { label: t('edit'), key: 'collection:update', perms: ['collection:update', 'collection:show'] },
+            { label: t('add'), key: 'collection:create', perms: ['collection:create', 'collection:show', 'channel:list'] },
+            { label: t('edit'), key: 'collection:update', perms: ['collection:update', 'collection:show', 'channel:list'] },
             { label: t('delete'), key: 'collection:delete', perms: ['collection:delete'] },
             { label: t('collection.op.start'), key: 'collection:start', perms: ['collection:start'] },
             { label: t('collection.op.stop'), key: 'collection:stop', perms: ['collection:stop'] },
@@ -290,8 +290,8 @@ export function getPermsTreeData(): any[] {
             { label: t('review.pass'), key: 'formReview:pass', perms: ['formReview:pass'] },
             { label: t('review.reject'), key: 'formReview:reject', perms: ['formReview:reject'] },
             { label: t('review.back'), key: 'formReview:back', perms: ['formReview:back'] },
-            { label: t('review.delegate'), key: 'formReview:delegate', perms: ['formReview:delegate'] },
-            { label: t('review.transfer'), key: 'formReview:transfer', perms: ['formReview:transfer'] },
+            { label: t('review.delegate'), key: 'formReview:delegate', perms: ['formReview:delegate', 'user:list'] },
+            { label: t('review.transfer'), key: 'formReview:transfer', perms: ['formReview:transfer', 'user:list'] },
           ],
         },
         {
@@ -344,10 +344,10 @@ export function getPermsTreeData(): any[] {
             { label: t('list'), key: 'disclosure:page' },
             { label: t('add'), key: 'disclosure:create', perms: ['disclosure:create'] },
             { label: t('edit'), key: 'disclosure:update', perms: ['disclosure:update', 'disclosure:show'] },
-            { label: t('disclosure.op.accept'), key: 'disclosure:accept', perms: ['disclosure:accept'] },
+            { label: t('disclosure.op.accept'), key: 'disclosure:accept', perms: ['disclosure:accept', 'disclosure:show'] },
             { label: t('disclosure.op.extend'), key: 'disclosure:extend', perms: ['disclosure:extend'] },
             { label: t('disclosure.op.correct'), key: 'disclosure:correct', perms: ['disclosure:correct', 'disclosure:show'] },
-            { label: t('disclosure.op.correctReceived'), key: 'disclosure:correctReceived', perms: ['disclosure:correctReceived'] },
+            { label: t('disclosure.op.correctReceived'), key: 'disclosure:correctReceived', perms: ['disclosure:correctReceived', 'disclosure:show'] },
             { label: t('disclosure.op.reply'), key: 'disclosure:reply', perms: ['disclosure:reply', 'disclosure:show'] },
             { label: t('delete'), key: 'disclosure:delete', perms: ['disclosure:delete'] },
           ],
@@ -361,7 +361,7 @@ export function getPermsTreeData(): any[] {
             { label: t('list'), key: 'mailbox:page' },
             { label: t('add'), key: 'mailbox:create', perms: ['mailbox:create'] },
             { label: t('edit'), key: 'mailbox:update', perms: ['mailbox:update', 'mailbox:show'] },
-            { label: t('mailbox.op.accept'), key: 'mailbox:accept', perms: ['mailbox:accept'] },
+            { label: t('mailbox.op.accept'), key: 'mailbox:accept', perms: ['mailbox:accept', 'mailbox:show'] },
             { label: t('mailbox.op.reject'), key: 'mailbox:reject', perms: ['mailbox:reject', 'mailbox:show'] },
             { label: t('mailbox.op.extend'), key: 'mailbox:extend', perms: ['mailbox:extend'] },
             { label: t('mailbox.op.reply'), key: 'mailbox:reply', perms: ['mailbox:reply', 'mailbox:show'] },
@@ -380,7 +380,7 @@ export function getPermsTreeData(): any[] {
         {
           label: t('menu.government.interview'),
           key: 'interview.key',
-          perms: ['interview:page', 'interview:list', 'interviewMessage:list', 'interviewQuestion:list'],
+          perms: ['interview:page', 'interview:list', 'interview:show', 'interviewMessage:list', 'interviewQuestion:list'],
           children: [
             { label: t('list'), key: 'interview:page' },
             { label: t('add'), key: 'interview:create', perms: ['interview:create'] },
@@ -537,7 +537,7 @@ export function getPermsTreeData(): any[] {
           perms: ['wechatTemplate:page', 'wechatTemplate:list', 'wechatAccount:list'],
           children: [
             { label: t('list'), key: 'wechatTemplate:page' },
-            { label: t('wechatTemplate.op.send'), key: 'wechatTemplate:send', perms: ['wechatTemplate:send', 'wechatFan:list'] },
+            { label: t('wechatTemplate.op.send'), key: 'wechatTemplate:send', perms: ['wechatTemplate:send', 'wechatFan:list', 'wechatTag:list'] },
             { label: t('delete'), key: 'wechatTemplate:delete', perms: ['wechatTemplate:delete'] },
             { label: t('wechatTemplate.tab.log'), key: 'wechatTemplateLog:list', perms: ['wechatTemplateLog:list'] },
             { label: t('wechatTemplateLog.op.delete'), key: 'wechatTemplateLog:delete', perms: ['wechatTemplateLog:delete'] },
@@ -744,7 +744,7 @@ export function getPermsTreeData(): any[] {
         {
           label: t('menu.design.page'),
           key: 'pageRegion.key',
-          perms: ['pageRegion:show', 'shape:list'],
+          perms: ['pageRegion:show', 'shape:list', 'channel:list', 'block:list', 'vote:list'],
           children: [
             { label: t('region.op.edit'), key: 'pageRegion:show' },
             { label: t('region.op.save'), key: 'pageRegion:update', perms: ['pageRegion:update'] },
@@ -870,7 +870,7 @@ export function getPermsTreeData(): any[] {
         {
           label: t('menu.user.user'),
           key: 'user.key',
-          perms: ['user:page', 'user:list', 'role:list', 'group:list', 'org:list'],
+          perms: ['user:page', 'user:list', 'role:list', 'group:list', 'org:list', 'dict:list', 'model:list'],
           children: [
             { label: t('list'), key: 'user:page' },
             { label: t('add'), key: 'user:create', perms: ['user:create'] },
@@ -890,7 +890,7 @@ export function getPermsTreeData(): any[] {
             { label: t('list'), key: 'role:page' },
             { label: t('add'), key: 'role:create', perms: ['role:create'] },
             { label: t('edit'), key: 'role:update', perms: ['role:update', 'role:show'] },
-            { label: t('permissionSettings'), key: 'role:updatePermission', perms: ['role:updatePermission', 'role:show'] },
+            { label: t('permissionSettings'), key: 'role:updatePermission', perms: ['role:updatePermission', 'role:show', 'org:list'] },
             { label: t('delete'), key: 'role:delete', perms: ['role:delete'] },
           ],
         },
@@ -911,7 +911,7 @@ export function getPermsTreeData(): any[] {
         {
           label: t('menu.user.group'),
           key: 'group.key',
-          perms: ['group:page', 'group:list'],
+          perms: ['group:page', 'group:list', 'channel:list'],
           children: [
             { label: t('list'), key: 'group:page' },
             { label: t('add'), key: 'group:create', perms: ['group:create'] },
@@ -926,6 +926,15 @@ export function getPermsTreeData(): any[] {
           perms: ['notification:send'],
           children: [{ label: t('notification.op.send'), key: 'notification:send' }],
         },
+        {
+          label: t('menu.user.loginSession'),
+          key: 'loginSession.key',
+          perms: ['loginSession:page', 'loginSession:list'],
+          children: [
+            { label: t('list'), key: 'loginSession:page' },
+            { label: t('loginSession.op.end'), key: 'loginSession:delete', perms: ['loginSession:delete'] },
+          ],
+        },
       ],
     },
     {
@@ -936,7 +945,7 @@ export function getPermsTreeData(): any[] {
         {
           label: t('menu.config.globalSettings'),
           key: 'config.key',
-          perms: ['config:show'],
+          perms: ['config:show', 'dict:list'],
           children: [
             { label: t('config.settings.base'), key: 'config:base:update', perms: ['config:base:update', 'site:list'] },
             { label: t('config.settings.upload'), key: 'config:upload:update', perms: ['config:upload:update'] },
@@ -977,7 +986,7 @@ export function getPermsTreeData(): any[] {
           key: 'siteSettings.key',
           // dict:list：站点语言下拉取自字典 sys_site_lang（缺权限时降级为自由输入）
           // org:list：挂载即取组织树（站点所属组织）
-          perms: ['siteSettings:show', 'dict:list', 'org:list'],
+          perms: ['siteSettings:show', 'dict:list', 'org:list', 'site:theme', 'model:list', 'channel:list'],
           children: [
             { label: t('site.settings.base'), key: 'siteSettings:base:update', perms: ['siteSettings:base:update', 'site:theme'] },
             { label: t('site.settings.permalink'), key: 'siteSettings:permalink:update', perms: ['siteSettings:permalink:update'] },
@@ -1005,7 +1014,7 @@ export function getPermsTreeData(): any[] {
           perms: ['model:page', 'model:list', 'dictType:list', 'dict:list'],
           children: [
             { label: t('list'), key: 'model:page' },
-            { label: t('add'), key: 'model:create', perms: ['model:create'] },
+            { label: t('add'), key: 'model:create', perms: ['model:create', 'model:show'] },
             { label: t('edit'), key: 'model:update', perms: ['model:update', 'model:show'] },
             { label: t('delete'), key: 'model:delete', perms: ['model:delete'] },
           ],
@@ -1044,7 +1053,7 @@ export function getPermsTreeData(): any[] {
           children: [
             { label: t('list'), key: 'processModel:page' },
             { label: t('add'), key: 'processModel:create', perms: ['processModel:create'] },
-            { label: t('edit'), key: 'processModel:update', perms: ['processModel:update', 'processModel:show', 'processModel:validate'] },
+            { label: t('edit'), key: 'processModel:update', perms: ['processModel:update', 'processModel:show', 'processModel:validate', 'role:list', 'org:list', 'user:list'] },
             { label: t('processModel.op.deploy'), key: 'processModel:deploy', perms: ['processModel:deploy'] },
             { label: t('delete'), key: 'processModel:delete', perms: ['processModel:delete', 'processDefinition:delete'] },
           ],
@@ -1109,8 +1118,8 @@ export function getPermsTreeData(): any[] {
           perms: ['scheduleTask:page', 'scheduleTask:list', 'scheduleTask:validation'],
           children: [
             { label: t('list'), key: 'scheduleTask:page' },
-            { label: t('add'), key: 'scheduleTask:create', perms: ['scheduleTask:create'] },
-            { label: t('edit'), key: 'scheduleTask:update', perms: ['scheduleTask:update', 'scheduleTask:show'] },
+            { label: t('add'), key: 'scheduleTask:create', perms: ['scheduleTask:create', 'collection:list'] },
+            { label: t('edit'), key: 'scheduleTask:update', perms: ['scheduleTask:update', 'scheduleTask:show', 'collection:list'] },
             { label: t('delete'), key: 'scheduleTask:delete', perms: ['scheduleTask:delete'] },
             { label: t('scheduleTask.op.run'), key: 'scheduleTask:run', perms: ['scheduleTask:run', 'scheduleTask:show'] },
           ],
@@ -1136,7 +1145,7 @@ export function getPermsTreeData(): any[] {
         {
           label: t('menu.system.importData'),
           key: 'importData:show',
-          perms: ['importData:show'],
+          perms: ['importData:show', 'channel:list'],
         },
         // {
         //   label: t('menu.system.task'),
@@ -1309,9 +1318,7 @@ export function getModelData(): any {
         { code: 'parent', must: true, show: true, required: false },
         { code: 'topicModel', must: true, show: true, required: true },
         { code: 'topicTemplate', must: false, show: true, required: false, requiredLocked: true },
-        { code: 'topicStaticPath', must: false, show: false, required: false },
         { code: 'pageSize', must: true, show: true, required: true },
-        { code: 'orderDesc', must: true, show: true, required: true },
       ],
     },
   };
@@ -1419,6 +1426,7 @@ export const logModules = [
   'group',
   'shortMessage',
   'loginLog',
+  'loginSession',
   'operationLog',
   'site',
   'process',
@@ -1689,6 +1697,7 @@ export const logNames = [
   'webFileTemplate.move',
   'webFileTemplate.upload',
   'webFileTemplate.uploadZip',
+  'webFileTemplate.downloadZip',
   'webFileTemplate.delete',
   'webFileTemplate.restoreHistory',
 
@@ -1749,6 +1758,7 @@ export const logNames = [
   'config.updatePackageStorage',
   'config.updateCustoms',
   'config.applySecurityL3',
+  'config.reencryptData',
 
   'siteSettings.updateBase',
   'siteSettings.updateWatermark',
@@ -1840,6 +1850,7 @@ export const logNames = [
   'user.batchUpdateRoles',
   'user.updateStatus',
   'user.updatePassword',
+  'user.resetTotp',
   'user.delete',
   'user.rebuildPiiIndex',
 
@@ -1865,6 +1876,7 @@ export const logNames = [
   'shortMessage.delete',
 
   'loginLog.delete',
+  'loginSession.delete',
 
   'operationLog.delete',
 
@@ -1913,4 +1925,6 @@ export const logNames = [
   'importData.exportCorrespond',
 
   'personal.updatePassword',
+  'personal.endSession',
+  'personal.endOtherSessions',
 ];

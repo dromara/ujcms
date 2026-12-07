@@ -74,6 +74,10 @@ class RowLayoutCatalogTest {
         assertEquals(RowLayoutCatalog.keys(),
                 schemaEnum("/composition/schema/page-manifest.schema.json", "$defs", "rowLayout"),
                 "page-manifest.schema.json $defs.rowLayout enum");
+        // 种子同样要收全部布局：构建器排出的四等分、侧栏行导出成种子后要能再导入
+        assertEquals(RowLayoutCatalog.keys(),
+                schemaEnum("/composition/schema/seed-regions.schema.json", "$defs", "row", "properties", "layout"),
+                "seed-regions.schema.json row.layout enum");
     }
 
     private static List<String> schemaEnum(String resource, String... path) throws IOException {

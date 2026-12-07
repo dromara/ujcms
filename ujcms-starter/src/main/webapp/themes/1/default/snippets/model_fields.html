@@ -102,9 +102,13 @@
         </div>
       [#break]
       [#case 'date']
+        [#-- 日期类型为“日期时间”时用 datetime-local（值形如 2026-11-18T09:30），否则用 date；已有的值按控件格式截取 --]
+        [#assign dateTime = (field.dateType!'date') == 'datetime'/]
+        [#assign dateLength = dateTime?then(16, 10)/]
+        [#assign dateText = (ftext?length >= dateLength)?then(ftext[0..<dateLength], ftext)/]
         <div data-field data-field-code="${fcode}" data-field-type="${ftype}">
           <label for="${fid}" class="block text-sm font-medium text-slate-700 mb-1.5">${fname}[#if field.required]<span class="text-rose-600 ml-0.5">*</span>[/#if]</label>
-          <input id="${fid}" type="date" value="${ftext}"[#if field.required] required[/#if]
+          <input id="${fid}" type="${dateTime?then('datetime-local', 'date')}" value="${dateText}"[#if field.required] required[/#if]
                  class="block w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none">
         </div>
       [#break]

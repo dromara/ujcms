@@ -33,14 +33,16 @@ export default defineNuxtConfig({
 
   nitro: {
     routeRules: {
-      '/api/**': { proxy: `${backendOrigin}/api/**` },
+      // `/api/**` is relayed by server/routes/api/[...path].ts, which adds the visitor's address to
+      // X-Forwarded-For and leaves the admin API (`/api/backend/**`, `/api/auth/console/**`) out.
+      '/static/captcha.js': { proxy: `${backendOrigin}/static/captcha.js` },
       '/uploads/**': { proxy: `${backendOrigin}/uploads/**` },
       '/uploads_test/**': { proxy: `${backendOrigin}/uploads_test/**` },
       '/rss': { proxy: `${backendOrigin}/rss` },
       '/sitemap.xml': { proxy: `${backendOrigin}/sitemap.xml` },
       '/sitemap-channel.xml': { proxy: `${backendOrigin}/sitemap-channel.xml` },
-      // `/sitemap-article{n}.xml` needs a partial-segment wildcard which the
-      // radix router can't express — handled by server/middleware/spring-passthrough.ts.
+      // `/sitemap-article.xml` and `/sitemap-article-{n}.xml` need a partial-segment wildcard which
+      // the radix router can't express — handled by server/middleware/spring-passthrough.ts.
       '/download-file/**': { proxy: `${backendOrigin}/download-file/**` },
     },
   },

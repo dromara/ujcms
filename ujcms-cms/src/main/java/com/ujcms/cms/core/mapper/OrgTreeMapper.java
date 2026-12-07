@@ -16,13 +16,15 @@ import java.util.List;
 @Repository
 public interface OrgTreeMapper extends TreeRelationMapper {
     /**
-     * 查询用户组织ID和站点组织ID是否存在上下级关系
+     * 站点组织与用户的组织（所属组织及扩展组织）之间是否存在上下级关系。与站点切换列表
+     * （SiteMapper.listByUserIdAndOrgId）同一规则：列得出的站点就进得去
      *
-     * @param userOrgId 用户组织ID
+     * @param userId    用户ID（扩展组织）
+     * @param orgId     用户所属组织ID
      * @param siteOrgId 站点组织ID
      * @return 匹配数量。匹配数量大于0，代表存在上下级关系
      */
-    int countByOrgId(@Param("userOrgId") Long userOrgId, @Param("siteOrgId") Long siteOrgId);
+    int countByUser(@Param("userId") Long userId, @Param("orgId") Long orgId, @Param("siteOrgId") Long siteOrgId);
 
     /**
      * 查询是否存在上下级关系

@@ -145,4 +145,13 @@ public interface AttachmentMapper {
      * @return 被删除的数据条数
      */
     int deleteBySiteId(Long siteId);
+
+    /**
+     * 改记上传人（删除用户时改为匿名用户）
+     *
+     * @param fromUserId 原上传人
+     * @param toUserId   新上传人
+     * @return 更新条数
+     */
+    int updateUser(@Param("fromUserId") Long fromUserId, @Param("toUserId") Long toUserId);
 }

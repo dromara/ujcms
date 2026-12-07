@@ -1,13 +1,17 @@
 package com.ujcms.cms.core.web.support;
 
 import com.ujcms.cms.core.support.UrlConstants;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.server.PathContainer;
+import org.springframework.web.util.ServletRequestPathUtils;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.lang.reflect.Method;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -28,6 +32,29 @@ public class SiteRoutingHandlerMapping extends RequestMappingHandlerMapping {
 
     public SiteRoutingHandlerMapping(FrontendRouteWords routeWords) {
         this.routeWords = routeWords;
+    }
+
+    @Override
+    @Nullable
+    protected RequestMappingInfo getMatchingMapping(RequestMappingInfo info, HttpServletRequest request) {
+        RequestMappingInfo match = super.getMatchingMapping(info, request);
+        if (match == null) {
+            return null;
+        }
+        Set<String> patterns = match.getPatternValues();
+        if (!patterns.iterator().next().startsWith(SUB_DIR_PREFIX)) {
+            return match;
+        }
+        List<PathContainer.Element> path = ServletRequestPathUtils.getParsedRequestPath(request)
+                .pathWithinApplication().elements();
+        if (path.size() < 2 || !(path.get(1) instanceof PathContainer.PathSegment first)
+                || !routeWords.isRegistered(first.valueToMatch())) {
+            return match;
+        }
+        // A long literal in a twin can outrank the root route, e.g. /channel/message-board.
+        // A method may have several matching patterns. Keep any genuine root mappings.
+        String[] roots = patterns.stream().filter(pattern -> !pattern.startsWith(SUB_DIR_PREFIX)).toArray(String[]::new);
+        return roots.length == 0 ? null : super.getMatchingMapping(match.mutate().paths(roots).build(), request);
     }
 
     @Nullable

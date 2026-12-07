@@ -1,7 +1,7 @@
 # 首次运行，需要执行以下命令：
 # npm --prefix ujcms-starter/src/main/webapp/themes/1/default ci
 # npm --prefix ujcms-starter/src/main/webapp/themes/1/default run build:vendor
-# pnpm --dir ujcms-ui-console install
+# pnpm --dir ujcms-ui-console install --frozen-lockfile
 # pnpm --dir ujcms-ui-console build:starter
 # ./mvnw clean package -DskipTests
 # docker compose up -d --build
@@ -27,10 +27,11 @@ services:
       UJCMS_DB_USER: ujcms
       # 数据库密码与下方 mysql 服务共用同一个变量，可在同目录 .env 文件中覆盖（勿只改其中一处）
       UJCMS_DB_PASSWORD: ${UJCMS_DB_PASSWORD:-my-secret-pw}
-      # 安装清单（install-flow §7）：空库首次启动无人值守完成安装，得到可浏览的演示站。
+      # 安装清单（见手册《安装向导与无人值守安装》）：空库首次启动无人值守完成安装，得到可浏览的演示站。
       # 更多变量（站点域名、主题来源、多站点、包库目录摄取等）见 docker/application.yaml 注释；
       # 生产环境建议将管理员密码改经 docker secret 注入（挂载 /run/secrets，见同文件注释），
-      # 或安装完成后修改密码。删除 UJCMS_INSTALL_AUTO 则改为访问 /cp/ 走安装向导
+      # 这时必须删除下面的 UJCMS_INSTALL_ADMIN_PASSWORD 一行：环境变量优先于 secret 文件，留着它 secret 不起作用，
+      # 管理员仍是公开的默认密码。或者安装完成后修改密码。删除 UJCMS_INSTALL_AUTO 则改为访问 /cp/ 走安装向导
       # （安装令牌见容器启动日志）。
       UJCMS_INSTALL_AUTO: "true"
       UJCMS_INSTALL_ADMIN_USERNAME: admin

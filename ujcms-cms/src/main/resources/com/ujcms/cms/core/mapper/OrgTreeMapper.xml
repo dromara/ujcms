@@ -25,11 +25,14 @@
         where t.ancestor_id_ = #{ancestorId}
           and t.descendant_id_ = #{descendantId}
     </select>
-    <select id="countByOrgId" resultType="int">
+    <!-- 与 SiteMapper.listByUserIdAndOrgId 同一规则：所属组织或任一扩展组织是站点组织的上级、下级或其本身 -->
+    <select id="countByUser" resultType="int">
         select count(*)
         from ujcms_org_tree t
-        where (t.ancestor_id_ = #{userOrgId} and t.descendant_id_ = #{siteOrgId})
-           or (t.descendant_id_ = #{userOrgId} and t.ancestor_id_ = #{siteOrgId})
+        where (t.descendant_id_ = #{siteOrgId} and (t.ancestor_id_ = #{orgId} or t.ancestor_id_ in
+            (select userOrg.org_id_ from ujcms_user_org userOrg where userOrg.user_id_ = #{userId})))
+           or (t.ancestor_id_ = #{siteOrgId} and (t.descendant_id_ = #{orgId} or t.descendant_id_ in
+            (select userOrg.org_id_ from ujcms_user_org userOrg where userOrg.user_id_ = #{userId})))
     </select>
     <insert id="save">
         insert into ujcms_org_tree (ancestor_id_, descendant_id_)

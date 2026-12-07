@@ -71,42 +71,43 @@ public interface UserMapper {
     User selectByUsername(String username);
 
     /**
-     * 根据邮箱盲索引获取用户。索引由 {@code UserService.selectByEmail} 对规范化邮箱计算后传入。
+     * 根据邮箱盲索引获取用户。索引由 {@code UserService.selectByEmail} 对规范化邮箱计算后传入：同一个邮箱在当前密钥和
+     * 各旧密钥下各有一个索引，命中任意一个即是这个邮箱的用户。
      *
-     * @param emailIndex 邮箱盲索引（HMAC-SM3）
+     * @param emailIndexes 邮箱盲索引（HMAC-SM3），不能为空列表
      * @return 用户对象。没有找到数据，则返回 {@code null}
-     * @see com.ujcms.cms.core.security.PiiBlindIndex#emailIndex(String)
+     * @see com.ujcms.cms.core.security.PiiBlindIndex#emailIndexes(String)
      */
     @Nullable
-    User selectByEmail(@Param("emailIndex") String emailIndex);
+    User selectByEmail(@Param("emailIndexes") List<String> emailIndexes);
 
     /**
-     * 根据手机号盲索引获取用户。索引由 {@code UserService.selectByMobile} 对规范化手机号计算后传入。
+     * 根据手机号盲索引获取用户。索引由 {@code UserService.selectByMobile} 对规范化手机号计算后传入，含各旧密钥下的索引。
      *
-     * @param mobileIndex 手机号盲索引（HMAC-SM3）
+     * @param mobileIndexes 手机号盲索引（HMAC-SM3），不能为空列表
      * @return 用户对象。没有找到数据，则返回 {@code null}
-     * @see com.ujcms.cms.core.security.PiiBlindIndex#mobileIndex(String)
+     * @see com.ujcms.cms.core.security.PiiBlindIndex#mobileIndexes(String)
      */
     @Nullable
-    User selectByMobile(@Param("mobileIndex") String mobileIndex);
+    User selectByMobile(@Param("mobileIndexes") List<String> mobileIndexes);
 
     /**
-     * 是否存在使用该邮箱盲索引的其它用户（排除自身）。盲索引回填时用于在写入前发现冲突并明确报错。
+     * 是否存在使用该邮箱盲索引的其它用户（排除自身）。盲索引回填、重新加密时用于在写入前发现冲突并明确报错。
      *
-     * @param emailIndex 邮箱盲索引
-     * @param excludeId  需排除的用户ID（通常为正在处理的用户自身）
+     * @param emailIndexes 邮箱在各密钥下的盲索引，不能为空列表
+     * @param excludeId    需排除的用户ID（通常为正在处理的用户自身）
      * @return 存在返回大于 0
      */
-    int existsByEmailIndex(@Param("emailIndex") String emailIndex, @Param("excludeId") Long excludeId);
+    int existsByEmailIndex(@Param("emailIndexes") List<String> emailIndexes, @Param("excludeId") Long excludeId);
 
     /**
      * 是否存在使用该手机号盲索引的其它用户（排除自身）。
      *
-     * @param mobileIndex 手机号盲索引
-     * @param excludeId   需排除的用户ID
+     * @param mobileIndexes 手机号在各密钥下的盲索引，不能为空列表
+     * @param excludeId     需排除的用户ID
      * @return 存在返回大于 0
      */
-    int existsByMobileIndex(@Param("mobileIndex") String mobileIndex, @Param("excludeId") Long excludeId);
+    int existsByMobileIndex(@Param("mobileIndexes") List<String> mobileIndexes, @Param("excludeId") Long excludeId);
 
     /**
      * 盲索引回填：按 ID 升序、键集分页（{@code id_ > lastId}）取出仍需计算索引的用户
@@ -119,7 +120,16 @@ public interface UserMapper {
     List<User> listForPiiBackfill(@Param("lastId") long lastId);
 
     /**
-     * 盲索引回填：重写单个用户的手机号 / 邮箱密文（顺带把历史明文转为密文）并写入对应盲索引列。
+     * 重新加密：按 ID 升序、键集分页（{@code id_ > lastId}）取出有手机号或邮箱的用户，不论有没有索引。
+     * 返回对象的手机号 / 邮箱已由 TypeHandler 解密为明文（当前密钥解不开的用旧密钥）。行数限制由调用方用 PageHelper 施加。
+     *
+     * @param lastId 上一批已处理的最大用户ID（首批传 0）
+     * @return 待重新加密的用户列表（仅含 id / 手机号 / 邮箱 / 两个索引列）
+     */
+    List<User> listForPiiReencrypt(@Param("lastId") long lastId);
+
+    /**
+     * 盲索引回填、重新加密：重写单个用户的手机号 / 邮箱密文（顺带把历史明文转为密文）并写入对应盲索引列。
      *
      * @param id          用户ID
      * @param mobile      手机号明文（写入时由 TypeHandler 加密）；可为 {@code null}
@@ -131,6 +141,25 @@ public interface UserMapper {
     int updatePiiIndex(@Param("id") Long id,
                        @Param("mobile") @Nullable String mobile, @Param("mobileIndex") @Nullable String mobileIndex,
                        @Param("email") @Nullable String email, @Param("emailIndex") @Nullable String emailIndex);
+
+    /**
+     * 登录代次加一：这个用户此前建立的前台网站会话随即失效
+     *
+     * @param id 用户ID
+     * @return 更新条数
+     */
+    int increaseTokenVersion(@Param("id") Long id);
+
+    /**
+     * 把口令的存储值换成同一个口令按新参数算出的值。只在库里的值还是 {@code expected} 时才换
+     *
+     * @param id       用户ID
+     * @param expected 读出用户时的存储值
+     * @param password 新的存储值
+     * @return 更新条数。口令在读出之后被别处改掉时为 0
+     */
+    int updateEncodedPassword(@Param("id") Long id, @Param("expected") String expected,
+                              @Param("password") String password);
 
     /**
      * 根据提供商和openid获取用户

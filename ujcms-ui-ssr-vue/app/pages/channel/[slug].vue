@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import type { Channel } from '#shared/types/api';
+
 import { fetchArticlePage } from '~/api/article';
 import { fetchChannelBySlug } from '~/api/channel';
 
 /**
- * Channel listing page — paginated article list rendered by
- * `<DefaultChannelLayout>`.
+ * Channel page — single-page channels render their own HTML body; other
+ * channels render a paginated article list with `<DefaultChannelLayout>`.
  *
  * Pagination + facet-filter URL state are resolved here. Facet params follow
  * the template-theme contract (`<fieldCode>Key`) and translate to Spring's
@@ -12,6 +14,7 @@ import { fetchChannelBySlug } from '~/api/channel';
  * `PaginateTag.applyFacetsFromChannel`.
  */
 const FACET_TYPES = new Set(['radio', 'checkbox', 'select', 'multipleSelect']);
+const isSinglePageChannel = (channel: Channel): boolean => channel.type === 2 || channel.channelTemplate === 'channel_about';
 
 const route = useRoute();
 const { session } = useSessionState();
@@ -26,6 +29,7 @@ const { data, error } = await useAsyncData(
   async () => {
     const channel = await fetchChannelBySlug(slug.value, site.value?.id);
     if (!channel) return { channel: null, articlePage: null };
+    if (isSinglePageChannel(channel)) return { channel, articlePage: null };
 
     // Extract facet query params and translate them to Spring's mainsJson key shape.
     const fieldList = channel.articleModel?.fieldList ?? [];
@@ -84,8 +88,9 @@ useSeoMeta({
 </script>
 
 <template>
+  <SinglePageChannelLayout v-if="channel && isSinglePageChannel(channel)" :channel="channel" />
   <DefaultChannelLayout
-    v-if="channel"
+    v-else-if="channel"
     :channel="channel"
     :site="site"
     :search-params="sp"

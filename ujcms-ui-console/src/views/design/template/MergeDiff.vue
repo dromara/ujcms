@@ -4,6 +4,8 @@ import { basicSetup } from 'codemirror';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MergeView } from '@codemirror/merge';
+import { useI18n } from 'vue-i18n';
+import { codemirrorPhrases } from './codemirrorPhrases';
 
 // 并排差异视图（template-manager P3）：vue-codemirror 未封装 MergeView，这里手动挂载。
 // 两侧均只读——a 为历史版本快照，b 为当前编辑缓冲（含未保存改动）；恢复走历史恢复端点，不做逐块回退。
@@ -16,6 +18,7 @@ const props = defineProps({
   extensions: { type: Array as PropType<Extension[]>, default: () => [] },
 });
 
+const { t } = useI18n();
 const container = ref<HTMLElement>();
 let view: MergeView | undefined;
 
@@ -24,7 +27,7 @@ const create = () => {
   if (container.value == null) {
     return;
   }
-  const shared: Extension[] = [basicSetup, EditorView.editable.of(false), EditorState.readOnly.of(true), ...props.extensions];
+  const shared: Extension[] = [basicSetup, codemirrorPhrases(t), EditorView.editable.of(false), EditorState.readOnly.of(true), ...props.extensions];
   view = new MergeView({
     a: { doc: props.a, extensions: shared },
     b: { doc: props.b, extensions: shared },

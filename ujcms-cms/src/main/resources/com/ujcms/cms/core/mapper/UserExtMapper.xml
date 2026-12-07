@@ -34,18 +34,16 @@
         delete
         from ujcms_user_ext
         where id_ = #{id,jdbcType=BIGINT}
-    </delete><update id="update" parameterType="com.ujcms.cms.core.domain.UserExt">
+    </delete>
+    <!-- 通用的 update / updateBase 不含登录和失败计数的五列（login_date_、login_ip_、login_count_、error_date_、error_count_）：
+         这几列只由下面的专用语句在库里修改。整行回写用的是请求开始时读到的值，保存一次资料就会把同时发生的登录失败次数改回去 -->
+    <update id="update" parameterType="com.ujcms.cms.core.domain.UserExt">
     update ujcms_user_ext
     set birthday_ = #{birthday,jdbcType=TIMESTAMP},
       location_ = #{location,jdbcType=VARCHAR},
       bio_ = #{bio,jdbcType=VARCHAR},
       created_ = #{created,jdbcType=TIMESTAMP},
       history_password_ = #{historyPassword,jdbcType=VARCHAR},
-      login_date_ = #{loginDate,jdbcType=TIMESTAMP},
-      login_ip_ = #{loginIp,jdbcType=VARCHAR},
-      login_count_ = #{loginCount,jdbcType=INTEGER},
-      error_date_ = #{errorDate,jdbcType=TIMESTAMP},
-      error_count_ = #{errorCount,jdbcType=INTEGER},
       preferences_ = #{preferencesJson,jdbcType=LONGVARCHAR}
     where id_ = #{id,jdbcType=BIGINT}
   </update><update id="updateBase" parameterType="com.ujcms.cms.core.domain.UserExt">
@@ -55,11 +53,6 @@
       bio_ = #{bio,jdbcType=VARCHAR},
       created_ = #{created,jdbcType=TIMESTAMP},
       history_password_ = #{historyPassword,jdbcType=VARCHAR},
-      login_date_ = #{loginDate,jdbcType=TIMESTAMP},
-      login_ip_ = #{loginIp,jdbcType=VARCHAR},
-      login_count_ = #{loginCount,jdbcType=INTEGER},
-      error_date_ = #{errorDate,jdbcType=TIMESTAMP},
-      error_count_ = #{errorCount,jdbcType=INTEGER},
       preferences_ = #{preferencesJson,jdbcType=LONGVARCHAR}
     where id_ = #{id,jdbcType=BIGINT}
   </update><insert id="insert" parameterType="com.ujcms.cms.core.domain.UserExt">
@@ -68,6 +61,41 @@
   </insert><sql id="Column_List">
     t.id_, t.birthday_, t.location_, t.bio_, t.created_, t.history_password_, t.login_date_, t.login_ip_, t.login_count_, t.error_date_, t.error_count_, t.preferences_
   </sql>
+    <!-- 占用一次口令尝试：失败次数在库里加一（上一次失败已在锁定时长之前的，从一重新计）。
+         maxAttempts 大于 0 时带条件——失败次数未满，或上一次失败已在锁定时长之前——条件不满足即账号处于锁定期，更新 0 行。
+         同时到达的多个请求由数据库逐个执行这条语句，放行的次数不会超过 maxAttempts。
+         error_count_ 必须写在 error_date_ 之前：MySQL / MariaDB 按书写顺序赋值，后写的表达式读到的是前面已经改过的值 -->
+    <update id="reserveAttempt">
+        update ujcms_user_ext
+        set error_count_ = case when error_date_ &lt; #{windowStart,jdbcType=TIMESTAMP} then 1 else error_count_ + 1 end,
+            error_date_ = #{now,jdbcType=TIMESTAMP}
+        where id_ = #{id,jdbcType=BIGINT}
+        <if test="maxAttempts > 0">
+          and (error_count_ &lt; #{maxAttempts,jdbcType=INTEGER} or error_date_ &lt; #{windowStart,jdbcType=TIMESTAMP})
+        </if>
+    </update>
+    <!-- 口令核对通过：把 reserveAttempt 占用的那一次还回去 -->
+    <update id="releaseAttempt">
+        update ujcms_user_ext
+        set error_count_ = error_count_ - 1
+        where id_ = #{id,jdbcType=BIGINT}
+          and error_count_ &gt; 0
+    </update>
+    <!-- 登录成功：登录次数加一，记下时间和 IP，失败次数清零 -->
+    <update id="updateLoginSuccess">
+        update ujcms_user_ext
+        set login_count_ = login_count_ + 1,
+            login_date_ = #{loginDate,jdbcType=TIMESTAMP},
+            login_ip_ = #{loginIp,jdbcType=VARCHAR},
+            error_count_ = 0
+        where id_ = #{id,jdbcType=BIGINT}
+    </update>
+    <!-- 失败次数清零（修改、重置口令之后） -->
+    <update id="resetErrors">
+        update ujcms_user_ext
+        set error_count_ = 0
+        where id_ = #{id,jdbcType=BIGINT}
+    </update>
     <!-- 控制台偏好只写一列（docs/spec/console-shell）：不经 update 的全列 SET，免于并发下把登录时间等回写为旧值 -->
     <update id="updatePreferences">
         update ujcms_user_ext

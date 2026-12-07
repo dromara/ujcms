@@ -1,15 +1,18 @@
 package com.ujcms.cms.core.web.backendapi;
 
+import com.ujcms.cms.core.domain.Config;
+import com.ujcms.cms.core.generator.HtmlGenerator;
+import com.ujcms.cms.core.service.ConfigService;
+import com.ujcms.cms.core.service.OrgService;
+import com.ujcms.cms.core.service.SiteService;
+import com.ujcms.cms.core.service.ThemeInstallService;
+
+import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-import org.junit.jupiter.api.Test;
-
-import com.ujcms.cms.core.domain.Config;
-import com.ujcms.cms.core.service.ConfigService;
-import com.ujcms.cms.core.service.SiteService;
 
 /**
  * 验证站点 AI 功能页的全局就绪状态接口：只回传布尔值，各功能按各自服务商（含回落默认）判定
@@ -21,7 +24,8 @@ class SiteSettingsControllerAiReadinessTest {
         config.setAi(ai);
         ConfigService configService = mock(ConfigService.class);
         when(configService.getUnique()).thenReturn(config);
-        return new SiteSettingsController(mock(SiteService.class), configService);
+        return new SiteSettingsController(mock(SiteService.class), configService, mock(ThemeInstallService.class),
+                mock(HtmlGenerator.class), mock(OrgService.class));
     }
 
     private static Config.Ai aiWithProviders(String... codes) {

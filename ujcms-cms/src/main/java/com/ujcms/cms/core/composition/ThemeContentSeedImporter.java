@@ -358,7 +358,9 @@ public class ThemeContentSeedImporter {
         applyChannelSeed(run, seed, bean, alias);
         bean.setOrigin(run.origin);
         bean.setOriginId(originId);
-        channelService.insert(bean, new ChannelService.Grants(List.of(), List.of(), List.of(), List.of()));
+        // 与控制台新建同样授权：照搬上级栏目的，根栏目授予未设“全部权限”的用户组与角色。否则关掉全部浏览权限的用户组
+        // 看不到演示栏目，关掉全部栏目、文章数据权限的角色管不了它们
+        channelService.insert(bean, channelService.defaultGrants(run.siteId, bean.getParentId()));
         // R4：散列按服务层保存后的最终状态计算（customs 清洗在保存内发生）
         channelMapper.updateOriginHash(bean.getId(), SeedHash.channelHash(bean));
         run.channelIdByOrigin.put(originId, bean.getId());
@@ -2251,6 +2253,44 @@ public class ThemeContentSeedImporter {
         return models.get(0);
     }
 
+    /**
+     * 只做 Schema 校验、不读写数据库：安装、更新在提交（激活、换包）之前调用，种子不合规时整体回滚，
+     * 不留下“主题已装好、种子导了一半”的状态。返回逐文件错误，路径相对主题目录；全部合规返回空表。
+     */
+    public List<String> validateFiles(File themeDir) {
+        File contentDir = new File(new File(themeDir, SEED_DIR), CONTENT_DIR);
+        List<String> errors = new ArrayList<>();
+        File channelsFile = new File(contentDir, CHANNELS_FILE);
+        if (channelsFile.isFile()) {
+            collectErrors(themeDir, channelsFile, CompositionSchemas.SEED_CHANNELS, errors);
+        }
+        String[][] categories = {
+                {DICTS_DIR, DICTS_SUFFIX, CompositionSchemas.SEED_DICTS},
+                {MODELS_DIR, MODELS_SUFFIX, CompositionSchemas.SEED_MODELS},
+                {ARTICLES_DIR, ARTICLES_SUFFIX, CompositionSchemas.SEED_ARTICLES},
+                {TOPICS_DIR, TOPICS_SUFFIX, CompositionSchemas.SEED_TOPICS},
+                {BLOCKS_DIR, BLOCKS_SUFFIX, CompositionSchemas.SEED_BLOCKS},
+                {VOTES_DIR, VOTES_SUFFIX, CompositionSchemas.SEED_VOTES},
+                {SURVEYS_DIR, SURVEYS_SUFFIX, CompositionSchemas.SEED_SURVEYS},
+                {FORMS_DIR, FORMS_SUFFIX, CompositionSchemas.SEED_FORMS},
+                {LINK_GROUPS_DIR, LINK_GROUPS_SUFFIX, CompositionSchemas.SEED_LINK_GROUPS},
+        };
+        for (String[] category : categories) {
+            for (File file : listFiles(new File(contentDir, category[0]), category[1])) {
+                collectErrors(themeDir, file, category[2], errors);
+            }
+        }
+        return errors;
+    }
+
+    private void collectErrors(File themeDir, File file, String schemaName, List<String> errors) {
+        try {
+            readAndValidate(file, schemaName);
+        } catch (CompositionLoadException e) {
+            errors.add(ThemeSeedImporter.relativeError(themeDir, file, e));
+        }
+    }
+
     private JsonNode readAndValidate(File file, String schemaName) {
         JsonNode node;
         try {
@@ -2510,6 +2550,8 @@ public class ThemeContentSeedImporter {
         public static final String REASON_MODEL_TYPE_MISMATCH = "modelTypeMismatch";
         /** 面板设置的引用令牌不可解析（如 seedScope=composition 未带内容）——建目标内容后重导即补齐 */
         public static final String REASON_PANEL_TOKEN_UNRESOLVED = "panelTokenUnresolved";
+        /** 面板设置通不过组件声明的校验（未声明的键、类型不符的值、组件不可解析）——主题包的区域种子有误 */
+        public static final String REASON_PANEL_SETTINGS_INVALID = "panelSettingsInvalid";
         /** 其余异常（详情为异常消息） */
         public static final String REASON_UNKNOWN = "unknown";
     }

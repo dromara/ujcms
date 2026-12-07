@@ -96,7 +96,7 @@ watch(
               { pattern: /^[一-龥\w-]*$/, message: () => $t('block.error.aliasPattern') },
               {
                 asyncValidator: async (rule: any, value: any, callback: any) => {
-                  if ((value !== bean.alias || values.scope !== bean.scope) && (await blockAliasExist(value, values.scope))) {
+                  if ((value !== bean.alias || values.scope !== bean.scope) && (await blockAliasExist(value, values.scope, bean.id))) {
                     callback($t('block.error.aliasExist'));
                     return;
                   }

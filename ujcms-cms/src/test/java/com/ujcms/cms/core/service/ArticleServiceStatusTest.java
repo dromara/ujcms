@@ -1,5 +1,6 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.component.StaticPathGuard;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.component.SlugGenerator;
 import com.ujcms.cms.core.domain.Article;
@@ -85,7 +86,7 @@ class ArticleServiceStatusTest {
                 mock(ArticleI18nMapper.class), mock(ArticleI18nAnchorService.class), mock(TopicService.class),
                 mock(AttachmentService.class), sequence,
                 new SlugGenerator(mock(SiteMapper.class)),
-                mock(ContentStatEvictor.class), mock(SiteMapper.class));
+                mock(ContentStatEvictor.class), mock(SiteMapper.class), mock(StaticPathGuard.class));
         site.setId(SITE);
         site.setProtocol("https");
         site.setDomain("example.com");
@@ -439,7 +440,7 @@ class ArticleServiceStatusTest {
         Article article = article(STATUS_PUBLISHED, null);
         article.setSticky((short) 3);
         article.setStickyDate(OffsetDateTime.now().minusMinutes(5));
-        when(mapper.selectAll(any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(article));
+        when(mapper.selectAll(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(article));
 
         List<Article> changed = service.applySchedule();
 
@@ -466,7 +467,7 @@ class ArticleServiceStatusTest {
         service.selectList(ArticleArgs.of(queryMap));
 
         ArgumentCaptor<QueryInfo> captor = ArgumentCaptor.forClass(QueryInfo.class);
-        verify(mapper).selectAll(captor.capture(), any(), any(), any(), any(), any(), any());
+        verify(mapper).selectAll(captor.capture(), any(), any(), any(), any(), any(), any(), any(), any());
         List<QueryInfo.OrderByCondition> orderBy = captor.getValue().getOrderByConditions();
         assertEquals(2, orderBy.size());
         assertEquals("t.id_", orderBy.get(1).getColumn());
@@ -483,7 +484,7 @@ class ArticleServiceStatusTest {
         service.selectList(ArticleArgs.of(byId));
 
         ArgumentCaptor<QueryInfo> captor = ArgumentCaptor.forClass(QueryInfo.class);
-        verify(mapper, times(2)).selectAll(captor.capture(), any(), any(), any(), any(), any(), any());
+        verify(mapper, times(2)).selectAll(captor.capture(), any(), any(), any(), any(), any(), any(), any(), any());
         // 默认：order_ desc, id_ desc
         assertEquals(2, captor.getAllValues().get(0).getOrderByConditions().size());
         assertEquals(1, captor.getAllValues().get(1).getOrderByConditions().size());

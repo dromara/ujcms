@@ -1,6 +1,6 @@
 [#include '../layout/theme.html'/]
 [#escape x as (x)!?html]
-[@layout title="搜索 - ${site.title}" keywords=site.seoKeywords!'' description=site.seoDescription!'']
+[@layout title="搜索 - ${site.title}" keywords=site.seoKeywords!'' description=site.seoDescription!'' noindex=true]
 [#-- 规范化请求参数——Params.* 可能缺失或为空串；统一取 '' 兜底，后续比较保持简单可预期。 --]
 [#assign queryText = Params.q!''/]
 [#assign selectedChannelId = Params.channelId!''/]
@@ -101,18 +101,18 @@
               <li class="flex gap-4 py-3">
                 [#if bean.image?has_content]
                   <a href="${bean.url}" class="shrink-0">
-                    <img src="${bean.image}" alt="${bean.title}" class="[#if ((bean.channel.articleTemplate)!'') == 'article_wenku']cm-doc-thumb[#else]cm-list-thumb[/#if]">
+                    <img src="${site.seedAssetUrl(bean.image)}" alt="${bean.title}" class="[#if ((bean.channel.articleTemplate)!'') == 'article_wenku']cm-doc-thumb[#else]cm-list-thumb[/#if]">
                   </a>
                 [/#if]
                 <div class="flex-1 min-w-0 es-highlight">
                   <p class="mb-1">
                     <a href="${bean.url}" class="cm-link font-medium">
-                      [#noescape]${bean.highlightTitle!bean.title!}[/#noescape]
+                      [#noescape]${bean.highlightTitle!((bean.title!'')?html)}[/#noescape]
                     </a>
                   </p>
                   <p class="hidden sm:block text-sm text-slate-500 line-clamp-2 mb-2">
                     <a href="${bean.url}" class="text-inherit no-underline">
-                      [#noescape]${bean.highlightBody!substring(bean.body,200,'...')!}[/#noescape]
+                      [#noescape]${bean.highlightBody!((substring(bean.body,200,'...')!'')?html)}[/#noescape]
                     </a>
                   </p>
                   <div class="flex justify-between items-center text-xs text-slate-500">
@@ -154,10 +154,9 @@
         begin.setDate(begin.getDate() - n);
         if (n > 0) { begin.setDate(begin.getDate() + 1); }
       }
-      const end = new Date(today);
-      end.setDate(end.getDate() + 1);
+      // 截止日期含当天
       document.getElementById('beginPublishDate').value = fmt(begin);
-      document.getElementById('endPublishDate').value = fmt(end);
+      document.getElementById('endPublishDate').value = fmt(today);
       document.getElementById('searchForm').submit();
     };
     window.clearSearchDateRange = function () {

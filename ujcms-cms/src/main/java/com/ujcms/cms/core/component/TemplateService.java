@@ -1,6 +1,9 @@
 package com.ujcms.cms.core.component;
 
+import com.ujcms.cms.core.domain.Config;
+import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.support.Constants;
+import com.ujcms.cms.core.support.Contexts;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 
@@ -59,6 +62,21 @@ public class TemplateService {
             return true;
         }
         return new File(templatesDir, name + Constants.TEMPLATE_SUFFIX).isFile();
+    }
+
+    /**
+     * 站点这次渲染所用的主题（手机访问时为手机端主题、主题预览时为预览的主题，与 {@link Site#assembleTemplate} 同一口径）
+     * 里有没有这个模板。无法校验时（没有全局设置、存储不可读、没有 {@code templates/} 目录）同样返回 {@code true}
+     *
+     * @param name 未组装模板名（不含后缀），可带子目录，如 {@code app/user}
+     */
+    public boolean templateExists(Site site, String name) {
+        Config config = site.getConfig();
+        if (config == null) {
+            return true;
+        }
+        String themeKey = Contexts.isMobile() ? site.getMobileThemeKey() : site.getThemeKey();
+        return templateExists(config.getTemplateStorage().getPath() + "/" + themeKey, name);
     }
 
     private static List<String> scan(File scanDir, String startWith, String suffix) {

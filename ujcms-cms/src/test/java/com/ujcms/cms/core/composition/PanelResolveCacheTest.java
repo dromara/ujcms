@@ -29,7 +29,7 @@ class PanelResolveCacheTest {
     void panelHitsSkipLoaderAndInvalidateAllReloads() {
         PanelResolveCache cache = new PanelResolveCache(new SimpleMeterRegistry(), 60);
         // 面板键的插槽名分量带 #panel:<id> 后缀（§19.1）
-        String key = PanelResolveCache.key(1L, "home", "focus#panel:9001", "1/default", "", "hash");
+        String key = PanelResolveCache.key(1L, "home", "focus#panel:9001", "1/default", "", null, "hash");
         AtomicInteger loads = new AtomicInteger();
         ResolvedRegion.Panel panel = new ResolvedRegion.Panel("9001", "RichHtml", "1.0.0",
                 Map.of(), List.of(), true, "all");

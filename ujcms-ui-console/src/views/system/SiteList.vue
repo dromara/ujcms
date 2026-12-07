@@ -170,9 +170,8 @@ const variantFrom = ref<any>();
 const handleAdd = (pid?: string) => {
   beanId.value = undefined;
   variantFrom.value = undefined;
-  if (pid != null) {
-    parentId.value = pid;
-  }
+  // 工具栏新增回到列表的默认上级；不沿用上一次“新增下级”选的站点（那次可能已取消）
+  parentId.value = pid ?? (showGlobalData.value ? undefined : data.value[0]?.id);
   formVisible.value = true;
 };
 const handleEdit = (id: string) => {
@@ -304,20 +303,23 @@ const treeAllowDrop = (draggingNode: any, dropNode: any) => {
           :data="data"
           :row-class-name="({ row }) => (row.children?.length > 0 ? '' : 'drag-draggable')"
           @selection-change="(rows) => (selection = rows)"
-          @row-dblclick="(row) => handleEdit(row.id)"
+          @row-dblclick="(row) => !perm('site:update') && handleEdit(row.id)"
           @sort-change="handleSort"
         >
           <column-list name="site">
             <el-table-column type="selection" width="38"></el-table-column>
-            <el-table-column property="name" :label="$t('site.name')" sortable="custom" min-width="120px" show-overflow-tooltip>
+            <el-table-column property="name" :label="$t('site.name')" sortable="custom" min-width="160px" show-overflow-tooltip>
               <template #default="{ row }">
-                <el-link :href="row.fullUrl" underline="never" target="_blank" type="primary">{{ row.name }}</el-link>
+                <!-- 普通链接：省略号按字截断，不会把整个链接收成“…” -->
+                <a :href="row.fullUrl" target="_blank" class="text-primary hover:underline">{{ row.name }}</a>
               </template>
             </el-table-column>
             <el-table-column property="fullUrl" :label="$t('site.url')" min-width="120px" show-overflow-tooltip></el-table-column>
             <el-table-column property="lang" :label="$t('site.lang')" sortable="custom" width="90" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-tag v-if="isInLangGroup(row)" size="small" disable-transitions>{{ row.lang }}</el-tag>
+                <!-- 独立站点显示为普通文字：只有语言组成员才用标签 -->
+                <span v-else>{{ row.lang }}</span>
               </template>
             </el-table-column>
             <el-table-column property="domain" :label="$t('site.domain')" sortable="custom" display="none" show-overflow-tooltip></el-table-column>
@@ -347,7 +349,7 @@ const treeAllowDrop = (draggingNode: any, dropNode: any) => {
                 </el-icon>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('table.action')" width="300">
+            <el-table-column :label="$t('table.action')" width="300" fixed="right">
               <template #default="{ row }">
                 <el-button type="primary" :disabled="perm('site:create')" size="small" link @click="() => handleAdd(row.id)">{{ $t('addChild') }}</el-button>
                 <el-button type="primary" :disabled="perm('site:create')" size="small" link @click="() => handleAddVariant(row)">

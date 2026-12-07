@@ -295,7 +295,7 @@ public class WebPage implements Anchor, HighlightDocument, Serializable {
     /**
      * 全文检索站点基础实体类
      */
-    @Schema(name = "WebPage.SiteBaseInner", description = "文检索站点基础实体类")
+    @Schema(name = "WebPage.SiteBaseInner", description = "全文检索站点基础实体类")
     public static class SiteBaseInner implements Anchor, Serializable {
         private static final long serialVersionUID = 1L;
 

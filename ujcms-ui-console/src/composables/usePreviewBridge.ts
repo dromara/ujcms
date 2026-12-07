@@ -1,5 +1,7 @@
 import { onBeforeUnmount, ref, type Ref } from 'vue';
 import i18n from '@/i18n';
+import { currentUser } from '@/stores/useCurrentUser';
+import { useCurrentSiteStore } from '@/stores/currentSiteStore';
 
 /**
  * 预览桥宿主端（visual-builder §3/§4，协议 v2）——可视化构建器（/design/builder 的 CanvasStage）
@@ -179,7 +181,7 @@ export function usePreviewBridge(iframeRef: Ref<HTMLIFrameElement | undefined>, 
 
   /**
    * 生成新的握手随机数（每次装载一枚，§4）并复位握手状态；origin 为 iframe 页面源
-   * （与控制台同源），宿主消息只发往该源。
+   * （默认与控制台同源；控制台有自己的访问地址时是站点的来源），宿主消息只发往该源。
    */
   const newChannel = (origin?: string): string => {
     channel.value = `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
@@ -420,16 +422,51 @@ export function usePreviewBridge(iframeRef: Ref<HTMLIFrameElement | undefined>, 
 
 // ---- 预览 URL 构造（构建器画布 / 新标签页试看共用） ------------------------------------------------
 
-/** 模板轨道：开发期经 /_ujcms_preview 代理使 iframe 与控制台同源（:5173）；生产期直接用真实路径。 */
-export const templatePreviewBase = import.meta.env.DEV ? '/_ujcms_preview' : '';
+/**
+ * 预览页面所在的站点来源（协议、域名、端口）。控制台与前台同源时为空字符串——默认的部署，预览地址是同源的路径。
+ * 控制台有自己的访问地址时（ujcms.security.console-origin，backend-state 的 consoleIsolated）前台页面不在控制台的地址下，
+ * 预览要从站点自己的地址打开：取站点的完整动态地址（站点设置里的协议、域名和全局设置的端口），所以站点的域名必须填对。
+ *
+ * @param siteUrl 站点的完整动态地址（dynamicFullUrl）；不传取当前站点
+ */
+export const sitePreviewOrigin = (siteUrl?: string | null): string => {
+  if (!currentUser.consoleIsolated) return '';
+  const url = siteUrl ?? useCurrentSiteStore().currentSite?.dynamicFullUrl;
+  if (!url) return '';
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * 在控制台里打开一个前台地址时用的写法。前台的地址多是站内路径（/channel/x、/sandbox-1/）：控制台与前台同源时原样可用；
+ * 控制台有自己的访问地址时，站内路径会落在控制台的地址下（那里的前台页面在沙箱里打开），所以补上站点的来源。
+ * 已经是完整地址的原样返回
+ */
+export const toFrontUrl = (url: string, siteUrl?: string | null): string => (url.startsWith('/') && !url.startsWith('//') ? `${sitePreviewOrigin(siteUrl)}${url}` : url);
+
+/** 开发期的同源代理前缀：经它 iframe 与控制台（:5173）同源。 */
+const DEV_PREVIEW_PROXY = '/_ujcms_preview';
+
+/** 模板轨道 iframe 的地址前缀：控制台有自己的访问地址时是站点的来源；否则开发期走同源代理，生产期为空（直接用真实路径）。 */
+export const templatePreviewBase = (): string => sitePreviewOrigin() || (import.meta.env.DEV ? DEV_PREVIEW_PROXY : '');
 
 /**
  * 新标签页整站试看（主题预览 / 模板管理的预览按钮）的地址前缀：不内嵌、无同源之需。开发期直接开后端源
  * （VITE_PROXY_API）——前台页面内的根相对链接（/channel/x、/article/x…）才能原生解析到后端；若仍走
  * /_ujcms_preview 代理开新标签页，首次点击站内链接就落到 :5173（仅该前缀与少数资源前缀被代理）的
- * 控制台 SPA 上。生产期控制台与前台同源，空前缀（拼 site.dy 即可）。
+ * 控制台 SPA 上。生产期控制台与前台同源，空前缀（拼 site.dy 即可）；控制台有自己的访问地址时是站点的来源。
  */
-export const newTabPreviewBase = import.meta.env.DEV ? (import.meta.env.VITE_PROXY_API || '').replace(/\/+$/, '') : '';
+export const newTabPreviewBase = (siteUrl?: string | null): string =>
+  sitePreviewOrigin(siteUrl) || (import.meta.env.DEV ? (import.meta.env.VITE_PROXY_API || '').replace(/\/+$/, '') : '');
+
+/** 把预览页面上报的路径换回站内路径：开发期去掉同源代理的前缀。 */
+export const stripPreviewBase = (pathname: string): string => {
+  const base = templatePreviewBase();
+  return base.startsWith('/') && pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+};
 
 export interface PreviewUrlParts {
   /** 前台路径（以 / 开头，可含查询参数）。 */
@@ -442,7 +479,7 @@ export interface PreviewUrlParts {
 export const buildPreviewUrl = ({ path, token, channel }: PreviewUrlParts): string => {
   const normalized = sanitizePreviewPath(path);
   const sep = normalized.includes('?') ? '&' : '?';
-  return `${templatePreviewBase}${normalized}${sep}_preview=draft&_ptoken=${encodeURIComponent(token)}&_pchannel=${encodeURIComponent(channel)}`;
+  return `${templatePreviewBase()}${normalized}${sep}_preview=draft&_ptoken=${encodeURIComponent(token)}&_pchannel=${encodeURIComponent(channel)}`;
 };
 
 /**
@@ -454,7 +491,7 @@ export const buildPreviewUrl = ({ path, token, channel }: PreviewUrlParts): stri
 export const buildNewTabPreviewUrl = ({ path, token }: Omit<PreviewUrlParts, 'channel'>): string => {
   const normalized = sanitizePreviewPath(path);
   const sep = normalized.includes('?') ? '&' : '?';
-  return `${newTabPreviewBase}${normalized}${sep}_preview=draft&_ptoken=${encodeURIComponent(token)}`;
+  return `${newTabPreviewBase()}${normalized}${sep}_preview=draft&_ptoken=${encodeURIComponent(token)}`;
 };
 
 /**
@@ -467,5 +504,5 @@ export const sanitizePreviewPath = (path: string): string => {
   return withSlash.replace(/^\/+/, '/');
 };
 
-/** 预览 iframe 页面自身的源（postMessage targetOrigin 用）。 */
-export const previewTargetOrigin = (): string => window.location.origin;
+/** 预览 iframe 页面自身的源（postMessage targetOrigin 用）：控制台有自己的访问地址时是站点的来源，否则与控制台同源。 */
+export const previewTargetOrigin = (): string => sitePreviewOrigin() || window.location.origin;

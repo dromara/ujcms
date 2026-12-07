@@ -16,10 +16,14 @@ import java.util.Optional;
  * @author PONY
  */
 public final class Contexts {
+    /**
+     * 当前登录用户的用户名。匿名访问、未登录，以及请求以外的线程（{@code @Async}、定时任务）中没有认证信息，均返回 {@code null}。
+     */
     @Nullable
     public static String findCurrentUsername() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication.isAuthenticated() && !(authentication instanceof AnonymousAuthenticationToken)) {
+        if (authentication != null && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken)) {
             return authentication.getName();
         }
         return null;
@@ -96,6 +100,24 @@ public final class Contexts {
     }
 
     /**
+     * 这个请求的身份能不能行使后台账号在前台的预览权（看没有发布的内容）。前台拦截器按
+     * {@code PreviewTrust} 置位；没有置位即不能。
+     */
+    private static final ThreadLocal<Boolean> PREVIEW_TRUSTED_HOLDER = new ThreadLocal<>();
+
+    public static void setPreviewTrusted(boolean previewTrusted) {
+        PREVIEW_TRUSTED_HOLDER.set(previewTrusted);
+    }
+
+    public static boolean isPreviewTrusted() {
+        return Boolean.TRUE.equals(PREVIEW_TRUSTED_HOLDER.get());
+    }
+
+    public static void clearPreviewTrusted() {
+        PREVIEW_TRUSTED_HOLDER.remove();
+    }
+
+    /**
      * 插槽预览模式线程变量（页面构成 §11.2）。前台请求带 {@code _preview=draft} 且为已认证管理员时置位：
      * slot 指令据此让草稿可见并发出 {@code data-ujcms-slot} 编辑深链锚点。
      */
@@ -136,6 +158,18 @@ public final class Contexts {
 
     public static void clearThemePreview() {
         THEME_PREVIEW_HOLDER.remove();
+    }
+
+    /**
+     * 清掉全部线程变量（请求结束时，{@code ContextsCleanupInterceptor}）
+     */
+    public static void clearAll() {
+        clearCurrentUser();
+        clearCurrentSite();
+        clearMobile();
+        clearPreviewTrusted();
+        clearSlotPreview();
+        clearThemePreview();
     }
 
     /**

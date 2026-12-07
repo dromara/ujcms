@@ -52,6 +52,8 @@ public class ExamplePageDirective implements TemplateDirectiveModel {
         int pageSize = Directives.getPageSize(params, env);
         // 查询数据
         Page<Example> pagedList = springPage(service.selectPage(args, page, pageSize));
+        // 告诉静态化共有几页：栏目页开启静态化时，按它生成第 2 页及以后
+        Directives.setTotalPages(pagedList.getTotalPages());
         // 将查询结果放入返回参数中
         loopVars[0] = env.getObjectWrapper().wrap(pagedList);
         // 执行标签体

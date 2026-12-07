@@ -55,7 +55,7 @@ public class GeneratedFavorite implements Serializable {
      * 收藏夹ID
      */
     @Nullable
-    @Schema(description="收藏夹ID")
+    @Schema(description="收藏夹ID。为空表示未分组")
     private Long groupId;
 
     /**

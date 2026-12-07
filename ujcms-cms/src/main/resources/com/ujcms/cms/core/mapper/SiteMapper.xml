@@ -101,6 +101,12 @@
                    else 0
                    end as non_zero_exists
     </select>
+    <select id="existsByOrgId" resultType="int">
+        select case
+                   when exists(select * from ujcms_site t where t.org_id_ = #{orgId}) then 1
+                   else 0
+                   end as non_zero_exists
+    </select>
     <select id="findByDomainAndSubDir" resultMap="ResultMap">
         select
         <include refid="Column_List" />
@@ -139,6 +145,18 @@
         where t.sub_dir_ = #{subDir}
         <if test="excludeId != null">and t.id_ != #{excludeId}</if>
     </select>
+    <select id="countBySubDirIgnoreCase" resultType="int">
+        select count(*)
+        from ujcms_site t
+        where lower(t.sub_dir_) = #{subDir}
+    </select>
+    <select id="listSharedSubDirs" resultType="string">
+        select t.sub_dir_
+        from ujcms_site t
+        where t.sub_dir_ is not null
+        group by t.sub_dir_
+        having count(*) > 1
+    </select>
     <select id="countByLangParentId" resultType="int">
         select count(*)
         from ujcms_site t
@@ -164,6 +182,12 @@
         from ujcms_site t
         where t.domain_ = #{domain} and t.sub_dir_ is null
     </select>
+    <update id="updateStaticFile">
+        update ujcms_site
+        set static_file_        = #{staticFile,jdbcType=VARCHAR},
+            mobile_static_file_ = #{mobileStaticFile,jdbcType=VARCHAR}
+        where id_ = #{id,jdbcType=BIGINT}
+    </update>
     <update id="updateDomain">
         update ujcms_site
         set protocol_ = #{protocol},

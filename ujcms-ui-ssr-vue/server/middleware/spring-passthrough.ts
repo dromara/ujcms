@@ -1,13 +1,14 @@
 import { defineEventHandler, proxyRequest } from 'h3';
 
 /**
- * Proxies the numbered article sitemaps (`/sitemap-article1.xml`,
- * `/sitemap-article2.xml`, …) to Spring. The other passthrough endpoints are
- * declared as nitro routeRules in nuxt.config.ts, but the radix router can't
- * express a partial-segment wildcard like `sitemap-article*.xml`, so this
- * one lives in middleware.
+ * Proxies the article sitemaps (`/sitemap-article.xml`, then
+ * `/sitemap-article-2.xml`, `/sitemap-article-3.xml`, …, as the backend's
+ * `/sitemap.xml` index lists them) to Spring. The other passthrough endpoints
+ * are declared as nitro routeRules in nuxt.config.ts, but the radix router
+ * can't express a partial-segment wildcard like `sitemap-article-*.xml`, so
+ * these live in middleware.
  */
-const SITEMAP_ARTICLE = /^\/sitemap-article\d+\.xml$/;
+const SITEMAP_ARTICLE = /^\/sitemap-article(-\d+)?\.xml$/;
 
 export default defineEventHandler((event) => {
   if (!SITEMAP_ARTICLE.test(event.path)) return;

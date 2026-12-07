@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.Locale;
 
 /**
  * 上传工具类
@@ -51,7 +52,7 @@ public class Uploads {
     }
 
     /**
-     * 获取缩略图文件名。在原文件名上加前缀 m_ ，如 /path/abc.jpg 则为 /path/m.abc.jpg
+     * 获取缩略图文件名。在原文件名上加前缀 m_ ，如 /path/abc.jpg 则为 /path/m_abc.jpg
      *
      * @param filename 图片地址。
      * @return 缩略图文件名
@@ -101,20 +102,47 @@ public class Uploads {
 
     public static void validateLimit(long limit, long fileSize) {
         if (limit != 0 && fileSize > limit) {
-            throw new Http400Exception(String.format("file size is too large: %s, must less than %s.",
-                    fileSize, limit));
+            throw new Http400Exception("error.upload.sizeTooLarge", displaySize(fileSize), displaySize(limit));
         }
     }
 
     public static void validateType(String types, @Nullable String extension) {
         if (!isValidType(types, extension)) {
-            throw new Http400Exception(String.format("file extension not allowed: '%s'. allowed extension: '%s'",
-                    extension, types));
+            throw new Http400Exception("error.upload.extensionNotAllowed", StringUtils.defaultString(extension),
+                    types);
         }
     }
 
+    /**
+     * 文件大小的显示文本（错误提示用）：1 MB 及以上按 MB 保留一位小数，否则按 KB 向上取整
+     */
+    public static String displaySize(long bytes) {
+        long mb = 1024L * 1024;
+        if (bytes >= mb) {
+            return String.format(Locale.ROOT, "%.1f MB", bytes / (double) mb);
+        }
+        return ((bytes + 1023) / 1024) + " KB";
+    }
+
     public static boolean isValidType(String types, @Nullable String type) {
-        return Arrays.asList(types.toLowerCase().split(",")).contains(StringUtils.lowerCase(type));
+        // 逐项去掉首尾空格、忽略空项：“jpg, png” 里的 png 照样算允许的类型
+        String target = StringUtils.lowerCase(type);
+        return Arrays.stream(types.toLowerCase().split(","))
+                .map(String::trim)
+                .filter(StringUtils::isNotEmpty)
+                .anyMatch(item -> item.equals(target));
+    }
+
+    /**
+     * 后缀在上传黑名单（如 exe、jsp、html）中时拒绝。允许的类型由后台设置，黑名单兜底：允许列表被误加了危险类型时也不放行
+     *
+     * @param blacklist 黑名单，逗号分隔
+     * @param extension 文件后缀
+     */
+    public static void validateNotBlacklisted(String blacklist, @Nullable String extension) {
+        if (StringUtils.isNotEmpty(extension) && isValidType(blacklist, extension)) {
+            throw new Http400Exception("error.upload.extensionBlacklisted", extension);
+        }
     }
 
     private static final DateTimeFormatter DIR_FORMATTER = DateTimeFormatter.ofPattern("/yyyy/MM/");

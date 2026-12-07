@@ -8,6 +8,7 @@ import com.ujcms.common.web.PageUrlResolver;
 import freemarker.core.Environment;
 import freemarker.template.TemplateModel;
 import freemarker.template.TemplateModelException;
+import freemarker.template.TemplateScalarModel;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Sort;
 import org.jspecify.annotations.Nullable;
@@ -15,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
 
 import static com.ujcms.cms.core.support.Frontends.*;
 import static com.ujcms.common.query.QueryUtils.QUERY_PREFIX;
@@ -67,17 +69,28 @@ public class Directives {
         if (StringUtils.isBlank(orderBy)) {
             return Sort.unsorted();
         }
+        // 与 QueryParser 的排序写法一致：逗号后可以有空格；最后一段是 asc / desc（区分大小写）时为方向，
+        // 方向前面、或不是方向时的最后一段是类型（全文检索不用），都不算字段名
         String[] orders = StringUtils.split(orderBy, ',');
         List<Sort.Order> orderList = new ArrayList<>(orders.length);
-        for (String order : orders) {
-            int index = order.indexOf('_');
+        for (String raw : orders) {
+            String order = raw.trim();
+            if (order.isEmpty()) {
+                continue;
+            }
             Sort.Direction direction = Sort.Direction.ASC;
             String property = order;
+            int index = order.lastIndexOf('_');
             if (index != -1) {
-                if ("desc".equalsIgnoreCase(order.substring(index + 1))) {
-                    direction = Sort.Direction.DESC;
-                }
+                String suffix = order.substring(index + 1);
                 property = order.substring(0, index);
+                if ("asc".equals(suffix) || "desc".equals(suffix)) {
+                    direction = "desc".equals(suffix) ? Sort.Direction.DESC : Sort.Direction.ASC;
+                    int typeIndex = property.indexOf('_');
+                    if (typeIndex != -1) {
+                        property = property.substring(0, typeIndex);
+                    }
+                }
             }
             orderList.add(new Sort.Order(direction, property));
         }
@@ -351,6 +364,31 @@ public class Directives {
             }
         }
         return QueryUtils.parseDate(obj);
+    }
+
+    private static final Pattern DATE_ONLY = Pattern.compile("\\d{4}-\\d{1,2}-\\d{1,2}");
+
+    /**
+     * 截止时间，作不含的上界用：只写了日期的（如 {@code 2026-11-19}）含这一天，返回次日零点；写了时刻的照原样
+     */
+    @Nullable
+    public static OffsetDateTime getEndOffsetDateTime(Map<String, ?> params, String name) {
+        OffsetDateTime end = getOffsetDateTime(params, name);
+        return end != null && isDateOnly(params.get(name)) ? end.plusDays(1) : end;
+    }
+
+    private static boolean isDateOnly(@Nullable Object obj) {
+        String text = null;
+        if (obj instanceof TemplateScalarModel scalar) {
+            try {
+                text = scalar.getAsString();
+            } catch (TemplateModelException e) {
+                return false;
+            }
+        } else if (obj instanceof String string) {
+            text = string;
+        }
+        return text != null && DATE_ONLY.matcher(text.trim()).matches();
     }
 
     public static OffsetDateTime getOffsetDateTimeRequired(Map<String, ?> params, String name) {

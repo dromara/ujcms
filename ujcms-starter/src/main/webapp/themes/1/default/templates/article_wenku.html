@@ -1,7 +1,11 @@
 [#include '../layout/theme.html'/]
+[#include '../snippets/jsonld.html'/]
+[#assign pageViewCounted = true/]
 [#escape x as (x)!?html]
 [#-- 第三方声明：工具栏中缩小、放大、适合宽度、全屏四个内联图标基于 Material Symbols（Google，Apache License 2.0）修改；阅读器初始化脚本参照 PDF.js 的 examples/components/simpleviewer 示例（Mozilla Foundation，Apache License 2.0）编写。见主题根目录 THIRD-PARTY-NOTICES.md。 --]
 [#assign extraHead]
+[#-- AIGC 隐式标识（显式标识见正文上方的标签） --]
+[#if article.aiGenerated]<meta name="AIGC" content="true">[/#if]
 [#if article.doc?has_content]<link rel="stylesheet" href="${assets}/vendor/pdfjs-dist/web/pdf_viewer.css?v=${v}">[/#if]
 <style>
   .pdfViewer .page { margin: 8px auto; border: 1px solid #e2e8f0; border-radius: 2px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
@@ -9,8 +13,10 @@
   #pdfFullscreenWrap:fullscreen { height: 100vh !important; background: #f1f5f9; }
 </style>
 <meta property="og:title" content="${article.title}">
-[#if article.image?has_content]<meta property="og:image" content="${article.image}">[/#if]
+[#if article.image?has_content]<meta property="og:image" content="${site.seedAssetUrl(article.image)}">[/#if]
 <meta property="og:type" content="article">
+[@articleJsonLd article/]
+[@breadcrumbJsonLd channel/]
 [/#assign]
 
 [@layout title="${article.title} - ${site.title}" keywords=article.seoKeywords!'' description=article.seoDescription!'' extraHead=extraHead]
@@ -30,6 +36,7 @@
 <div class="max-w-6xl mx-auto px-4 mt-6 space-y-3">
   <h1 class="text-2xl font-bold font-display">${article.title}</h1>
   <div class="flex flex-wrap items-center gap-3 pb-2 border-b border-slate-200 text-sm text-slate-500">
+    [#if article.aiGenerated]<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 text-xs">本文含人工智能生成内容</span>[/#if]
     <span>${format(article.publishDate,'yyyy-MM-dd HH:mm')}</span>
     [#if article.source?has_content]<span>${article.source}</span>[/#if]
     [#if article.author?has_content]<span>${article.author}</span>[/#if]
@@ -69,7 +76,9 @@
             <svg xmlns="http://www.w3.org/2000/svg" class="size-4 inline-block" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m6 17l-4-4l4-4l1.4 1.4L5.825 12H10v2H5.825L7.4 15.6zm12 0l-1.4-1.4L18.175 14H14v-2h4.175L16.6 10.4L18 9l4 4z"/></svg>
           </button>
           <span class="mx-1 h-5 w-px bg-slate-300"></span>
-          <a id="pdfDownload" href="${article.docOrig!article.doc}" download="${article.title}.pdf" target="_blank" rel="noopener" title="下载" class="inline-flex items-center justify-center h-8 px-2 rounded border border-slate-200 hover:bg-slate-100">
+          [#-- 下载的是原文件（Word、Excel、PPT 或 PDF），文件名的扩展名按原文件的取，不能写死 .pdf --]
+          [#assign docFile = article.docOrig!article.doc]
+          <a id="pdfDownload" href="${docFile}" download="${article.title}.${docFile?keep_after_last('.')}" target="_blank" rel="noopener" title="下载" class="inline-flex items-center justify-center h-8 px-2 rounded border border-slate-200 hover:bg-slate-100">
             <span class="size-4 inline-block">[@icon 'download'/]</span>
           </a>
           <button type="button" id="fullscreenToggle" title="全屏" class="inline-flex items-center justify-center h-8 px-2 rounded border border-slate-200 hover:bg-slate-100">

@@ -29,6 +29,30 @@
         <association column="user_id_" javaType="com.ujcms.cms.core.domain.User" property="user" select="com.ujcms.cms.core.mapper.UserMapper.selectRefer" />
         <association column="reply_user_id_" javaType="com.ujcms.cms.core.domain.User" property="replyUser" select="com.ujcms.cms.core.mapper.UserMapper.selectRefer" />
     </resultMap>
+    <!-- 更换 ujcms.data-secret-key 之后的重新加密：只读、只写四个加密列 -->
+    <resultMap id="EncryptedResultMap" type="com.ujcms.cms.ext.domain.MessageBoard">
+        <id column="id_" jdbcType="BIGINT" property="id" />
+        <result column="contact_" jdbcType="VARCHAR" property="contact" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="phone_" jdbcType="VARCHAR" property="phone" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="email_" jdbcType="VARCHAR" property="email" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+        <result column="address_" jdbcType="VARCHAR" property="address" typeHandler="com.ujcms.cms.core.security.Sm4StringTypeHandler" />
+    </resultMap>
+    <select id="listForReencrypt" resultMap="EncryptedResultMap">
+        SELECT t.id_, t.contact_, t.phone_, t.email_, t.address_
+        FROM ujcms_message_board t
+        WHERE t.id_ &gt; #{lastId}
+          AND ((t.contact_ IS NOT NULL AND t.contact_ &lt;&gt; '') OR (t.phone_ IS NOT NULL AND t.phone_ &lt;&gt; '')
+            OR (t.email_ IS NOT NULL AND t.email_ &lt;&gt; '') OR (t.address_ IS NOT NULL AND t.address_ &lt;&gt; ''))
+        ORDER BY t.id_ ASC
+    </select>
+    <update id="updateEncrypted" parameterType="com.ujcms.cms.ext.domain.MessageBoard">
+        update ujcms_message_board
+        set contact_ = #{contact,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            phone_ = #{phone,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            email_ = #{email,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
+            address_ = #{address,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}
+        where id_ = #{id,jdbcType=BIGINT}
+    </update>
     <sql id="selectAllSelect" />
     <sql id="selectAllJoin" />
     <sql id="selectAllWhere" />
@@ -48,6 +72,16 @@
         from ujcms_message_board
         where id_ = #{id,jdbcType=BIGINT}
     </delete>
+    <select id="existsByUserId" resultType="int">
+        select case
+                   when exists(
+                           select *
+                           from ujcms_message_board
+                           where user_id_ = #{userId} or reply_user_id_ = #{userId}
+                       ) then 1
+                   else 0
+                   end as non_zero_exists
+    </select>
     <select id="existsByTypeId" resultType="int">
         select case
                    when exists(

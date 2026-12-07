@@ -20,6 +20,7 @@
     <result column="type_" jdbcType="SMALLINT" property="type" />
     <result column="status_" jdbcType="SMALLINT" property="status" />
     <result column="pwd_must_change_" jdbcType="CHAR" property="pwdMustChange" />
+    <result column="token_version_" jdbcType="INTEGER" property="tokenVersion" />
   </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.core.domain.User">
     <result column="mains_json_" jdbcType="OTHER" property="mainsJson" />
     <result column="clobs_json_" jdbcType="OTHER" property="clobsJson" />
@@ -94,20 +95,24 @@
         SELECT
         <include refid="Column_List" />
         FROM ujcms_user t
-        WHERE t.email_index_ = #{emailIndex}
+        WHERE t.email_index_ IN
+        <foreach collection="emailIndexes" item="index" open="(" separator="," close=")">#{index}</foreach>
     </select>
     <select id="selectByMobile" resultMap="ResultMap">
         SELECT
         <include refid="Column_List" />
         FROM ujcms_user t
-        WHERE t.mobile_index_ = #{mobileIndex}
+        WHERE t.mobile_index_ IN
+        <foreach collection="mobileIndexes" item="index" open="(" separator="," close=")">#{index}</foreach>
     </select>
     <select id="existsByEmailIndex" resultType="int">
         select case
                    when exists(
                            SELECT *
                            FROM ujcms_user
-                           WHERE email_index_ = #{emailIndex} and id_ &lt;&gt; #{excludeId}
+                           WHERE email_index_ IN
+                           <foreach collection="emailIndexes" item="index" open="(" separator="," close=")">#{index}</foreach>
+                             and id_ &lt;&gt; #{excludeId}
                        ) then 1
                    else 0
                    end as non_zero_exists
@@ -117,7 +122,9 @@
                    when exists(
                            SELECT *
                            FROM ujcms_user
-                           WHERE mobile_index_ = #{mobileIndex} and id_ &lt;&gt; #{excludeId}
+                           WHERE mobile_index_ IN
+                           <foreach collection="mobileIndexes" item="index" open="(" separator="," close=")">#{index}</foreach>
+                             and id_ &lt;&gt; #{excludeId}
                        ) then 1
                    else 0
                    end as non_zero_exists
@@ -132,6 +139,28 @@
           )
         ORDER BY t.id_ ASC
     </select>
+    <!-- 更换 ujcms.data-secret-key 之后的重新加密：有手机号或邮箱的都取出来，不看索引列 -->
+    <select id="listForPiiReencrypt" resultMap="PiiBackfillResultMap">
+        SELECT t.id_, t.email_, t.mobile_, t.email_index_, t.mobile_index_
+        FROM ujcms_user t
+        WHERE t.id_ &gt; #{lastId}
+          AND ((t.mobile_ IS NOT NULL AND t.mobile_ &lt;&gt; '') OR (t.email_ IS NOT NULL AND t.email_ &lt;&gt; ''))
+        ORDER BY t.id_ ASC
+    </select>
+    <!-- 令牌版本只由这一条语句改：在库里加一，不经实体回写（通用的 update 不含这一列，免得用请求开始时读到的旧值把它改回去） -->
+    <update id="increaseTokenVersion">
+        update ujcms_user
+        set token_version_ = token_version_ + 1
+        where id_ = #{id,jdbcType=BIGINT}
+    </update>
+    <!-- 登录时把口令的存储值按新的参数重存（口令没有变）：只写这一列，并且只在它还是读出时的那个值时才写，
+         读出之后口令被别处改掉的，不能把旧口令写回去 -->
+    <update id="updateEncodedPassword">
+        update ujcms_user
+        set password_ = #{password,jdbcType=VARCHAR}
+        where id_ = #{id,jdbcType=BIGINT}
+          and password_ = #{expected,jdbcType=VARCHAR}
+    </update>
     <update id="updatePiiIndex">
         update ujcms_user
         set email_ = #{email,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler},
@@ -243,5 +272,5 @@
     insert into ujcms_user (id_, group_id_, org_id_, username_, password_, email_, email_index_, mobile_, mobile_index_, alias_, nickname_, real_name_, gender_, avatar_, password_modified_, rank_, type_, status_, pwd_must_change_, mains_json_, clobs_json_)
     values (#{id,jdbcType=BIGINT}, #{groupId,jdbcType=BIGINT}, #{orgId,jdbcType=BIGINT}, #{username,jdbcType=VARCHAR}, #{password,jdbcType=VARCHAR}, #{email,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}, #{emailIndex,jdbcType=VARCHAR}, #{mobile,jdbcType=VARCHAR,typeHandler=com.ujcms.cms.core.security.Sm4StringTypeHandler}, #{mobileIndex,jdbcType=VARCHAR}, #{alias,jdbcType=VARCHAR}, #{nickname,jdbcType=VARCHAR}, #{realName,jdbcType=VARCHAR}, #{gender,jdbcType=SMALLINT}, #{avatar,jdbcType=VARCHAR}, #{passwordModified,jdbcType=TIMESTAMP}, #{rank,jdbcType=SMALLINT}, #{type,jdbcType=SMALLINT}, #{status,jdbcType=SMALLINT}, #{pwdMustChange,jdbcType=CHAR}, #{mainsJson,jdbcType=OTHER}, #{clobsJson,jdbcType=OTHER})
   </insert><sql id="Column_List">
-    t.id_, t.group_id_, t.org_id_, t.username_, t.password_, t.email_, t.email_index_, t.mobile_, t.mobile_index_, t.alias_, t.nickname_, t.real_name_, t.gender_, t.avatar_, t.password_modified_, t.rank_, t.type_, t.status_, t.pwd_must_change_, t.mains_json_, t.clobs_json_
+    t.id_, t.group_id_, t.org_id_, t.username_, t.password_, t.email_, t.email_index_, t.mobile_, t.mobile_index_, t.alias_, t.nickname_, t.real_name_, t.gender_, t.avatar_, t.password_modified_, t.rank_, t.type_, t.status_, t.pwd_must_change_, t.token_version_, t.mains_json_, t.clobs_json_
   </sql></mapper>

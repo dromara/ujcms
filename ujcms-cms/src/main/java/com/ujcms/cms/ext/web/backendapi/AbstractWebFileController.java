@@ -3,6 +3,7 @@ package com.ujcms.cms.ext.web.backendapi;
 import com.ujcms.cms.core.domain.Config;
 import com.ujcms.cms.core.support.Contexts;
 import com.ujcms.cms.core.support.Props;
+import com.ujcms.common.web.Uploads;
 import com.ujcms.common.file.*;
 import com.ujcms.common.web.Pages;
 import com.ujcms.common.web.PathResolver;
@@ -20,9 +21,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 
@@ -56,6 +57,14 @@ public abstract class AbstractWebFileController {
      * @return 子目录
      */
     protected abstract String getSubDir();
+
+    /**
+     * 没有全局数据权限时，可以操作的文件是否在本站的目录（{@link #getSubDir()}）之内
+     */
+    protected boolean isWithinSubDir(String id) {
+        String subDir = getSubDir();
+        return id.equals(subDir) || id.startsWith(subDir + SLASH);
+    }
 
     public static final String EXCLUDES_CP = "/cp";
     public static final String EXCLUDES_WEB_INF = "/WEB-INF";
@@ -147,19 +156,49 @@ public abstract class AbstractWebFileController {
         if (!ZipUtils.decompressSupport(originalFilename)) {
             throw new Http400Exception("Upload is not a Zip file: " + originalFilename);
         }
+        // 与其它上传一样在服务端检查“文件最大长度”，不只靠浏览器
+        Uploads.validateLimit(Contexts.getCurrentSite().getConfig().getUpload().getFileLimitByte(), file.getSize());
         checkId(parentId);
+        String[] ignoredExtensions = props.getFilesExtensionExcludes().toArray(new String[0]);
+        checkArchiveEntries(file, parentId, ignoredExtensions);
         FileHandler fileHandler = storage.getFileHandler(pathResolver);
-        fileHandler.unzip(file, parentId, props.getFilesExtensionExcludes().toArray(new String[0]));
+        fileHandler.unzip(file, parentId, ignoredExtensions);
         return Responses.ok();
     }
 
+    /**
+     * 压缩包里的每一个条目，按它解出后的位置过一遍与单个文件相同的检查（{@link #checkId}）：只检查解压到哪个目录是不够的，
+     * 条目自己带着路径——解压到根目录的包里放一个 {@code themes/1/default/templates/index.html} 或 {@code cp/…}，
+     * 写进去的就是这里不允许碰的模板目录、控制台目录，或别的站点的目录。先整个检查、再解压：有一个条目不允许，就一个也不解出。
+     * 被忽略的扩展名（{@code ignoredExtensions}）解压时本来就跳过，不在检查之列
+     */
+    private void checkArchiveEntries(MultipartFile file, String parentId, String[] ignoredExtensions) {
+        List<String> entryNames;
+        try (InputStream in = file.getInputStream()) {
+            entryNames = ZipUtils.listEntries(in, ZipUtils.Limits.UNTRUSTED, ignoredExtensions);
+        } catch (IOException e) {
+            throw new Http400Exception("Cannot read the archive: " + file.getOriginalFilename());
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            // 条目过多、过大，条目名称越出目标目录，或压缩包损坏：是这个压缩包的问题，不是服务器错误
+            throw new Http400Exception("Archive rejected: " + e.getMessage());
+        }
+        for (String entryName : entryNames) {
+            try {
+                checkId(UrlBuilder.of(parentId).appendPath(entryName).toString());
+            } catch (Http403Exception e) {
+                // 不允许的是压缩包里的这个条目，不是操作人的权限：按压缩包被拒绝报 400，不报“没有权限”
+                throw new Http400Exception("Archive rejected: entry " + entryName + " — " + e.getMessage());
+            }
+        }
+    }
+
     protected void downloadZip(WebFileDownloadParams params, Config.Storage storage,
-                               HttpServletRequest request, HttpServletResponse response) throws IOException {
+                               HttpServletResponse response) throws IOException {
         checkFilesManagementEnabled();
         checkId(params.dir);
         checkName(params.names);
         FileHandler fileHandler = storage.getFileHandler(pathResolver);
-        Servlets.setAttachmentHeader(request, response, "downloads.zip");
+        Servlets.setAttachmentHeader(response, "downloads.zip");
         try (OutputStream out = response.getOutputStream()) {
             fileHandler.zip(params.dir, params.names, out);
         }
@@ -222,8 +261,7 @@ public abstract class AbstractWebFileController {
             if (FilesEx.containsDir(id, getExcludes().toArray(new String[0]))) {
                 throw new Http403Exception("Web file forbidden: " + id);
             }
-            boolean isSubDir = id.equals(getSubDir()) || id.startsWith(getSubDir() + SLASH);
-            if (!globalPermission && !isSubDir) {
+            if (!globalPermission && !isWithinSubDir(id)) {
                 throw new Http403Exception("Web file sub dir forbidden: " + id);
             }
         }

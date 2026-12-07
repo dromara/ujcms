@@ -14,7 +14,12 @@
   [@FormTypeList limit=(settings.limit)!2; formTypeList]
   <ul class="space-y-2">
     [#list formTypeList as bean]
+      [#-- 前台可浏览、又有列表模板的才进列表页；否则（列表页会答 400 / 404）直接进提交页 --]
+      [#if (bean.viewable!false) && (bean.listTemplate)?has_content]
       <li><a href="${dy}/form-list/${bean.id?c}" class="cm-link text-sm">${bean.name}</a></li>
+      [#else]
+      <li><a href="${dy}/form-create/${bean.id?c}" class="cm-link text-sm">${bean.name}</a></li>
+      [/#if]
     [/#list]
   </ul>
   [/@FormTypeList]

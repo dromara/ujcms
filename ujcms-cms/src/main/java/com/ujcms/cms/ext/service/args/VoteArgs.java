@@ -35,13 +35,15 @@ public class VoteArgs extends BaseQueryArgs {
         if (withinDate != null) {
             OffsetDateTime now = OffsetDateTime.now();
             if (withinDate) {
+                // 已开始（没有开始日期即不限）且未结束（没有结束日期即不限）
                 queryMap.put("IsNull_0start_startDate_DateTime", null);
-                queryMap.put("GE_0start_startDate_DateTime", now);
+                queryMap.put("LE_0start_startDate_DateTime", now);
                 queryMap.put("IsNull_0end_endDate_DateTime", null);
-                queryMap.put("LE_0end_endDate_DateTime", now);
+                queryMap.put("GT_0end_endDate_DateTime", now);
             } else {
-                queryMap.put("LT_startDate_DateTime", now);
-                queryMap.put("GT_endDate_DateTime", now);
+                // 还没开始，或已经结束（服务端 OR 组，0 开头）
+                queryMap.put("GT_0out_startDate_DateTime", now);
+                queryMap.put("LE_0out_endDate_DateTime", now);
             }
         }
         return this;

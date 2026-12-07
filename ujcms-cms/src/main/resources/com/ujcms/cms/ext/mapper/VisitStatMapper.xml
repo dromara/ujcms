@@ -12,6 +12,7 @@
     <result column="duration_" jdbcType="INTEGER" property="duration" />
     <result column="date_string_" jdbcType="CHAR" property="dateString" />
     <result column="type_" jdbcType="SMALLINT" property="type" />
+    <result column="visit_count_" jdbcType="BIGINT" property="visitCount" />
   </resultMap><resultMap extends="BaseResultMap" id="ResultMapWithBLOBs" type="com.ujcms.cms.ext.domain.VisitStat" />
     <resultMap extends="ResultMapWithBLOBs" id="ResultMap" type="com.ujcms.cms.ext.domain.VisitStat" />
 
@@ -22,7 +23,8 @@
                SUM(t.ip_count_)     AS ip_count_,
                SUM(t.nv_count_)     AS nv_count_,
                SUM(t.bounce_count_) AS bounce_count_,
-               SUM(t.duration_)     AS duration_
+               SUM(t.duration_)     AS duration_,
+               SUM(t.visit_count_)  AS visit_count_
         FROM ujcms_visit_stat t
         WHERE t.site_id_ = #{siteId}
           AND t.type_ = #{type}
@@ -37,13 +39,13 @@
     </select>
 
     <insert id="insertBatch">
-        insert into ujcms_visit_stat (id_, site_id_, name_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_, duration_, date_string_, type_)
+        insert into ujcms_visit_stat (id_, site_id_, name_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_, duration_, date_string_, type_, visit_count_)
         values
         <foreach collection="list" item="item" separator=",">
             (#{item.id,jdbcType=BIGINT}, #{item.siteId,jdbcType=BIGINT}, #{item.name,jdbcType=VARCHAR},
              #{item.pvCount,jdbcType=BIGINT}, #{item.uvCount,jdbcType=BIGINT}, #{item.ipCount,jdbcType=BIGINT},
              #{item.nvCount,jdbcType=BIGINT}, #{item.bounceCount,jdbcType=INTEGER}, #{item.duration,jdbcType=INTEGER},
-             #{item.dateString,jdbcType=CHAR}, #{item.type,jdbcType=SMALLINT})
+             #{item.dateString,jdbcType=CHAR}, #{item.type,jdbcType=SMALLINT}, #{item.visitCount,jdbcType=BIGINT})
         </foreach>
     </insert>
     <delete id="deleteBeforeDateString">
@@ -92,7 +94,8 @@
       bounce_count_ = #{bounceCount,jdbcType=INTEGER},
       duration_ = #{duration,jdbcType=INTEGER},
       date_string_ = #{dateString,jdbcType=CHAR},
-      type_ = #{type,jdbcType=SMALLINT}
+      type_ = #{type,jdbcType=SMALLINT},
+      visit_count_ = #{visitCount,jdbcType=BIGINT}
     where id_ = #{id,jdbcType=BIGINT}
   </update><update id="updateBase" parameterType="com.ujcms.cms.ext.domain.VisitStat">
     update ujcms_visit_stat
@@ -105,11 +108,12 @@
       bounce_count_ = #{bounceCount,jdbcType=INTEGER},
       duration_ = #{duration,jdbcType=INTEGER},
       date_string_ = #{dateString,jdbcType=CHAR},
-      type_ = #{type,jdbcType=SMALLINT}
+      type_ = #{type,jdbcType=SMALLINT},
+      visit_count_ = #{visitCount,jdbcType=BIGINT}
     where id_ = #{id,jdbcType=BIGINT}
   </update><insert id="insert" parameterType="com.ujcms.cms.ext.domain.VisitStat">
-    insert into ujcms_visit_stat (id_, site_id_, name_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_, duration_, date_string_, type_)
-    values (#{id,jdbcType=BIGINT}, #{siteId,jdbcType=BIGINT}, #{name,jdbcType=VARCHAR}, #{pvCount,jdbcType=BIGINT}, #{uvCount,jdbcType=BIGINT}, #{ipCount,jdbcType=BIGINT}, #{nvCount,jdbcType=BIGINT}, #{bounceCount,jdbcType=INTEGER}, #{duration,jdbcType=INTEGER}, #{dateString,jdbcType=CHAR}, #{type,jdbcType=SMALLINT})
+    insert into ujcms_visit_stat (id_, site_id_, name_, pv_count_, uv_count_, ip_count_, nv_count_, bounce_count_, duration_, date_string_, type_, visit_count_)
+    values (#{id,jdbcType=BIGINT}, #{siteId,jdbcType=BIGINT}, #{name,jdbcType=VARCHAR}, #{pvCount,jdbcType=BIGINT}, #{uvCount,jdbcType=BIGINT}, #{ipCount,jdbcType=BIGINT}, #{nvCount,jdbcType=BIGINT}, #{bounceCount,jdbcType=INTEGER}, #{duration,jdbcType=INTEGER}, #{dateString,jdbcType=CHAR}, #{type,jdbcType=SMALLINT}, #{visitCount,jdbcType=BIGINT})
   </insert><sql id="Column_List">
-    t.id_, t.site_id_, t.name_, t.pv_count_, t.uv_count_, t.ip_count_, t.nv_count_, t.bounce_count_, t.duration_, t.date_string_, t.type_
+    t.id_, t.site_id_, t.name_, t.pv_count_, t.uv_count_, t.ip_count_, t.nv_count_, t.bounce_count_, t.duration_, t.date_string_, t.type_, t.visit_count_
   </sql></mapper>

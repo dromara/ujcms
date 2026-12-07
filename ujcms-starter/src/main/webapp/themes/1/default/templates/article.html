@@ -1,4 +1,5 @@
 [#include '../layout/theme.html'/]
+[#assign pageViewCounted = true/]
 [#include '../snippets/jsonld.html'/]
 [#escape x as (x)!?html]
 [#--
@@ -13,6 +14,8 @@
 [/#if]
 
 [#assign extraHead]
+[#-- AIGC 隐式标识（显式标识见正文上方的标签） --]
+[#if article.aiGenerated]<meta name="AIGC" content="true">[/#if]
 <link rel="stylesheet" href="${assets}/js/photoswipe/photoswipe.css">
 <style>
   .article-body img { max-width: 100%; height: auto; cursor: zoom-in; }
@@ -82,13 +85,15 @@
       </div>
     [/#if]
 
-    [#-- Meta row + 收藏/关注 toggles（匿名点击提示登录；exists 探针对匿名恒 false，不会 401） --]
+    [#-- Meta row + 收藏/关注 toggles（匿名点击提示登录；exists 探针对匿名恒 false，不会 401）。
+         登录状态在浏览器里问（currentMember）：静态页按游客生成，user 恒为空 --]
     <div class="flex flex-wrap items-center gap-3 pb-2 border-b border-slate-200 text-sm text-slate-500"
       x-data="{
         loggedIn: [#if user??]true[#else]false[/#if],
         favorited: false, favorites: '',
         followed: false,
         async init() {
+          window.currentMember().then(m => { this.loggedIn = !!m; });
           try {
             const d = await window.request('GET', '${api}/article/buffer/${article.id?c}');
             if (d && d.favorites != null) this.favorites = String(d.favorites);
@@ -97,7 +102,7 @@
           try { this.followed = (await window.request('GET', '${api}/follow/exists?articleId=${article.id?c}')) === true; } catch (e) { /* 静默 */ }
         },
         async toggleFavorite() {
-          if (!this.loggedIn) { window.displayAlert('请登录后收藏！'); return; }
+          if (!this.loggedIn && !(await window.currentMember())) { window.displayAlert('请登录后收藏！'); return; }
           try {
             await window.fetchCsrf();
             const total = this.favorited
@@ -109,7 +114,7 @@
           } catch (e) { window.displayAlert(e.message || '操作失败'); }
         },
         async toggleFollow() {
-          if (!this.loggedIn) { window.displayAlert('请登录后关注！'); return; }
+          if (!this.loggedIn && !(await window.currentMember())) { window.displayAlert('请登录后关注！'); return; }
           try {
             await window.fetchCsrf();
             if (this.followed) await window.request('DELETE', '${api}/follow?articleId=${article.id?c}');
@@ -120,6 +125,7 @@
         }
       }"
     >
+      [#if article.aiGenerated]<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 text-xs">本文含人工智能生成内容</span>[/#if]
       <span>${format(article.publishDate,'yyyy-MM-dd HH:mm')}</span>
       [#if article.source?has_content]<span>${article.source}</span>[/#if]
       [#if article.author?has_content]<span>${article.author}</span>[/#if]
@@ -163,7 +169,7 @@
           [#-- 按原始宽高比显示：横图占满栏宽，竖图限高居中，两侧留浅灰底 --]
           <figure>
             <div class="rounded bg-slate-100">
-              <img src="${image.url}" alt="${image.description}" class="mx-auto max-w-full max-h-[85vh] w-auto h-auto rounded gallery-img">
+              <img src="${site.seedAssetUrl(image.url)}" alt="${image.description}" class="mx-auto max-w-full max-h-[85vh] w-auto h-auto rounded gallery-img">
             </div>
             <figcaption class="mt-1 text-sm text-slate-500"><strong>${image_index+1}</strong>/${article.imageList?size} ${image.description}</figcaption>
           </figure>
@@ -224,11 +230,12 @@
         items: [], page: 1, totalPages: 1, total: null, loading: false,
         text: '', cap: null,
         submitting: false,
-        [#if user??]
+        [#-- 当前会员：动态页先用渲染时的 user，静态页（恒按游客生成）由 currentMember 在浏览器里补上 --]
+        member: [#if user??]{ username: '${user.username?js_string}' }[#else]null[/#if],
+        memberChecked: [#if user??]true[#else]false[/#if],
         mentionOpen: false, friendNames: null,
         commentUsernames: [],
-        [/#if]
-        [#if user?? && site.comment.imageEnabled]
+        [#if site.comment.imageEnabled]
         images: [], imageMaxCount: ${site.comment.imageMaxCount},
         [/#if]
         userName(bean) {
@@ -236,6 +243,9 @@
           return (isMember && (bean.user.nickname || bean.user.username)) || '匿名网友';
         },
         isMember(bean) { return bean.user && String(bean.user.id) !== '0'; },
+        checkMember() {
+          window.currentMember().then(m => { if (m) this.member = m; this.memberChecked = true; });
+        },
         async load(page) {
           if (this.loading) return;
           this.loading = true;
@@ -244,25 +254,22 @@
             if (page === 1) this.items = [];
             const content = (d && d.content) || [];
             this.items.push(...content);
-            [#if user??]
             content.forEach(b => {
               if (this.isMember(b) && b.user.username && !this.commentUsernames.includes(b.user.username)) {
                 this.commentUsernames.push(b.user.username);
               }
             });
-            [/#if]
             this.total = d.page ? String(d.page.totalElements) : null;
             this.page = page;
             this.totalPages = Number((d.page || {}).totalPages || 1);
           } catch (e) { /* 静默 */ } finally { this.loading = false; }
         },
         initCaptcha() {
-          // 人机验证组件（${ctx}/static/captcha.js，用法见 docs/guide/captcha.zh.md）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；
+          // 人机验证组件（${ctx}/static/captcha.js，用法见 https://docs.ujcms.com/ops/captcha.html）：带 scope 时先问服务端是否需要可见验证，不需要时静默做工作量证明；
           // 弹层模式，需要时点击“发表评论”才弹出题目。评论框首次聚焦时才挂载：文章页的读者多数不评论，不为每次浏览探测、算题
           if (this.cap) return;
           this.cap = window.UjcmsCaptcha.mount(this.$refs.captcha, { api: '${api}', scope: 'comment', popup: true });
         },
-        [#if user??]
         async toggleMention() {
           if (this.mentionOpen) { this.mentionOpen = false; return; }
           if (this.friendNames === null) {
@@ -281,7 +288,7 @@
         get mentionNames() {
           const names = (this.friendNames || []).slice();
           this.commentUsernames.forEach(n => {
-            if (n !== '${user.username?js_string}' && !names.includes(n)) names.push(n);
+            if (n !== (this.member && this.member.username) && !names.includes(n)) names.push(n);
           });
           return names;
         },
@@ -290,8 +297,7 @@
           this.mentionOpen = false;
           this.$refs.commentText && this.$refs.commentText.focus();
         },
-        [/#if]
-        [#if user?? && site.comment.imageEnabled]
+        [#if site.comment.imageEnabled]
         async pickImages(event) {
           let files = Array.from(event.target.files || []);
           event.target.value = '';
@@ -306,13 +312,20 @@
               if (this.images.length >= this.imageMaxCount) break;
               const formData = new FormData();
               formData.append('file', file);
+              // 按文章所在站点检查评论图片设置、记附件归属
+              formData.append('siteId', '${site.id?c}');
               // 图片上传为 multipart，不能走 JSON 版 window.request
               const res = await fetch('${api}/upload/image-upload', {
                 method: 'POST', credentials: 'include',
                 headers: { [csrf.headerName]: csrf.token },
                 body: formData,
               });
-              if (!res.ok) throw new Error('上传失败');
+              if (!res.ok) {
+                // 服务器给出原因（当日张数已满、文件太大、类型不允许、本站关闭了评论图片……）就照原因提示
+                let reason = '';
+                try { reason = ((await res.json()) || {}).message || ''; } catch (e) { /* 不是 JSON（如代理的错误页） */ }
+                throw new Error(reason || '上传失败');
+              }
               const d = await res.json();
               if (d && d.url) this.images.push(d.url);
             }
@@ -331,7 +344,7 @@
             const body = {
               articleId: '${article.id?c}',
               text: text,
-              [#if user?? && site.comment.imageEnabled]
+              [#if site.comment.imageEnabled]
               images: this.images,
               [/#if]
               captcha: answer.captcha, captchaToken: answer.captchaToken,
@@ -340,7 +353,7 @@
             const data = await window.request('POST', '${api}/comment', body);
             if (data && data.status === 0) {
               this.text = '';
-              [#if user?? && site.comment.imageEnabled]
+              [#if site.comment.imageEnabled]
               this.images = [];
               [/#if]
               this.cap.refresh();
@@ -360,18 +373,17 @@
           } finally { this.submitting = false; }
         }
       }"
-      x-init="load(1)"
+      x-init="load(1); checkMember()"
     >
       <h2 class="flex items-baseline gap-2 pb-2 border-b border-slate-200 font-semibold">
         <span>评论</span>
         <span class="text-sm text-slate-500 font-normal" x-show="total !== null" x-text="'(' + total + ')'"></span>
       </h2>
 
-      [#if user?? || !site.comment.loginRequired]
-      <form @submit.prevent="submit" class="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-3">
-        [#if user??]
-        [#-- @好友：首次点击加载好友列表，与已加载评论的用户名合并 --]
-        <div class="relative" @click.outside="mentionOpen = false">
+      [#-- 要求登录才能评论时，会员看到评论框、游客看到登录提示；登录状态在浏览器里判断（静态页按游客生成） --]
+      <form @submit.prevent="submit"[#if site.comment.loginRequired] x-show="member" x-cloak[/#if] class="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-3">
+        [#-- @好友（会员）：首次点击加载好友列表，与已加载评论的用户名合并 --]
+        <div x-show="member" x-cloak class="relative" @click.outside="mentionOpen = false">
           <button type="button" @click="toggleMention()" :aria-expanded="mentionOpen"
                   class="px-2.5 py-1 rounded border border-slate-300 text-sm text-slate-600 hover:bg-white">@ 好友</button>
           <div x-show="mentionOpen" x-cloak
@@ -383,14 +395,13 @@
             </template>
           </div>
         </div>
-        [/#if]
 
         <label for="commentText" class="sr-only">发表评论</label>
         <textarea id="commentText" x-ref="commentText" rows="3" maxlength="2000" required x-model="text"
                   @focus.once="initCaptcha()" placeholder="发表评论"
                   class="block w-full rounded-md border border-slate-300 px-3 py-2.5 text-base sm:text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"></textarea>
 
-        [#if user?? && site.comment.imageEnabled]
+        [#if site.comment.imageEnabled]
         <div x-show="images.length > 0" class="flex flex-wrap gap-2">
           <template x-for="(url, index) in images" :key="url">
             <span class="relative">
@@ -408,8 +419,8 @@
           [#-- 人机验证宿主：挂载前与答题前为空（主题样式折叠空宿主），答完在同一行显示“已验证” --]
           <div x-ref="captcha" data-captcha></div>
           <input type="text" name="website" x-ref="hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-          [#if user?? && site.comment.imageEnabled]
-          <button type="button" @click="$refs.commentImageInput.click()"
+          [#if site.comment.imageEnabled]
+          <button type="button" x-show="member" x-cloak @click="$refs.commentImageInput.click()"
                   class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 text-sm text-slate-600 hover:bg-white">
             <span class="size-4 inline-block">[@icon 'image-outline'/]</span>
             <span>添加图片</span>
@@ -420,8 +431,8 @@
                   class="ml-auto px-4 py-1.5 rounded-md bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 disabled:opacity-60">发表评论</button>
         </div>
       </form>
-      [#else]
-      <p class="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-4 text-sm text-slate-500">
+      [#if site.comment.loginRequired]
+      <p x-show="memberChecked && !member" x-cloak class="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-4 text-sm text-slate-500">
         请<a href="${def}/login" class="cm-link">登录</a>后发表评论
       </p>
       [/#if]

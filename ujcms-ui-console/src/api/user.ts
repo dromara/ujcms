@@ -29,8 +29,7 @@ export const queryRoleArticlePermissions = async (roleId: string, siteId?: strin
   (await axios.get('/backend/core/role/article-permissions', { params: { roleId, siteId } })).data;
 export const queryRoleChannelPermissions = async (roleId: string, siteId?: string): Promise<any> =>
   (await axios.get('/backend/core/role/channel-permissions', { params: { roleId, siteId } })).data;
-export const queryRoleOrgPermissions = async (roleId: string, siteId?: string): Promise<any> =>
-  (await axios.get('/backend/core/role/org-permissions', { params: { roleId, siteId } })).data;
+export const queryRoleOrgPermissions = async (roleId: string): Promise<any> => (await axios.get('/backend/core/role/org-permissions', { params: { roleId } })).data;
 export const roleScopeNotAllowed = async (scope: number, roleId: string): Promise<any> =>
   (await axios.get('/backend/core/role/scope-not-allowed', { params: { scope, roleId } })).data;
 
@@ -51,8 +50,14 @@ export const createUser = async (data: Record<string, any>): Promise<any> => (aw
 export const updateUser = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/user?_method=put', data)).data;
 export const updateUserPermission = async (data: Record<string, any>): Promise<any> => (await axios.post('/backend/core/user/permission?_method=put', data)).data;
 export const updateUserPassword = async (id: string, password: string): Promise<any> => (await axios.post('/backend/core/user/password?_method=put', { id, password })).data;
+// 重置动态口令：删除账号登记的验证器，result 为是否确有登记
+export const resetUserTotp = async (id: string): Promise<any> => (await axios.post('/backend/core/user/totp-reset?_method=put', { id })).data;
 export const updateUserStatus = async (ids: string[], status: number): Promise<any> => (await axios.post('/backend/core/user/status?_method=put', { ids, status })).data;
 export const deleteUser = async (data: string[]): Promise<any> => (await axios.post('/backend/core/user?_method=delete', data)).data;
+
+// 在线会话：仍然有效的登录（控制台和应用），以及强制下线
+export const queryLoginSessionPage = async (params?: Record<string, any>): Promise<any> => (await axios.get('/backend/core/login-session', { params })).data;
+export const deleteLoginSession = async (data: string[]): Promise<any> => (await axios.post('/backend/core/login-session?_method=delete', data)).data;
 export const usernameExist = async (username?: string): Promise<any> => (await axios.get('/backend/core/user/username-exist', { params: { username } })).data;
 export const emailExist = async (email?: string): Promise<any> => (await axios.get('/backend/core/user/email-exist', { params: { email } })).data;
 export const mobileExist = async (mobile?: string): Promise<any> => (await axios.get('/backend/core/user/mobile-exist', { params: { mobile } })).data;

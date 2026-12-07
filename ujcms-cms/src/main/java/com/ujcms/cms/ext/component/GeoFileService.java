@@ -1,5 +1,6 @@
 package com.ujcms.cms.ext.component;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
 import com.ujcms.cms.core.domain.Channel;
 import com.ujcms.cms.core.domain.Site;
@@ -15,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -32,13 +34,15 @@ public class GeoFileService {
     private final ArticleService articleService;
     private final SiteService siteService;
     private final MessageSource messageSource;
+    private final BrowsePermission browsePermission;
 
     public GeoFileService(ChannelService channelService, ArticleService articleService, SiteService siteService,
-                          MessageSource messageSource) {
+                          MessageSource messageSource, BrowsePermission browsePermission) {
         this.channelService = channelService;
         this.articleService = articleService;
         this.siteService = siteService;
         this.messageSource = messageSource;
+        this.browsePermission = browsePermission;
     }
 
     /**
@@ -59,7 +63,9 @@ public class GeoFileService {
         if (!channels.isEmpty()) {
             buff.append("\n## ").append(message("geo.llms.channels", "栏目", locale)).append('\n');
             for (Channel channel : channels) {
-                if (channel.isLink()) {
+                // llms.txt 对所有人公开：游客浏览不了的栏目不列（与站点地图一致），也不公开它的 SEO 描述
+                if (channel.isLink() || !browsePermission.permits(browsePermission.anonymousGroup(), site.getId(),
+                        channel.getId())) {
                     continue;
                 }
                 channel.setSite(site);
@@ -78,14 +84,13 @@ public class GeoFileService {
             if (channelIds != null && !channelIds.isEmpty()) {
                 args.channelAncestorIds(channelIds);
             }
+            // llms.txt 对所有人公开：只列游客能浏览的栏目里的文章
+            browsePermission.restrict(args, browsePermission.anonymousGroup());
             args.getQueryMap().put(QueryParser.ORDER_BY, "publishDate_desc");
-            List<Article> articles = articleService.selectList(args, 0, articleCount);
+            List<Article> articles = latestNonLinkArticles(args, articleCount);
             if (!articles.isEmpty()) {
                 buff.append("\n## ").append(message("geo.llms.latestArticles", "最新文章", locale)).append('\n');
                 for (Article article : articles) {
-                    if (article.isLink()) {
-                        continue;
-                    }
                     article.setSite(site);
                     buff.append("- [").append(article.getTitle()).append("](")
                             .append(article.getFullUrl()).append(")\n");
@@ -133,6 +138,27 @@ public class GeoFileService {
     static boolean hasSitemapLine(@Nullable String text) {
         return text != null && SITEMAP_LINE.matcher(text).find();
     }
+
+    /**
+     * 最新的 count 篇非转向链接文章：转向链接的文章不列，但也不占条数，往后再取补足（最多多翻 {@code MAX_PAGES} 批）
+     */
+    private List<Article> latestNonLinkArticles(ArticleArgs args, int count) {
+        List<Article> result = new ArrayList<>(count);
+        for (int page = 0; page < MAX_PAGES && result.size() < count; page++) {
+            List<Article> batch = articleService.selectList(args, page * count, count);
+            for (Article article : batch) {
+                if (!article.isLink() && result.size() < count) {
+                    result.add(article);
+                }
+            }
+            if (batch.size() < count) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    private static final int MAX_PAGES = 10;
 
     private List<Channel> listChannels(Site site, @Nullable List<Long> channelIds) {
         if (channelIds != null && !channelIds.isEmpty()) {

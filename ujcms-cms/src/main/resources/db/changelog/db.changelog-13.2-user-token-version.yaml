@@ -1,0 +1,18 @@
+databaseChangeLog:
+  # 令牌版本：访问令牌、刷新令牌里带着签发时的版本号，退出登录、修改或重置密码时加一，此前签发给这个账号的令牌随即失效。
+  # 用计数而不是时间：不受集群各节点时钟偏差影响，同一秒内的“改密后立刻登录”也不会误判。
+  # 升级前签发的令牌没有版本号，按 0 处理，升级后仍然可用，直到这个账号第一次退出或改密。
+  - changeSet:
+      id: 13.2-user-token-version
+      author: PONY
+      changes:
+        - addColumn:
+            tableName: ujcms_user
+            columns:
+              - column:
+                  constraints:
+                    nullable: false
+                  defaultValueNumeric: 0
+                  name: token_version_
+                  remarks: 令牌版本(退出登录、修改密码时加一，此前签发的令牌失效)
+                  type: INT

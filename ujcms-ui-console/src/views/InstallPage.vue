@@ -31,9 +31,13 @@ const step = ref<number>(0);
 const loading = ref<boolean>(false);
 const error = ref<string>();
 const notReady = ref<boolean>(false);
-const templateStorageWarning = ref<string>();
+// 模板加载路径与模板存储路径不一致：{ loaderPaths, storagePath }
+const templateStorageWarning = ref<{ loaderPaths: string[]; storagePath: string }>();
+const templateStorageDetail = (warning: { loaderPaths: string[]; storagePath: string }): string =>
+  t('install.warning.templateStorage.detail', { loaderPaths: warning.loaderPaths.join(t('punct.enum')), storagePath: warning.storagePath });
 // 令牌文件绝对路径（D49）：后端把随机令牌同时写入 WEB-INF/install-token.txt；预设令牌或写入失败时为空
 const tokenFile = ref<string>();
+const tokenPreset = ref<boolean>(false);
 
 const tokenForm = ref<any>();
 const siteForm = ref<any>();
@@ -69,7 +73,7 @@ const themeLabel = computed<string>(() => {
     case 'upload':
       return uploadFile.value?.name ?? '';
     default:
-      return themeOptions.value?.currentTheme ? `${t('install.theme.source.bundled')} (${themeOptions.value.currentTheme})` : t('install.theme.source.bundled');
+      return themeOptions.value?.currentTheme ? t('install.recap.theme.bundledNamed', { theme: themeOptions.value.currentTheme }) : t('install.recap.theme.bundled');
   }
 });
 const recap = computed<{ label: string; value: string }[]>(() => {
@@ -87,7 +91,11 @@ const recap = computed<{ label: string; value: string }[]>(() => {
   return items;
 });
 
-onMounted(async () => {
+// 读取安装状态。只有 NOT_INSTALLED 才是“系统核心尚未就绪”；请求本身失败（断网、代理拦截、5xx、
+// 另一人刚装完的 401）另行说明，可以重试
+const stateError = ref<string>();
+const loadState = async () => {
+  stateError.value = undefined;
   try {
     const state = await queryInstallState();
     if (state.installed) {
@@ -106,16 +114,26 @@ onMounted(async () => {
     }
     templateStorageWarning.value = state.templateStorageWarning ?? undefined;
     tokenFile.value = state.tokenFile ?? undefined;
-  } catch {
-    notReady.value = true;
+    tokenPreset.value = state.tokenPreset === true;
+  } catch (e: any) {
+    stateError.value = t('install.stateError', { status: e?.response?.status ?? t('error.network') });
   }
-});
+};
+onMounted(loadState);
 
 const withLoading = async (fn: () => Promise<void>) => {
   loading.value = true;
   error.value = undefined;
   try {
     await fn();
+  } catch (e: any) {
+    if (e?.response?.status !== 401) {
+      throw e;
+    }
+    // 程序重启后令牌换了新的：回到令牌这一步说明原因；已保存的步骤不丢，填过的内容也还在
+    token.value = '';
+    step.value = 0;
+    error.value = t('install.token.expired');
   } finally {
     loading.value = false;
   }
@@ -126,7 +144,17 @@ const handleToken = () => {
     if (!valid) return;
     await withLoading(async () => {
       try {
-        await verifyInstallToken(token.value);
+        const result = await verifyInstallToken(token.value);
+        // 中断后续装：已保存的站点地址、管理员用户名照旧预填，不按请求和初值覆盖
+        const saved = result?.saved;
+        if (saved?.domain) {
+          site.value.protocol = saved.protocol ?? site.value.protocol;
+          site.value.domain = saved.domain;
+          site.value.port = saved.port ?? undefined;
+        }
+        if (saved?.adminUsername) {
+          admin.value.username = saved.adminUsername;
+        }
         step.value = 1;
       } catch {
         error.value = t('install.token.invalid');
@@ -234,6 +262,12 @@ const handleToLogin = () => {
     <div class="mx-auto bg-white rounded shadow p-6 md:max-w-xl">
       <h4 class="mb-4 text-xl font-bold text-center">{{ $t('install.title') }}</h4>
       <el-alert v-if="notReady" :title="$t('install.notReady')" type="error" class="mb-3" :closable="false" show-icon />
+      <template v-else-if="stateError">
+        <el-alert :title="stateError" type="error" class="mb-3" :closable="false" show-icon />
+        <div class="text-center">
+          <el-button type="primary" @click="loadState">{{ $t('install.retry') }}</el-button>
+        </div>
+      </template>
       <template v-else>
         <el-steps :active="step" finish-status="success" align-center class="mb-6">
           <el-step :title="$t('install.step.token')" />
@@ -246,7 +280,7 @@ const handleToLogin = () => {
         <el-alert
           v-if="templateStorageWarning"
           :title="$t('install.warning.templateStorage')"
-          :description="templateStorageWarning"
+          :description="templateStorageDetail(templateStorageWarning)"
           type="warning"
           class="mb-3"
           :closable="false"
@@ -262,10 +296,12 @@ const handleToLogin = () => {
         </div>
 
         <el-form v-if="step === 0" ref="tokenForm" :model="{ token }" @submit.prevent>
-          <p class="mb-3 text-sm text-gray-secondary">{{ $t('install.token.tip') }}</p>
+          <p class="mb-3 text-sm text-gray-secondary">
+            {{ tokenPreset ? $t('install.token.presetTip') : $t('install.token.tip') }}
+          </p>
           <p v-if="tokenFile" class="mb-3 text-sm text-gray-secondary">
             {{ $t('install.token.file') }}
-            <code class="break-all select-all">{{ tokenFile }}</code>
+            <code class="block mt-1 break-all select-all">{{ tokenFile }}</code>
           </p>
           <el-form-item prop="token" :rules="[{ required: true, message: () => $t('v.required') }]">
             <el-input v-model="token" name="token" maxlength="64" :placeholder="$t('install.token')" :prefix-icon="Key" />
@@ -286,7 +322,7 @@ const handleToLogin = () => {
             </el-select>
           </el-form-item>
           <el-form-item :label="$t('install.domain')" prop="domain" :rules="[{ required: true, message: () => $t('v.required') }]">
-            <el-input v-model="site.domain" maxlength="100" />
+            <el-input v-model="site.domain" maxlength="50" />
           </el-form-item>
           <el-form-item :label="$t('install.port')" prop="port" :rules="{ type: 'number', min: 1, max: 65535, message: () => $t('v.range', { min: 1, max: 65535 }) }">
             <el-input v-model.number="site.port" />
@@ -299,7 +335,7 @@ const handleToLogin = () => {
 
         <el-form v-if="step === 2" ref="adminForm" :model="admin" label-width="120px" @submit.prevent>
           <el-form-item :label="$t('install.username')" prop="username" :rules="[{ required: true, message: () => $t('v.required') }]">
-            <el-input v-model="admin.username" maxlength="50" :prefix-icon="User" />
+            <el-input v-model="admin.username" maxlength="30" :prefix-icon="User" />
           </el-form-item>
           <el-form-item :label="$t('install.password')" prop="password" :rules="[{ required: true, message: () => $t('v.required') }]">
             <el-input v-model="admin.password" type="password" maxlength="64" :prefix-icon="Lock" show-password />
@@ -341,7 +377,7 @@ const handleToLogin = () => {
                   <el-option
                     v-for="pkg in themeOptions?.library ?? []"
                     :key="`${pkg.name}@${pkg.version}`"
-                    :label="`${pkg.name}@${pkg.version} (${pkg.source})`"
+                    :label="$t('install.theme.packageOption', { name: pkg.name, version: pkg.version, source: $t(`themePackage.source.${pkg.source}`) })"
                     :value="`${pkg.name}@${pkg.version}`"
                   />
                 </el-select>
@@ -390,7 +426,15 @@ const handleToLogin = () => {
                 <el-descriptions-item v-for="item in recap" :key="item.label" :label="item.label">{{ item.value }}</el-descriptions-item>
               </el-descriptions>
               <p v-if="seedSummary" class="mb-4 text-sm text-gray-secondary">{{ seedSummary }}</p>
-              <el-alert v-if="completeReport?.warning" type="warning" :closable="false" show-icon class="mb-4 text-left" :title="completeReport.warning" />
+              <el-alert
+                v-if="completeReport?.warning"
+                type="warning"
+                :closable="false"
+                show-icon
+                class="mb-4 text-left"
+                :title="$t('install.warning.templateStorage')"
+                :description="templateStorageDetail(completeReport.warning)"
+              />
               <el-button type="primary" @click="handleToLogin">{{ $t('install.toLogin') }}</el-button>
             </template>
           </el-result>

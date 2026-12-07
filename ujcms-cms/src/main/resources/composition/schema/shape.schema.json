@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://www.ujcms.com/schema/composition/shape.schema.json",
   "title": "UJCMS Shape",
-  "description": "组件（Shape v2）定义。代码/主题包/SSR 制品内的 JSON 文件，声明组件的实例设置结构（settings）、可选数据模板（data）与条目字段结构（item）。面板即组件实例：操作员按 settings 填一张表单，服务端以 $settings.* 替换执行 data 模板，产出 item 形态的条目（component-settings §4.1）。",
+  "description": "组件（Shape v2）定义。代码或主题包内的 JSON 文件，声明组件的实例设置结构（settings）、可选数据模板（data）与条目字段结构（item）。面板即组件实例：操作员按 settings 填一张表单，服务端以 $settings.* 替换执行 data 模板，产出 item 形态的条目（component-settings §4.1）。",
   "type": "object",
   "required": ["name", "version"],
   "properties": {

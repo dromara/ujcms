@@ -69,6 +69,23 @@ public interface ArticleTopicMapper {
     List<ArticleTopic> listByTopicId(@Param("topicId") Long topicId);
 
     /**
+     * 文章所属专题的ID（只读关联表，不加载专题）
+     *
+     * @param articleId 文章ID
+     * @return 专题ID列表
+     */
+    List<Long> listTopicIdsByArticleId(@Param("articleId") Long articleId);
+
+    /**
+     * 专题内文章的最大排序值
+     *
+     * @param topicId 专题ID
+     * @return 最大排序值；专题内没有文章时为 {@code null}
+     */
+    @Nullable
+    Integer selectMaxOrderByTopicId(@Param("topicId") Long topicId);
+
+    /**
      * 根据文章ID获取专题列表
      *
      * @param articleId 文章ID

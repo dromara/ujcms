@@ -1,13 +1,9 @@
 package com.ujcms.cms.core.security;
 
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.ImmutableSet;
 import org.junit.jupiter.api.Test;
-import org.owasp.html.CssSchema;
-import org.owasp.html.HtmlPolicyBuilder;
-import org.owasp.html.PolicyFactory;
-import org.owasp.html.examples.EbayPolicyExample;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,21 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HtmlSanitizeServiceTest {
     private final HtmlSanitizeService service = new HtmlSanitizeService("");
 
-    /** 迁移前 {@code SecurityConfig.policyFactory} 的定义，用于验证 RICH 不收紧任何旧的允许项。 */
-    private static final PolicyFactory LEGACY = EbayPolicyExample.POLICY_DEFINITION.and(new HtmlPolicyBuilder()
-            .allowElements("video").allowStandardUrlProtocols()
-            .allowAttributes("controls", "preload", "width", "height", "src").onElements("video")
-            .allowElements("audio").allowStandardUrlProtocols()
-            .allowAttributes("controls", "preload", "width", "height", "src").onElements("audio")
-            .allowElements("source").allowStandardUrlProtocols().allowAttributes("src", "type").onElements("source")
-            .allowElements("a").allowAttributes("target").matching(true, "_blank").onElements("a")
-            .allowElements("code").allowAttributes("data-backticks").onElements("code").allowElements("img")
-            .allowAttributes("contenteditable").onElements("img")
-            .allowStyling(CssSchema.withProperties(ImmutableSet.of("float")))
-            .allowStyling(CssSchema.withProperties(ImmutableMap.of("display",
-                    new CssSchema.Property(0, ImmutableSet.of("block"), ImmutableMap.of()))))
-            .skipRelsOnLinks("nofollow").toFactory());
-
     private static final Pattern TAG = Pattern.compile("<(\\w+)");
 
     private static Set<String> tags(String html) {
@@ -48,26 +29,35 @@ class HtmlSanitizeServiceTest {
         return m.results().map(r -> r.group(1).toLowerCase()).collect(Collectors.toSet());
     }
 
+    /**
+     * 迁移前 {@code SecurityConfig.policyFactory}（OWASP 的 EbayPolicyExample 加视频、音频等补充项）对每段输入保留的元素。
+     * 该示例类已不在新版 OWASP HTML Sanitizer 中，这里记下用 20240325.1 版实际运行得到的结果，用于验证 RICH 不收紧任何旧的允许项。
+     */
+    private static final Map<String, Set<String>> LEGACY_KEPT = new LinkedHashMap<>();
+
+    static {
+        LEGACY_KEPT.put("<p>hello <b>world</b> <i>x</i></p>", Set.of("p", "b", "i"));
+        LEGACY_KEPT.put("<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>c</td></tr></tbody></table>",
+                Set.of("table", "thead", "tbody", "tr", "th", "td"));
+        LEGACY_KEPT.put("<ul><li>a</li><li>b</li></ul><ol><li>c</li></ol>", Set.of("ul", "ol", "li"));
+        LEGACY_KEPT.put("<a href=\"https://example.com\" target=\"_blank\">link</a>", Set.of("a"));
+        LEGACY_KEPT.put("<img src=\"https://example.com/a.png\">", Set.of("img"));
+        LEGACY_KEPT.put("<video controls width=\"320\"><source src=\"https://x/a.mp4\" type=\"video/mp4\"></video>",
+                Set.of("video", "source"));
+        LEGACY_KEPT.put("<p style=\"float:left\">f</p>", Set.of("p"));
+        LEGACY_KEPT.put("<p style=\"display:block\">d</p>", Set.of("p"));
+        LEGACY_KEPT.put("<h1>t</h1><h2>s</h2><blockquote>q</blockquote><pre>code</pre>",
+                Set.of("h1", "h2", "blockquote", "pre"));
+    }
+
     @Test
     void richKeepsEverythingLegacyKept() {
-        String[] corpus = {
-                "<p>hello <b>world</b> <i>x</i></p>",
-                "<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>c</td></tr></tbody></table>",
-                "<ul><li>a</li><li>b</li></ul><ol><li>c</li></ol>",
-                "<a href=\"https://example.com\" target=\"_blank\">link</a>",
-                "<img src=\"https://example.com/a.png\">",
-                "<video controls width=\"320\"><source src=\"https://x/a.mp4\" type=\"video/mp4\"></video>",
-                "<p style=\"float:left\">f</p>",
-                "<p style=\"display:block\">d</p>",
-                "<h1>t</h1><h2>s</h2><blockquote>q</blockquote><pre>code</pre>",
-        };
-        for (String html : corpus) {
-            Set<String> legacyTags = tags(LEGACY.sanitize(html));
+        LEGACY_KEPT.forEach((html, legacyTags) -> {
             Set<String> richTags = tags(service.sanitize(html, PolicyTier.RICH));
             assertTrue(richTags.containsAll(legacyTags),
                     "RICH 应保留旧策略保留的全部元素。输入: " + html
                             + " 旧策略保留: " + legacyTags + " RICH 保留: " + richTags);
-        }
+        });
     }
 
     @Test

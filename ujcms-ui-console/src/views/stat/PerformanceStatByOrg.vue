@@ -25,12 +25,18 @@ const fetchData = async () => {
     const {
       content,
       page: { totalElements },
-    } = await queryPerformanceStatByOrg({ begin: range.value?.[0], end: range.value?.[1] });
+    } = await queryPerformanceStatByOrg({ begin: range.value?.[0], end: range.value?.[1], page: currentPage.value, pageSize: pageSize.value });
     data.value = content;
     total.value = Number(totalElements);
   } finally {
     loading.value = false;
   }
+};
+
+// 换了日期范围从第一页看起
+const search = () => {
+  currentPage.value = 1;
+  fetchData();
 };
 
 onMounted(async () => {
@@ -50,7 +56,7 @@ onMounted(async () => {
         </div>
         <div>
           <el-button-group class="ml-2">
-            <el-button native-type="submit" :icon="Search" @click.prevent="() => fetchData()">{{ $t('search') }}</el-button>
+            <el-button native-type="submit" :icon="Search" @click.prevent="search">{{ $t('search') }}</el-button>
           </el-button-group>
         </div>
       </form>

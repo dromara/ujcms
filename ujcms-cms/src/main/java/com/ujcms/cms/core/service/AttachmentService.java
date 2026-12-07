@@ -1,11 +1,13 @@
 package com.ujcms.cms.core.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.component.ContentStatEvictor;
 import com.ujcms.cms.core.domain.Attachment;
 import com.ujcms.cms.core.domain.AttachmentRefer;
 import com.ujcms.cms.core.domain.ResourceCategory;
+import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.domain.generated.GeneratedAttachment;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
 import com.ujcms.cms.core.listener.UserDeleteListener;
@@ -13,11 +15,13 @@ import com.ujcms.cms.core.mapper.AttachmentFavoriteMapper;
 import com.ujcms.cms.core.mapper.AttachmentMapper;
 import com.ujcms.cms.core.mapper.AttachmentReferMapper;
 import com.ujcms.cms.core.service.args.AttachmentArgs;
+import com.ujcms.cms.core.support.Constants;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.file.FileHandler;
 import com.ujcms.common.file.WebFile;
 import com.ujcms.common.query.QueryInfo;
 import com.ujcms.common.query.QueryParser;
+import com.ujcms.common.web.HtmlParserUtils;
 import com.ujcms.common.web.PathResolver;
 import com.ujcms.common.web.Uploads;
 import com.ujcms.common.web.exception.Http400Exception;
@@ -27,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * 附件 Service
@@ -106,6 +111,86 @@ public class AttachmentService implements SiteDeleteListener, UserDeleteListener
 
     private void doDeleteRefer(String referType, Long referId) {
         referMapper.deleteByReferTypeAndReferId(referType, referId);
+    }
+
+    /**
+     * 删除引用方已不存在的引用（孤立引用），并重算所涉附件的使用状态。
+     * <p>
+     * 按区块、栏目、文章、链接组成批删除区块项、链接，以及删除站点时，引用方的行不经各自的 Service 逐条删除，留下的引用
+     * 会让附件一直显示为“使用中”：不能删除，“清理未使用”也不会清理。这些批量删除之后调用本方法。
+     *
+     * @param referType 引用类型，即引用方去掉前缀的表名（如 {@code block_item}）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteOrphanRefers(String referType) {
+        if (!REFER_TYPE.matcher(referType).matches()) {
+            throw new IllegalArgumentException("Invalid refer type: " + referType);
+        }
+        String table = TABLE_PREFIX + referType;
+        List<Long> ids = referMapper.listOrphanAttachmentIds(referType, table);
+        if (ids.isEmpty()) {
+            return;
+        }
+        referMapper.deleteOrphans(referType, table);
+        updateUsedInBatches(ids);
+    }
+
+    /**
+     * 删除全部引用类型的孤立引用，见 {@link #deleteOrphanRefers(String)}
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteOrphanRefers() {
+        for (String referType : referMapper.listReferTypes()) {
+            if (referType != null && REFER_TYPE.matcher(referType).matches()) {
+                deleteOrphanRefers(referType);
+            }
+        }
+    }
+
+    private void updateUsedInBatches(Collection<Long> ids) {
+        // 分批更新，避免 IN 列表过长
+        List<Long> list = new ArrayList<>(new LinkedHashSet<>(ids));
+        for (int i = 0; i < list.size(); i += UPDATE_USED_BATCH) {
+            mapper.updateUsed(new HashSet<>(list.subList(i, Math.min(list.size(), i + UPDATE_USED_BATCH))));
+        }
+    }
+
+    /**
+     * 设置值等结构（Map、List 嵌套）里可能是附件地址的字符串：以 {@code /} 或 {@code http} 开头的值，以及富文本值里的地址。
+     * 用于主题设置、组件设置等没有固定附件字段的数据；不是附件的地址在记录引用时自动略过。
+     */
+    public static List<String> urlsIn(@Nullable Object value) {
+        Set<String> urls = new LinkedHashSet<>();
+        collectUrls(value, urls);
+        return new ArrayList<>(urls);
+    }
+
+    /**
+     * 同 {@link #urlsIn(Object)}，参数为 JSON 文本；无法解析时返回空列表
+     */
+    public static List<String> urlsInJson(@Nullable String json) {
+        if (json == null || json.isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            return urlsIn(Constants.MAPPER.readValue(json, Object.class));
+        } catch (JsonProcessingException e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static void collectUrls(@Nullable Object value, Set<String> urls) {
+        if (value instanceof String text) {
+            if (text.startsWith("/") || text.startsWith("http")) {
+                urls.add(text);
+            } else if (text.indexOf('<') >= 0) {
+                urls.addAll(HtmlParserUtils.getUrls(text));
+            }
+        } else if (value instanceof Map<?, ?> map) {
+            map.values().forEach(v -> collectUrls(v, urls));
+        } else if (value instanceof Collection<?> collection) {
+            collection.forEach(v -> collectUrls(v, urls));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -394,20 +479,25 @@ public class AttachmentService implements SiteDeleteListener, UserDeleteListener
      */
     @Override
     public void preUserDelete(Long userId) {
+        // 附件还被内容引用着，不随上传人删除：上传人改记为匿名用户（与文章修改人、标签创建人一致），不再引用的由附件清理处理
+        mapper.updateUser(userId, User.ANONYMOUS_ID);
         List<Long> ids = favoriteMapper.listAttachmentIdsByUserId(userId);
         if (ids.isEmpty()) {
             return;
         }
         favoriteMapper.deleteByUserId(userId);
-        // 分批更新，避免 IN 列表过长
-        int batch = 500;
-        for (int i = 0; i < ids.size(); i += batch) {
-            mapper.updateUsed(new HashSet<>(ids.subList(i, Math.min(ids.size(), i + batch))));
-        }
+        updateUsedInBatches(ids);
     }
 
     @Override
     public int deleteListenerOrder() {
         return 100;
     }
+
+    /**
+     * 引用类型的写法：去掉前缀的表名
+     */
+    private static final Pattern REFER_TYPE = Pattern.compile("^[a-z][a-z0-9_]{0,59}$");
+    private static final String TABLE_PREFIX = "ujcms_";
+    private static final int UPDATE_USED_BATCH = 500;
 }

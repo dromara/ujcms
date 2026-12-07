@@ -63,6 +63,7 @@ public class VoteController {
         if (bean == null) {
             throw new Http404Exception("Vote not found. ID = " + id);
         }
+        ValidUtils.dataInSite(bean.getSiteId(), Contexts.getCurrentSiteId());
         return bean;
     }
 
@@ -85,9 +86,10 @@ public class VoteController {
         if (vote == null) {
             throw new Http404Exception("Vote not found. ID = " + bean.getId());
         }
-        ValidUtils.dataInSite(bean.getSiteId(), Contexts.getCurrentSiteId());
-        // 来源三元组由种子导入器专管：编辑不得改写或清除
-        Entities.copy(bean, vote, "siteId", "total", "origin", "originId", "originHash");
+        // 按库中的投票校验站点：请求体里的站点ID由调用方填写，不能作数
+        ValidUtils.dataInSite(vote.getSiteId(), Contexts.getCurrentSiteId());
+        // 来源三元组由种子导入器专管：编辑不得改写或清除；参与人次只由投票累加，编辑框里带回的是打开时的旧值
+        Entities.copy(bean, vote, "siteId", "total", "times", "origin", "originId", "originHash");
         service.update(vote, bean.getOptions());
         return Responses.ok();
     }

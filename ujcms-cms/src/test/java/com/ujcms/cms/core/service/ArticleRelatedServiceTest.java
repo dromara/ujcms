@@ -1,6 +1,8 @@
 package com.ujcms.cms.core.service;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.domain.Article;
+import com.ujcms.cms.core.domain.Group;
 import com.ujcms.cms.core.domain.Tag;
 import com.ujcms.cms.core.lucene.ArticleLucene;
 import com.ujcms.cms.core.lucene.ArticleLuceneArgs;
@@ -11,6 +13,7 @@ import com.ujcms.cms.core.service.ArticleRelatedService.Seed;
 import com.ujcms.cms.core.service.args.ArticleArgs;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 
 import java.time.OffsetDateTime;
@@ -19,7 +22,9 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -30,14 +35,20 @@ import static org.mockito.Mockito.when;
 class ArticleRelatedServiceTest {
     private ArticleService articleService;
     private ArticleLucene lucene;
+    private GroupService groupService;
     private ArticleRelatedService service;
     private final Map<Long, Article> store = new HashMap<>();
+    /**
+     * 可以浏览全部栏目的访问者（新建用户组默认如此）
+     */
+    private final Group everyone = new Group();
 
     @BeforeEach
     void setUp() {
         articleService = mock(ArticleService.class);
         lucene = mock(ArticleLucene.class);
-        service = new ArticleRelatedService(articleService, lucene);
+        groupService = mock(GroupService.class);
+        service = new ArticleRelatedService(articleService, lucene, new BrowsePermission(groupService));
         when(lucene.findAll(any(), any(), any())).thenReturn(new PageImpl<>(Collections.emptyList()));
         when(articleService.selectList(any(ArticleArgs.class), anyInt(), anyInt())).thenReturn(Collections.emptyList());
         when(articleService.listByIds(any())).thenAnswer(inv -> {
@@ -118,6 +129,17 @@ class ArticleRelatedServiceTest {
     }
 
     @Test
+    void theTitleQueryDoesNotCountItsHits() {
+        // 每篇文章页都检索一次，只用排在前面的几条：数全命中的条数要给每一条命中算分（DEF-003）
+        service.candidates(new Seed(1L, null, "seed", null, List.of(), null), Set.of(), 5, false);
+
+        ArgumentCaptor<ArticleLuceneArgs> args = ArgumentCaptor.forClass(ArticleLuceneArgs.class);
+        verify(lucene).findAll(args.capture(), any(), any());
+        assertFalse(args.getValue().isCountTotal());
+        assertFalse(args.getValue().isHighlight());
+    }
+
+    @Test
     void blankSeedYieldsNothingFromLucene() {
         Seed seed = new Seed(1L, null, "", null, List.of(), null);
         assertTrue(service.candidates(seed, Set.of(), 5, false).isEmpty());
@@ -133,12 +155,12 @@ class ArticleRelatedServiceTest {
         when(lucene.findAll(any(ArticleLuceneArgs.class), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(hit(2L), hit(1L), hit(3L))));
 
-        RelatedResult result = service.listForRender(self, 3, true, null);
+        RelatedResult result = service.listForRender(self, 3, true, null, everyone);
 
         assertEquals(List.of(2L, 3L), result.list().stream().map(Article::getId).toList());
         assertEquals(1, result.manualCount());
 
-        RelatedResult noFill = service.listForRender(self, 3, false, null);
+        RelatedResult noFill = service.listForRender(self, 3, false, null, everyone);
         assertEquals(List.of(2L), noFill.list().stream().map(Article::getId).toList());
     }
 
@@ -147,8 +169,31 @@ class ArticleRelatedServiceTest {
         Article self = article(1L, 5L, Article.STATUS_PUBLISHED, 0);
         when(articleService.listRelated(1L)).thenReturn(List.of(article(2L, 5L, Article.STATUS_PUBLISHED, 0),
                 article(3L, 5L, Article.STATUS_PUBLISHED, 0), article(4L, 5L, Article.STATUS_PUBLISHED, 0)));
-        RelatedResult result = service.listForRender(self, 2, true, null);
+        RelatedResult result = service.listForRender(self, 2, true, null, everyone);
         assertEquals(List.of(2L, 3L), result.list().stream().map(Article::getId).toList());
         assertEquals(2, result.manualCount());
+    }
+
+    @Test
+    void renderKeepsOnlyChannelsTheViewerMayBrowse() {
+        // 访问者的用户组只能浏览栏目 5：栏目 6 里手选的文章不出现，补齐的查询与检索也限定在可浏览的栏目
+        Group members = new Group();
+        members.setId(7L);
+        members.setAllAccessPermission(false);
+        when(groupService.listAccessPermissions(eq(7L), any())).thenReturn(List.of(5L));
+        Article self = article(1L, 5L, Article.STATUS_PUBLISHED, 0);
+        when(articleService.listRelated(1L)).thenReturn(List.of(article(2L, 6L, Article.STATUS_PUBLISHED, 0),
+                article(3L, 5L, Article.STATUS_PUBLISHED, 0)));
+
+        RelatedResult result = service.listForRender(self, 5, true, null, members);
+
+        assertEquals(List.of(3L), result.list().stream().map(Article::getId).toList());
+        assertEquals(1, result.manualCount());
+        ArgumentCaptor<ArticleLuceneArgs> search = ArgumentCaptor.forClass(ArticleLuceneArgs.class);
+        verify(lucene).findAll(search.capture(), any(), any());
+        assertEquals(Set.of(5L), Set.copyOf(search.getValue().getBrowsableChannelIds()));
+        ArgumentCaptor<ArticleArgs> query = ArgumentCaptor.forClass(ArticleArgs.class);
+        verify(articleService).selectList(query.capture(), anyInt(), anyInt());
+        assertEquals(7L, query.getValue().getQueryMap().get("EQ_channel@GroupAccess@channel-groupId_Long"));
     }
 }

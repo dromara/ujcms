@@ -55,13 +55,13 @@ const values = ref<any>({});
       </el-form-item>
       <el-form-item prop="usage">
         <template #label><label-tip message="shortMessage.usage" /></template>
-        <el-tag v-if="values.type != null">{{ $t(`shortMessage.usage.${values.type}`) }}</el-tag>
+        <el-tag v-if="values.usage != null">{{ $t(`shortMessage.usage.${values.usage}`) }}</el-tag>
       </el-form-item>
       <el-form-item prop="status">
         <template #label><label-tip message="shortMessage.status" /></template>
         <el-tag v-if="values.status === 1" type="success">{{ $t(`shortMessage.status.${values.status}`) }}</el-tag>
-        <el-tag v-else-if="[2, 3].includes(values.status)" type="danger">{{ $t(`shortMessage.status.${values.status}`) }}</el-tag>
-        <el-tag v-else-if="[4].includes(values.status)" type="warning">{{ $t(`shortMessage.status.${values.status}`) }}</el-tag>
+        <el-tag v-else-if="[2, 4].includes(values.status)" type="danger">{{ $t(`shortMessage.status.${values.status}`) }}</el-tag>
+        <el-tag v-else-if="[3].includes(values.status)" type="warning">{{ $t(`shortMessage.status.${values.status}`) }}</el-tag>
         <el-tag v-else-if="values.status != null" type="info">{{ $t(`shortMessage.status.${values.status}`) }}</el-tag>
       </el-form-item>
     </template>

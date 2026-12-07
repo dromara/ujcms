@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'favorite'/]
 [#escape x as (x)!?html]
-[@layout title='我的收藏 - ' + site.title]
+[@layout title='我的收藏 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">

@@ -310,16 +310,26 @@ class QueryParserTest {
     void testParseInvalidKeyFormat() {
         Map<String, Object> params = new HashMap<>();
         params.put("InvalidKey", "value");
-        assertThrows(IllegalArgumentException.class, () -> {
+        // 查询键格式不对是调用方的错误：QueryException，接口回答 400
+        assertThrows(QueryException.class, () -> {
             QueryParser.parse(params, "article");
         });
+    }
+
+    @Test
+    void unknownOperatorOrTypeIsAQueryError() {
+        // 未知的操作符或类型同样是调用方的错误：QueryException（ExceptionResolver 回答 400），不能是 500
+        for (String key : List.of("Foo_title", "eq_title", "EQ_title_Foo", "In_id_Foo")) {
+            Map<String, Object> params = new HashMap<>();
+            params.put(key, "1");
+            assertThrows(QueryException.class, () -> QueryParser.parse(params, "article"), key);
+        }
     }
 
     @Test
     void testParseInvalidQueryKey() {
         Map<String, Object> params = new HashMap<>();
         params.put("EQ@invalid", "value");
-        // validateQuery throws QueryException, but parseQueryKey throws IllegalArgumentException
         assertThrows(Exception.class, () -> {
             QueryParser.parse(params, "article");
         });
@@ -632,5 +642,118 @@ class QueryParserTest {
         // 只有键、值为空：仍然去重（控制台与模板的既有写法）
         params.put("Distinct", "");
         assertTrue(QueryParser.parse(params, "article").isDistinct());
+    }
+
+    // region 字段须是表里的列
+
+    @Test
+    void unknownFieldIsABadRequestOnceColumnsAreKnown() {
+        QueryParser.setColumnChecker((table, column) -> switch (table) {
+            case "ujcms_article" -> List.of("id_", "title_", "channel_id_", "mains_json_").contains(column);
+            case "ujcms_channel" -> List.of("id_", "name_").contains(column);
+            default -> true;
+        });
+        try {
+            Map<String, Object> params = new HashMap<>();
+            params.put("EQ_title", "a");
+            params.put("Contains_channel-name", "b");
+            params.put("EQ_mainsJson$price_Int", "1");
+            params.put("OrderBy", "id_desc");
+            assertNotNull(QueryParser.parse(params, "article"));
+
+            Map<String, Object> badOrder = new HashMap<>();
+            badOrder.put("OrderBy", "nope_desc");
+            assertThrows(Http400Exception.class, () -> QueryParser.parse(badOrder, "article"));
+
+            Map<String, Object> badWhere = new HashMap<>();
+            badWhere.put("EQ_nope", "a");
+            assertThrows(Http400Exception.class, () -> QueryParser.parse(badWhere, "article"));
+
+            Map<String, Object> badJoin = new HashMap<>();
+            badJoin.put("Contains_channel-nope", "a");
+            assertThrows(Http400Exception.class, () -> QueryParser.parse(badJoin, "article"));
+
+            Map<String, Object> badTable = new HashMap<>();
+            badTable.put("Contains_nosuch-name", "a");
+            assertThrows(Http400Exception.class, () -> QueryParser.parse(badTable, "article"));
+
+            // 不认识的表放行，交给数据库判断
+            Map<String, Object> otherTable = new HashMap<>();
+            otherTable.put("EQ_anything", "a");
+            assertNotNull(QueryParser.parse(otherTable, "question"));
+        } finally {
+            QueryParser.setColumnChecker(null);
+        }
+    }
+
+    @Test
+    void withoutCheckerEveryFieldPasses() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("OrderBy", "nope_desc");
+        params.put("EQ_nope", "a");
+        assertNotNull(QueryParser.parse(params, "article"));
+    }
+
+    // endregion
+
+    // region 空值（N017、D301）
+
+    @Test
+    void aBlankOrderByKeepsTheDefaultSort() {
+        // orderBy='' 不能把默认排序清掉：没有 ORDER BY，分页时会重复、漏掉记录
+        for (String blank : new String[]{"", " ", ","}) {
+            Map<String, Object> params = new HashMap<>();
+            params.put("OrderBy", blank);
+            QueryInfo result = QueryParser.parse(params, "article", "createdDate_desc");
+            assertNotNull(result);
+            assertEquals(1, result.getOrderByConditions().size(), "OrderBy='" + blank + "'");
+            assertEquals("t.created_date_", result.getOrderByConditions().get(0).getColumn());
+        }
+    }
+
+    @Test
+    void anInListOfOnlyCommasIsNoCondition() {
+        // Q_In_id_Long=, 解析成空集合：没有这个条件，不拼出 IN 后面什么也没有的语句
+        Map<String, Object> params = new HashMap<>();
+        params.put("In_id_Long", ",");
+        params.put("NotIn_status_Int", " , ");
+        QueryInfo result = QueryParser.parse(params, "article");
+        assertNotNull(result);
+        assertTrue(result.getWhereConditions().isEmpty());
+    }
+
+    // endregion
+
+    // ---- 主表有不公开的列的前台接口：条件、排序只许列出的字段
+
+    private static final List<String> MAILBOX_COLUMNS = List.of("id", "mailboxTypeId", "type", "title", "created");
+
+    @Test
+    void validateColumnsAllowsOnlyTheListedMainTableColumns() {
+        Map<String, Object> queryMap = new HashMap<>();
+        queryMap.put("EQ_mailboxTypeId_Long", "1");
+        queryMap.put("In_1_type_Short", "1,2");
+        queryMap.put("Contains_1_title", "x");
+        queryMap.put("Distinct", "true");
+        queryMap.put("OrderBy", "created_desc, id");
+        assertDoesNotThrow(() -> QueryParser.validateColumns(queryMap, "mailboxTypeId,created_desc", MAILBOX_COLUMNS));
+        // 未列出的主表列（查询码、写信人姓名、写信人ID）、关联、JSON 字段：条件和排序都拒绝
+        for (String key : List.of("EQ_code", "StartsWith_name", "EQ_userId_Long", "Like_mailboxType-name",
+                "Contains_title$x", "EQ_1_status_Short")) {
+            assertThrows(Http400Exception.class,
+                    () -> QueryParser.validateColumns(Map.of(key, "x"), null, MAILBOX_COLUMNS), key);
+        }
+        for (String orderBy : List.of("code", "name_desc", "created,userId_desc", "mailboxType-name")) {
+            assertThrows(Http400Exception.class,
+                    () -> QueryParser.validateColumns(Map.of(), orderBy, MAILBOX_COLUMNS), orderBy);
+            assertThrows(Http400Exception.class,
+                    () -> QueryParser.validateColumns(Map.of("OrderBy", orderBy), null, MAILBOX_COLUMNS), orderBy);
+        }
+        assertThrows(Http400Exception.class, () -> QueryUtils.getPublicQueryMap(
+                Map.of("Q_StartsWith_code", "a"), MAILBOX_COLUMNS));
+        assertThrows(Http400Exception.class, () -> QueryUtils.getPublicQueryMap(
+                Map.of("orderBy", "code"), MAILBOX_COLUMNS));
+        assertEquals(Map.of("EQ_type_Short", "1"), QueryUtils.getPublicQueryMap(
+                Map.of("Q_EQ_type_Short", "1", "orderBy", "created_desc"), MAILBOX_COLUMNS));
     }
 }

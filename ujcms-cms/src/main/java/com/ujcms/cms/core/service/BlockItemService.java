@@ -136,7 +136,7 @@ public class BlockItemService implements SiteDeleteListener, ChannelDeleteListen
 
     public List<BlockItem> selectList(BlockItemArgs args) {
         QueryInfo queryInfo = QueryParser.parse(args.getQueryMap(), GeneratedBlockItem.TABLE_NAME, "order,id");
-        return mapper.selectAll(queryInfo);
+        return mapper.selectAll(queryInfo, args.getBrowseGroupId(), args.isPublishedArticlesOnly());
     }
 
     public List<BlockItem> selectList(BlockItemArgs args, int offset, int limit) {
@@ -157,6 +157,7 @@ public class BlockItemService implements SiteDeleteListener, ChannelDeleteListen
     public int deleteByArticleId(Long articleId) {
         int count = mapper.deleteByArticleId(articleId);
         if (count > 0) {
+            attachmentService.deleteOrphanRefers(GeneratedBlockItem.TABLE_NAME);
             cacheSync.invalidateAll(INVALIDATE_REASON);
         }
         return count;
@@ -165,6 +166,7 @@ public class BlockItemService implements SiteDeleteListener, ChannelDeleteListen
     @Override
     public void preChannelDelete(Long channelId) {
         if (mapper.deleteByChannelId(channelId) > 0) {
+            attachmentService.deleteOrphanRefers(GeneratedBlockItem.TABLE_NAME);
             cacheSync.invalidateAll(INVALIDATE_REASON);
         }
     }

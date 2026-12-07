@@ -116,7 +116,7 @@ const handleDelete = async (ids: string[]) => {
         row-key="id"
         :data="data"
         @selection-change="(rows) => (selection = rows)"
-        @row-dblclick="(row) => handleEdit(row.id)"
+        @row-dblclick="(row) => !perm('performanceType:update') && handleEdit(row.id)"
         @sort-change="handleSort"
       >
         <column-list name="performanceType">

@@ -1,7 +1,7 @@
 [#include '../layout/theme.html'/]
 [#assign settings = 'follow'/]
 [#escape x as (x)!?html]
-[@layout title='我的关注 - ' + site.title]
+[@layout title='我的关注 - ' + site.title noindex=true]
 [#-- 面包屑 --]
 <div class="bg-slate-100">
   <div class="max-w-6xl mx-auto px-4 py-3">
@@ -114,7 +114,7 @@
           [#-- 用户 / 粉丝 --]
           <template x-if="tab === '3' || tab === 'followers'">
             <div class="flex items-center gap-3 flex-1 min-w-0">
-              <img :src="((tab === '3' ? bean.toUser : bean.user) || {}).avatar || '${config.register.avatar}'"
+              <img :src="((tab === '3' ? bean.toUser : bean.user) || {}).smallAvatar || '${config.register.avatar}'"
                    alt="" class="size-10 rounded-full object-cover shrink-0">
               <div class="flex-1 min-w-0">
                 <p class="truncate">

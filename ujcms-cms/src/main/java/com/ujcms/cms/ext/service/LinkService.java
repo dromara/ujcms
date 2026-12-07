@@ -3,6 +3,7 @@ package com.ujcms.cms.ext.service;
 import com.github.pagehelper.page.PageMethod;
 import com.ujcms.cms.core.listener.ArticleDeleteListener;
 import com.ujcms.cms.core.listener.ChannelDeleteListener;
+import com.ujcms.cms.core.service.AttachmentService;
 import com.ujcms.cms.ext.domain.Link;
 import com.ujcms.cms.ext.domain.generated.GeneratedLink;
 import com.ujcms.cms.ext.mapper.LinkMapper;
@@ -15,6 +16,7 @@ import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
@@ -28,10 +30,12 @@ import java.util.Objects;
 public class LinkService implements ChannelDeleteListener, ArticleDeleteListener {
     private final LinkMapper mapper;
     private final SnowflakeSequence snowflakeSequence;
+    private final AttachmentService attachmentService;
 
-    public LinkService(LinkMapper mapper, SnowflakeSequence snowflakeSequence) {
+    public LinkService(LinkMapper mapper, SnowflakeSequence snowflakeSequence, AttachmentService attachmentService) {
         this.mapper = mapper;
         this.snowflakeSequence = snowflakeSequence;
+        this.attachmentService = attachmentService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -39,11 +43,13 @@ public class LinkService implements ChannelDeleteListener, ArticleDeleteListener
         bean.setId(snowflakeSequence.nextId());
         bean.setOrder(bean.getId());
         mapper.insert(bean);
+        attachmentService.insertRefer(GeneratedLink.TABLE_NAME, bean.getId(), bean.getAttachmentUrls());
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void update(Link bean) {
         mapper.update(bean);
+        attachmentService.updateRefer(GeneratedLink.TABLE_NAME, bean.getId(), bean.getAttachmentUrls());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -53,6 +59,7 @@ public class LinkService implements ChannelDeleteListener, ArticleDeleteListener
 
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
+        attachmentService.deleteRefer(GeneratedLink.TABLE_NAME, id);
         return mapper.delete(id);
     }
 
@@ -84,12 +91,23 @@ public class LinkService implements ChannelDeleteListener, ArticleDeleteListener
     }
 
     @Override
+    public void preChannelMerge(Collection<Long> fromChannelIds, Long toChannelId) {
+        if (!fromChannelIds.isEmpty()) {
+            mapper.updateChannelId(fromChannelIds, toChannelId);
+        }
+    }
+
+    @Override
     public void preChannelDelete(Long channelId) {
-        mapper.deleteByChannelId(channelId);
+        if (mapper.deleteByChannelId(channelId) > 0) {
+            attachmentService.deleteOrphanRefers(GeneratedLink.TABLE_NAME);
+        }
     }
 
     @Override
     public void preArticleDelete(Long articleId) {
-        mapper.deleteByArticleId(articleId);
+        if (mapper.deleteByArticleId(articleId) > 0) {
+            attachmentService.deleteOrphanRefers(GeneratedLink.TABLE_NAME);
+        }
     }
 }

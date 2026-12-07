@@ -1,0 +1,29 @@
+databaseChangeLog:
+  # 更名丢掉的非空约束与注释（只发生在 MySQL / MariaDB）。Liquibase 在 MySQL 上把 renameColumn 生成为
+  # ALTER TABLE … CHANGE 旧列 新列 <columnDataType>，列定义按变更集给出的属性重建：没写 NOT NULL 就成了可空，
+  # 没写 remarks 就丢了注释。13.0-rename-begin-date（ujcms_task / ujcms_survey / ujcms_vote 的 begin_date_）
+  # 与 13.1-channel-slug、13.1-topic-slug 都是这样：ujcms_channel.slug_、ujcms_topic.slug_、ujcms_task.start_date_
+  # 成了可空，三个 start_date_ 没了注释。PostgreSQL、达梦、金仓用 RENAME COLUMN，约束与注释都在，不受影响。
+  # 这里按原定义（10.0-whole）整列重建：MODIFY 同样只保留写出来的属性，故非空与注释写在同一句里。
+  # 程序写入的值从不为空；以防万一，先把空值补上（别名补为 ID 字符串，即“未设别名”的哨兵值；开始时间补为当前时间）。
+  - changeSet:
+      id: 13.2-renamed-columns-not-null
+      author: PONY
+      dbms: mysql,mariadb
+      changes:
+        - sql:
+            sql: update ujcms_channel set slug_ = trim(cast(id_ as char(20))) where slug_ is null
+        - sql:
+            sql: update ujcms_topic set slug_ = trim(cast(id_ as char(20))) where slug_ is null
+        - sql:
+            sql: update ujcms_task set start_date_ = current_timestamp where start_date_ is null
+        - sql:
+            sql: alter table ujcms_channel modify slug_ varchar(50) not null comment '别名'
+        - sql:
+            sql: alter table ujcms_topic modify slug_ varchar(50) not null comment '别名'
+        - sql:
+            sql: alter table ujcms_task modify start_date_ datetime not null comment '开始时间'
+        - sql:
+            sql: alter table ujcms_survey modify start_date_ datetime null comment '开始日期'
+        - sql:
+            sql: alter table ujcms_vote modify start_date_ datetime null comment '开始日期'

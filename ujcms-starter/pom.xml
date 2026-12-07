@@ -6,7 +6,7 @@
 	<parent>
 		<groupId>com.ujcms</groupId>
 		<artifactId>ujcms</artifactId>
-		<version>13.2.3</version>
+		<version>13.3.0</version>
 	</parent>
 
 	<artifactId>ujcms-starter</artifactId>
@@ -35,36 +35,7 @@
 			<artifactId>mariadb-java-client</artifactId>
 			<scope>runtime</scope>
 		</dependency>
-		<dependency>
-			<groupId>org.postgresql</groupId>
-			<artifactId>postgresql</artifactId>
-			<scope>runtime</scope>
-		</dependency>
-		<dependency>
-			<groupId>com.dameng</groupId>
-			<artifactId>DmJdbcDriver8</artifactId>
-			<scope>runtime</scope>
-		</dependency>
-		<!-- openGauss 驱动，需将 postgresql 原版驱动删除 -->
-		<!--<dependency>-->
-		<!--    <groupId>org.opengauss</groupId>-->
-		<!--    <artifactId>opengauss-jdbc</artifactId>-->
-		<!--    <version>${opengauss-jdbc.version}</version>-->
-		<!--    <scope>runtime</scope>-->
-		<!--</dependency>-->
-		<!-- vastbase(海量数据库) 驱动，需将 postgresql 原版驱动删除 -->
-		<!--<dependency>-->
-		<!--    <groupId>cn.com.vastdata</groupId>-->
-		<!--    <artifactId>vastbase-jdbc</artifactId>-->
-		<!--    <version>${vastbase-jdbc.version}</version>-->
-		<!--    <scope>runtime</scope>-->
-		<!--</dependency>-->
-		<!-- 瀚高数据库 驱动 -->
-		<dependency>
-			<groupId>com.highgo</groupId>
-			<artifactId>HgdbJdbc</artifactId>
-			<scope>runtime</scope>
-		</dependency>
+		<!-- PostgreSQL、达梦、瀚高等驱动在 ujcms-commercial 中（PostgreSQL 与国产数据库需要基础版及以上，社区版只支持 MySQL、MariaDB） -->
 
 		<!-- 开发模式工具。开发模式下自动取消模板缓存、修改class后自动重启等功能 -->
 		<!-- https://docs.spring.io/spring-boot/docs/2.4.3/reference/htmlsingle/#using-boot-devtools -->

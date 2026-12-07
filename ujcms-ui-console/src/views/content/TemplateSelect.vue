@@ -37,7 +37,8 @@ const selected = computed(() => (props.defaultOption ? (props.modelValue ?? DEFA
 const emptyValues = computed(() => (props.defaultOption ? [undefined, null] : undefined));
 const handleChange = (value: any) => emit('update:modelValue', value == null || value === DEFAULT_VALUE ? null : value);
 
-const load = () => store.fetchBySurface(props.surface);
+// 每次打开表单都取最新的变体目录：主题清单重扫、换主题后，标签不留旧的
+const load = () => store.fetchBySurface(props.surface, true);
 onMounted(load);
 watch(() => props.surface, load);
 </script>

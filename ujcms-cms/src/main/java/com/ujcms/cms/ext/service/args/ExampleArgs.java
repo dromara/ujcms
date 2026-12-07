@@ -17,6 +17,16 @@ public class ExampleArgs extends BaseQueryArgs {
         super(queryMap);
     }
 
+    /**
+     * 是否启用。前台只给启用的数据
+     */
+    public ExampleArgs enabled(@Nullable Boolean enabled) {
+        if (enabled != null) {
+            queryMap.put("EQ_enabled_Boolean", enabled);
+        }
+        return this;
+    }
+
     public ExampleArgs name(@Nullable String name) {
         if (StringUtils.isNoneBlank(name)) {
             queryMap.put("Contains_name", name);

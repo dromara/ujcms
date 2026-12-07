@@ -53,10 +53,13 @@ export async function fetchArticles(params: ArticleListParams = {}): Promise<Art
   }
 }
 
-export async function fetchArticlePage(params: ArticlePageParams = {}): Promise<PagedModel<Article>> {
+export async function fetchArticlePage(params: ArticlePageParams = {}, options: { throwOnError?: boolean } = {}): Promise<PagedModel<Article>> {
   try {
     return await apiFetch<PagedModel<Article>>('/api/article/page', { searchParams: buildSearchParams(params) });
   } catch (error) {
+    // Interactive pagination must distinguish a failed request from an empty
+    // last page so visitors can retry without losing their place.
+    if (options.throwOnError) throw error;
     if (error instanceof ApiFetchError) {
       console.warn(`[ujcms] fetchArticlePage upstream ${error.status}`);
     } else {

@@ -11,18 +11,25 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * URL重写 拦截器。允许用户自定义 /channel、/article 的动态地址。
+ * URL重写 拦截器。允许用户自定义 /channel、/article、/topic 的动态地址（全局设置的栏目、文章、专题访问地址）：
+ * 自定义前缀下的地址转发到默认前缀的同一个路由，默认前缀的地址始终可用。
  *
  * @author PONY
  */
 public class UrlRedirectInterceptor implements HandlerInterceptor {
     /**
-     * 站点子目录前缀的正则
+     * 可选的站点子目录段（第 1 组）
      */
-    private static final String SUB_DIR_URI = "/" + UrlConstants.SUB_DIR_SEGMENT_REGEX;
+    private static final String SUB_DIR_GROUP = "(/" + UrlConstants.SUB_DIR_SEGMENT_REGEX + ")?";
+    /**
+     * 前缀之后的部分（第 2 组）：别名或文章路径段（{id} | {id}-{slug} | {slug}，固定链接三形态，docs/spec/permalinks/plan.md D7），
+     * 可带 /{page}。与栏目、文章、专题路由的路径变量一致
+     */
+    private static final String TAIL_GROUP = "(/[\\w-]+(?:/\\d+)?)";
 
     private final ConfigService configService;
 
@@ -34,41 +41,30 @@ public class UrlRedirectInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws ServletException, IOException {
         Config config = configService.getUnique();
-        String channel = config.getChannelUrl();
-        String article = config.getArticleUrl();
         String servletPath = request.getServletPath();
-
-        String channelUri = channel + "/[\\w-]+";
-        String channelSubUri = SUB_DIR_URI + channel + "/[\\w-]+";
-        if (rewrite(request, response, servletPath, channelUri, channelSubUri, UrlConstants.CHANNEL, channel)) {
-            return false;
-        }
-
-        // 文章路径段：{id} | {id}-{slug} | {slug}（固定链接三形态，docs/spec/permalinks/plan.md D7），可带 /{page}
-        String articleUri = article + "/[\\w-]+(/[\\d]+)?";
-        String articleSubUri = SUB_DIR_URI + article + "/[\\w-]+(/[\\d]+)?";
-        return !rewrite(request, response, servletPath, articleUri, articleSubUri, UrlConstants.ARTICLE, article);
+        return !forward(request, response, servletPath, UrlConstants.CHANNEL, config.getChannelUrl())
+                && !forward(request, response, servletPath, UrlConstants.ARTICLE, config.getArticleUrl())
+                && !forward(request, response, servletPath, UrlConstants.TOPIC, config.getTopicUrl());
     }
 
-    private boolean rewrite(HttpServletRequest request, HttpServletResponse response, String servletPath,
-                            String uri, String subUri, String orig, @Nullable String changed)
-            throws ServletException, IOException {
+    /**
+     * 地址为 {@code [/{subDir}]{changed}/{…}[/{page}]} 时，把 {@code changed} 换回 {@code orig} 后转发。
+     * 子目录取地址的第一段，不在地址里查找前缀（子目录 {@code news} 以前缀 {@code /n} 开头时，查找会错找到子目录里）
+     *
+     * @return 已转发
+     */
+    private static boolean forward(HttpServletRequest request, HttpServletResponse response, String servletPath,
+                                   String orig, @Nullable String changed) throws ServletException, IOException {
         if (StringUtils.isBlank(changed) || orig.equals(changed)) {
             return false;
         }
-        if (Pattern.compile(uri).matcher(servletPath).matches()) {
-            String to = orig + servletPath.substring(changed.length());
-            request.getRequestDispatcher(to).forward(request, response);
-            return true;
+        Matcher matcher = Pattern.compile(SUB_DIR_GROUP + Pattern.quote(changed) + TAIL_GROUP).matcher(servletPath);
+        if (!matcher.matches()) {
+            return false;
         }
-        if (Pattern.compile(subUri).matcher(servletPath).matches()) {
-            int index = servletPath.indexOf(changed);
-            String to = servletPath.substring(0, index) + orig + servletPath.substring(index + changed.length());
-            request.getRequestDispatcher(to).forward(request, response);
-            return true;
-        }
-        return false;
+        String subDir = matcher.group(1);
+        String to = (subDir != null ? subDir : "") + orig + matcher.group(2);
+        request.getRequestDispatcher(to).forward(request, response);
+        return true;
     }
-
-
 }

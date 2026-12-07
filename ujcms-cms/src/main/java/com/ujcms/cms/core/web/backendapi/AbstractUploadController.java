@@ -71,8 +71,7 @@ public abstract class AbstractUploadController {
         // 检查文件后缀
         String extension = FilenameUtils.getExtension(multipart.getOriginalFilename());
         if (props.getUploadsExtensionExcludes().contains(StringUtils.lowerCase(extension))) {
-            throw new Http400Exception(String.format("file extension not allowed: '%s'. blacklist: '%s'",
-                    extension, props.getUploadsExtensionBlacklist()));
+            throw new Http400Exception("error.upload.extensionBlacklisted", extension);
         }
         validateType(types, extension);
 
@@ -86,26 +85,26 @@ public abstract class AbstractUploadController {
                 // 使用图片格式作为后缀。有时候支持透明格式的图片使用了错误的后缀(如png图片使用jpg后缀)，会导致透明部分变成黑色。
                 extension = Images.getFormatName(tempFile);
                 if (extension == null) {
-                    throw new Http400Exception("Image format type not supported.");
+                    throw new Http400Exception("error.upload.imageFormat");
                 }
                 // 解码前先按文件头声称的尺寸把关（解压炸弹，见 MAX_IMAGE_PIXELS）：会员上传接口对任何登录用户开放
                 Images.Dimension dimension = Images.readDimension(tempFile);
                 if (dimension == null) {
-                    throw new Http400Exception("Image file is corrupt or unreadable.");
+                    throw new Http400Exception("error.upload.imageCorrupt");
                 }
                 if (dimension.pixels() > MAX_IMAGE_PIXELS) {
-                    throw new Http400Exception(String.format("Image dimensions too large: %dx%d, must be within %d pixels.",
-                            dimension.width(), dimension.height(), MAX_IMAGE_PIXELS));
+                    throw new Http400Exception("error.upload.imageTooLarge", String.valueOf(dimension.width()),
+                            String.valueOf(dimension.height()), String.valueOf(MAX_IMAGE_PIXELS));
                 }
                 // 退化图片（签名完好但数据截断/损坏）须在此显式失败为 400：否则后续缩放步骤的解码异常
                 // 带 EOFException 因由，被 Spring 的断连客户端静默机制吞成空 200 响应
                 // （docs/spec/upload-degenerate-image/plan.md）
                 try {
                     if (ImageIO.read(tempFile) == null) {
-                        throw new Http400Exception("Image file is corrupt or unreadable.");
+                        throw new Http400Exception("error.upload.imageCorrupt");
                     }
-                } catch (IOException e) {
-                    throw new Http400Exception("Image file is corrupt or unreadable: " + e.getMessage());
+                } catch (IOException ignored) {
+                    throw new Http400Exception("error.upload.imageCorrupt");
                 }
                 File newFile = new File(FilenameUtils.removeExtension(tempFile.getName()) + "." + extension);
                 if (tempFile.renameTo(newFile)) {
@@ -140,6 +139,7 @@ public abstract class AbstractUploadController {
     }
 
     protected Map<String, Object> doAvatarCrop(Config config, CropParams params) throws IOException {
+        params.validate();
         Config.Register register = config.getRegister();
         User user = Contexts.getCurrentUser();
         FileHandler fileHandler = config.getUploadStorage().getFileHandler(pathResolver);
@@ -166,6 +166,11 @@ public abstract class AbstractUploadController {
             String largeFilename = filename + Config.Register.AVATAR_LARGE + extension;
             String largeUrl = fileHandler.getDisplayPrefix() + largeFilename;
             tempFile = Files.createTempFile(null, "." + extension).toFile();
+            // 大头像按“大头像尺寸”缩小：控制台传入这个尺寸，前台页面只传裁剪区域，未传时取注册设置
+            if (params.getMaxWidth() <= 0 && params.getMaxHeight() <= 0) {
+                params.setMaxWidth(register.getLargeAvatarSize());
+                params.setMaxHeight(register.getLargeAvatarSize());
+            }
             // 裁剪
             crop(fileHandler, file, tempFile, largeFilename, params);
             attachmentService.insert(new Attachment(Contexts.getCurrentSiteId(), user.getId(),
@@ -265,14 +270,50 @@ public abstract class AbstractUploadController {
     }
 
     public static class CropParams {
+        /**
+         * 裁剪区域须有宽高。在复制、裁剪图片之前检查：写错了的请求回答 400，也不留下复制出的文件和附件记录
+         */
+        public void validate() {
+            if (width <= 0 || height <= 0) {
+                throw new Http400Exception("width and height must be > 0");
+            }
+        }
+
+        /**
+         * 要裁剪的图片地址。裁剪头像时须是当前用户刚上传的头像（上传头像接口返回的 `url`），否则返回 400
+         */
         private String url;
+        /**
+         * 裁剪区域左上角的横坐标，单位像素，按原图尺寸计算；小于 0 时按 0
+         */
         private int x;
+        /**
+         * 裁剪区域左上角的纵坐标，单位像素，按原图尺寸计算；小于 0 时按 0
+         */
         private int y;
+        /**
+         * 裁剪区域的宽度，单位像素，须大于 0；超出原图的部分不计
+         */
         private int width;
+        /**
+         * 裁剪区域的高度，单位像素，须大于 0；超出原图的部分不计
+         */
         private int height;
+        /**
+         * 裁剪后图片的最大宽度，单位像素，超过时等比缩小；0 为不限。裁剪头像时与 `maxHeight` 都不传（或为 0），按注册设置的大头像尺寸
+         */
         private int maxWidth;
+        /**
+         * 裁剪后图片的最大高度，单位像素，超过时等比缩小；0 为不限。裁剪头像时与 `maxWidth` 都不传（或为 0），按注册设置的大头像尺寸
+         */
         private int maxHeight;
+        /**
+         * 缩略图宽度，单位像素。只用于控制台的图片裁剪，与 `thumbnailHeight` 都传时另生成缩略图；裁剪头像时不用
+         */
         private Integer thumbnailWidth;
+        /**
+         * 缩略图高度，单位像素。只用于控制台的图片裁剪，与 `thumbnailWidth` 都传时另生成缩略图；裁剪头像时不用
+         */
         private Integer thumbnailHeight;
 
         public String getUrl() {

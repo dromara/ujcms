@@ -10,6 +10,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.ContentDisposition;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -22,7 +23,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -38,7 +38,6 @@ public class Servlets {
 
     private static final String REMOTE_IP_HEADER = "X-Forwarded-For";
     private static final String REAL_IP_HEADER = "X-Real-IP";
-    private static final String CLIENT_IP_HEADER = "X-Client-IP";
     /**
      * IP 字段长度（VARCHAR(45)）；规范化后的地址最长 39 字符，仅无法解析的直连地址原样返回时需要截断
      */
@@ -50,7 +49,9 @@ public class Servlets {
     }
 
     /**
-     * 获取 X-Forwarded-For 头部信息，支持多个头部值
+     * 获取 X-Forwarded-For 头部信息，支持多个头部值；没有时取 X-Real-IP。
+     * <p>
+     * 不读 X-Client-IP 等其它请求头：常见代理不会写入或覆盖它们，访客自带的值会原样到达程序。
      */
     @Nullable
     private static String getForwardedForHeader(HttpServletRequest request) {
@@ -62,11 +63,6 @@ public class Servlets {
 
         // 尝试其他常见的代理头部
         forwardedFor = request.getHeader(REAL_IP_HEADER);
-        if (StringUtils.isNotBlank(forwardedFor)) {
-            return forwardedFor;
-        }
-
-        forwardedFor = request.getHeader(CLIENT_IP_HEADER);
         if (StringUtils.isNotBlank(forwardedFor)) {
             return forwardedFor;
         }
@@ -236,21 +232,22 @@ public class Servlets {
 
     /**
      * 以附件方式响应，浏览器按给定文件名保存。
+     * <p>
+     * 文件名可能来自内容（文章附件的名称）：按 RFC 6266 写出，引号、反斜杠转义，非 ASCII 的名称同时给出
+     * {@code filename*}（RFC 5987）。直接拼进 {@code filename="…"} 的话，名称里的一个引号就能在响应头里添参数。
+     * <p>
+     * 不清空响应（{@code response.reset()}）：此前的过滤器已经写好的响应头——禁止嗅探类型、内容安全策略、缓存控制——
+     * 要留在下载的响应上。内容类型定为二进制流，要用别的类型的调用方在此之后再设置。
      *
      * @param filename 保存时使用的文件名
      */
-    public static void setAttachmentHeader(HttpServletRequest request, HttpServletResponse response, String filename) {
-        String userAgent = Optional.ofNullable(request.getHeader("User-Agent")).map(String::toLowerCase).orElse("");
-        String msie10 = "trident";
-        String msie = "msie";
-        if (userAgent.contains(msie10) || userAgent.contains(msie)) {
-            filename = URLEncoder.encode(filename, StandardCharsets.UTF_8);
-        } else {
-            filename = new String(filename.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
-        }
-        response.reset();
+    public static void setAttachmentHeader(HttpServletResponse response, String filename) {
+        ContentDisposition.Builder disposition = ContentDisposition.attachment();
+        boolean ascii = filename.chars().allMatch(c -> c >= 0x20 && c < 0x7F);
         response.setContentType("application/octet-stream");
-        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                (ascii ? disposition.filename(filename) : disposition.filename(filename, StandardCharsets.UTF_8))
+                        .build().toString());
     }
 
     /**

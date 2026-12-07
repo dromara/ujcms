@@ -51,7 +51,8 @@ public class SiteResolver {
             site = siteService.findBySubDir(subDir);
         }
         if (site == null) {
-            logger.warn("Site sub-dir not exist: {}", request.getRequestURL());
+            // 访客请求造成的 404（扫描器常探测 /admin 之类的路径），不是运维要处理的警告
+            logger.debug("Site sub-dir not exist: {}", request.getRequestURL());
             throw new Http404Exception("error.siteSubDirNotExist", subDir);
         }
         return established(site);
@@ -67,7 +68,7 @@ public class SiteResolver {
     public Site resolve(HttpServletRequest request, @Nullable Long siteId) {
         if (siteId != null && siteId > 0) {
             Site site = Optional.ofNullable(siteService.select(siteId)).orElseThrow(() -> {
-                logger.warn("Site id not exist: {}", request.getRequestURL());
+                logger.debug("Site id not exist: {}", request.getRequestURL());
                 return new Http404Exception("error.siteIdNotExist", String.valueOf(siteId));
             });
             return established(site);

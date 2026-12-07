@@ -9,7 +9,7 @@
   "settings": {
     "title": { "type": "text", "max": 150, "default": "精彩视频", "label": { "zh-CN": "栏目标题", "en": "Section title" } },
     "moreUrl": { "type": "link", "label": { "zh-CN": "更多链接", "en": "More link" } },
-    "channel": { "type": "channelRef", "required": true, "default": { "alias": "video" }, "label": { "zh-CN": "栏目", "en": "Channel" } },
+    "channel": { "type": "channelRef", "default": { "alias": "video" }, "label": { "zh-CN": "栏目", "en": "Channel" } },
     "limit": { "type": "number", "default": 2, "min": 1, "max": 12, "integer": true, "label": { "zh-CN": "条数", "en": "Count" } }
   },
   "data": {

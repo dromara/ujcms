@@ -82,8 +82,9 @@ public class TaskController {
         if (task == null) {
             return Responses.notFound("Task not found. ID = " + bean.getId());
         }
-        Entities.copy(bean, task);
+        // 先按任务原来所在的站点判断，再抄请求里的值（站点不从请求里取）：先抄后查，查的就是调用方自己填的 siteId
         ValidUtils.dataInSite(task.getSiteId(), Contexts.getCurrentSiteId());
+        Entities.copy(bean, task, "siteId");
         service.update(task);
         return Responses.ok();
     }
@@ -97,6 +98,7 @@ public class TaskController {
             if (task == null) {
                 return Responses.notFound(Task.NOT_FOUND + id);
             }
+            ValidUtils.dataInSite(task.getSiteId(), Contexts.getCurrentSiteId());
             service.delete(id);
         }
         return Responses.ok();

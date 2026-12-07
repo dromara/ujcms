@@ -52,8 +52,13 @@ public class LoginLogService implements UserDeleteListener {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void updatePasswordFailure(Long userId, String ip, short status) {
-        insert(LoginLog.ofChangePasswordFailure(userId, ip, status));
+    public void updatePasswordFailure(@Nullable Long userId, String loginName, String ip, short status) {
+        insert(LoginLog.ofChangePasswordFailure(userId, loginName, ip, status));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void updatePasswordSuccess(Long userId, String loginName, String ip) {
+        insert(LoginLog.ofChangePasswordSuccess(userId, loginName, ip));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -136,6 +141,8 @@ public class LoginLogService implements UserDeleteListener {
         if (securityProperties.isAuditImmutable()) {
             return;
         }
-        mapper.deleteByUserId(userId);
+        // 设置了留存天数：只级联删除留存期以外的登录日志，留存期内的保留
+        int retainDays = securityProperties.getAuditRetainDays();
+        mapper.deleteByUserId(userId, retainDays > 0 ? OffsetDateTime.now().minusDays(retainDays) : null);
     }
 }

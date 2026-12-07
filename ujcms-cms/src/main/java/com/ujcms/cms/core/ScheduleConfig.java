@@ -2,6 +2,7 @@ package com.ujcms.cms.core;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -11,6 +12,7 @@ import org.quartz.JobExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Configuration;
 import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -27,6 +29,7 @@ import com.ujcms.cms.core.domain.Site;
 import com.ujcms.cms.core.domain.User;
 import com.ujcms.cms.core.generator.HtmlGenerator;
 import com.ujcms.cms.core.service.ArticleService;
+import com.ujcms.cms.core.service.LoginSessionService;
 import com.ujcms.cms.core.service.SiteService;
 
 /**
@@ -131,12 +134,14 @@ public class ScheduleConfig {
         private final ArticleService articleService;
         private final HtmlGenerator htmlGenerator;
         private final SiteService siteService;
+        private final MessageSource messageSource;
 
         public UpdateArticleStatusJob(ArticleService articleService, HtmlGenerator htmlGenerator,
-                                      SiteService siteService) {
+                                      SiteService siteService, MessageSource messageSource) {
             this.articleService = articleService;
             this.htmlGenerator = htmlGenerator;
             this.siteService = siteService;
+            this.messageSource = messageSource;
         }
 
         /**
@@ -154,13 +159,59 @@ public class ScheduleConfig {
             }
             Map<Long, List<Article>> bySite = articles.stream().collect(
                     Collectors.groupingBy(Article::getSiteId, LinkedHashMap::new, Collectors.toList()));
-            String taskName = "task.html.articleRelated";
+            // 任务名称存的是文字，生成管理里原样显示。与其它定时任务一样取默认语言
+            String taskName = messageSource.getMessage("task.html.articleRelated", null,
+                    "task.html.articleRelated", Locale.ROOT);
             bySite.forEach((siteId, list) -> {
                 Site site = siteService.select(siteId);
                 if (site != null && site.isHtmlEnabled()) {
                     htmlGenerator.updateArticleRelatedHtml(siteId, User.ANONYMOUS_ID, taskName, list, null);
                 }
             });
+        }
+    }
+
+    /**
+     * 清理登录会话 JobDetail
+     */
+    @Bean("purgeLoginSessionJobDetail")
+    public JobDetailFactoryBean purgeLoginSessionJobDetail() {
+        final JobDetailFactoryBean factoryBean = new JobDetailFactoryBean();
+        factoryBean.setJobClass(PurgeLoginSessionJob.class);
+        // 没有绑定触发器时，必须设置持久性为 true
+        factoryBean.setDurability(true);
+        return factoryBean;
+    }
+
+    /**
+     * 清理登录会话 Trigger。每天凌晨执行一次。
+     * <p>
+     * 需要集群。只要在一台机器上执行即可，不需要在多台机器同时运行。
+     */
+    @Bean("purgeLoginSessionTrigger")
+    public CronTriggerFactoryBean purgeLoginSessionTrigger(
+            @Qualifier("purgeLoginSessionJobDetail") JobDetail purgeLoginSessionJobDetail) {
+        CronTriggerFactoryBean factoryBean = new CronTriggerFactoryBean();
+        factoryBean.setJobDetail(purgeLoginSessionJobDetail);
+        factoryBean.setCronExpression("0 17 3 * * ?");
+        return factoryBean;
+    }
+
+    /**
+     * 清理登录会话 Job：删除结束或到期已久的会话。会话是否有效在每个请求里判断，不依赖这个任务；
+     * 它只是不让这张表无限增长
+     */
+    @Component
+    public static class PurgeLoginSessionJob extends QuartzJobBean {
+        private final LoginSessionService loginSessionService;
+
+        public PurgeLoginSessionJob(LoginSessionService loginSessionService) {
+            this.loginSessionService = loginSessionService;
+        }
+
+        @Override
+        protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
+            loginSessionService.purge();
         }
     }
 

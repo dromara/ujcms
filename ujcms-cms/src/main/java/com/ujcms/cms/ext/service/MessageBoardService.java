@@ -6,6 +6,7 @@ import com.ujcms.cms.core.component.WordScreeningService;
 import com.ujcms.cms.core.component.WordScreeningService.WordHit;
 import com.ujcms.cms.core.component.WordScreeningService.WordType;
 import com.ujcms.cms.core.listener.SiteDeleteListener;
+import com.ujcms.cms.core.listener.UserDeleteListener;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
 import com.ujcms.cms.core.security.PolicyTier;
 import com.ujcms.cms.core.service.AttachmentService;
@@ -18,6 +19,7 @@ import com.ujcms.cms.ext.service.args.MessageBoardArgs;
 import com.ujcms.common.db.identifier.SnowflakeSequence;
 import com.ujcms.common.query.QueryInfo;
 import com.ujcms.common.query.QueryParser;
+import com.ujcms.common.web.exception.LogicException;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -32,7 +34,7 @@ import java.util.Objects;
  * @author PONY
  */
 @Service
-public class MessageBoardService implements SiteDeleteListener {
+public class MessageBoardService implements SiteDeleteListener, UserDeleteListener {
     private final AttachmentService attachmentService;
     private final MessageBoardMapper mapper;
     private final SnowflakeSequence snowflakeSequence;
@@ -80,6 +82,7 @@ public class MessageBoardService implements SiteDeleteListener {
 
     @Transactional(rollbackFor = Exception.class)
     public int delete(Long id) {
+        attachmentService.deleteRefer(GeneratedMessageBoard.TABLE_NAME, id);
         return mapper.delete(id);
     }
 
@@ -110,9 +113,49 @@ public class MessageBoardService implements SiteDeleteListener {
         return PageMethod.count(() -> selectList(args));
     }
 
+    /**
+     * 更换 {@code ujcms.data-secret-key} 之后的重新加密（单批，独立事务）。取出一批填了联系人、电话、邮箱或地址的留言，
+     * 用当前密钥重写这四列；读取时当前密钥解不开的由 {@code ujcms.data-secret-key-previous} 里的旧密钥解开。
+     * 键集分页（{@code id_ > lastId}），每批独立提交，可续跑；重复执行只是用当前密钥再写一遍。
+     *
+     * @param lastId    上一批已处理的最大留言ID（首批传 0）
+     * @param batchSize 批大小
+     * @return 本批处理结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReencryptResult reencryptBatch(long lastId, int batchSize) {
+        List<MessageBoard> batch = PageMethod.offsetPage(0, batchSize, false)
+                .doSelectPage(() -> mapper.listForReencrypt(lastId));
+        long maxId = lastId;
+        for (MessageBoard bean : batch) {
+            maxId = Math.max(maxId, bean.getId());
+            mapper.updateEncrypted(bean);
+        }
+        return new ReencryptResult(batch.size(), maxId);
+    }
+
+    /**
+     * 重新加密单批结果。
+     *
+     * @param processed 本批重写的留言数；为 0 表示已全部处理完
+     * @param lastId    本批已处理的最大留言ID，作为下一批的游标
+     */
+    public record ReencryptResult(int processed, long lastId) {
+    }
+
     @Override
     public void preSiteDelete(Long siteId) {
         mapper.deleteBySiteId(siteId);
+    }
+
+    /**
+     * 提交过或答复过留言的用户不能删除：留言是公开的记录，与文章、表单一样先由操作员处理
+     */
+    @Override
+    public void preUserDelete(Long userId) {
+        if (mapper.existsByUserId(userId) > 0) {
+            throw new LogicException("error.refer.messageBoard");
+        }
     }
 
     @Override

@@ -83,7 +83,7 @@ export const routes: Array<RouteRecordRaw> = [
         path: 'article',
         name: 'ArticleList',
         component: () => import('@/views/content/ArticleList.vue'),
-        meta: { title: 'menu.content.article', requiresPermission: 'article:page', stateQuery: ['channelId', 'status'] },
+        meta: { title: 'menu.content.article', requiresPermission: 'article:page', stateQuery: ['channelId', 'status', 'id'] },
       },
       {
         path: 'article-review',
@@ -523,6 +523,13 @@ export const routes: Array<RouteRecordRaw> = [
         name: 'NotificationSend',
         component: () => import('@/views/user/NotificationSend.vue'),
         meta: { title: 'menu.user.notification', requiresPermission: 'notification:send' },
+      },
+      {
+        // 在线会话：仍然有效的登录（控制台和应用），可以强制下线（docs/spec/login-session D10）。看的是用户账号，故归 用户 组
+        path: 'login-session',
+        name: 'LoginSessionList',
+        component: () => import('@/views/user/LoginSessionList.vue'),
+        meta: { title: 'menu.user.loginSession', requiresPermission: 'loginSession:page' },
       },
     ],
   },

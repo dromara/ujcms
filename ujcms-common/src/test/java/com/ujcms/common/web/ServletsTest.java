@@ -5,6 +5,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.http.ContentDisposition;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,6 +14,7 @@ import java.util.Vector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 /**
@@ -85,15 +88,15 @@ class ServletsTest {
     }
 
     @Test
-    void testGetRemoteAddr_FallbackToClientIpHeader() {
-        // Test fallback to X-Client-IP header
+    void testGetRemoteAddr_IgnoresClientIpHeader() {
+        // X-Client-IP 不是常见代理会写入或覆盖的请求头，访客可以随意填写，不予采信
         when(httpRequest.getRemoteAddr()).thenReturn("10.0.0.1");
         when(httpRequest.getHeader("X-Forwarded-For")).thenReturn(null);
         when(httpRequest.getHeader("X-Real-IP")).thenReturn(null);
         when(httpRequest.getHeader("X-Client-IP")).thenReturn("203.0.113.1");
 
         String result = Servlets.getRemoteAddr(httpRequest, 2);
-        assertEquals("203.0.113.1", result);
+        assertEquals("10.0.0.1", result);
     }
 
     @Test
@@ -238,5 +241,48 @@ class ServletsTest {
 
         String result = Servlets.getRemoteAddr(httpRequest, 2);
         assertEquals("203.0.113.1", result);
+    }
+
+    /**
+     * 附件的文件名可能来自内容（文章附件的名称）：引号不能把响应头的参数截断、再添一个参数进去
+     */
+    @Test
+    void anAttachmentFilenameCannotBreakOutOfTheHeader() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        Servlets.setAttachmentHeader(response, "a\"; filename=\"evil.html");
+
+        String header = response.getHeader("Content-Disposition");
+        assertEquals("attachment; filename=\"a\\\"; filename=\\\"evil.html\"", header);
+        assertEquals("a\"; filename=\"evil.html", ContentDisposition.parse(header).getFilename());
+        assertEquals("application/octet-stream", response.getContentType());
+    }
+
+    @Test
+    void aPlainFilenameIsWrittenAsIsAndANonAsciiOneAlsoGetsTheEncodedForm() {
+        MockHttpServletResponse plain = new MockHttpServletResponse();
+        Servlets.setAttachmentHeader(plain, "downloads.zip");
+        assertEquals("attachment; filename=\"downloads.zip\"", plain.getHeader("Content-Disposition"));
+
+        MockHttpServletResponse chinese = new MockHttpServletResponse();
+        Servlets.setAttachmentHeader(chinese, "年度报告.pdf");
+        String header = chinese.getHeader("Content-Disposition");
+        assertTrue(header.contains("filename*=UTF-8''%E5%B9%B4%E5%BA%A6%E6%8A%A5%E5%91%8A.pdf"), header);
+        assertEquals("年度报告.pdf", ContentDisposition.parse(header).getFilename());
+    }
+
+    /**
+     * 不清空响应：过滤器此前写好的安全响应头要留在下载的响应上
+     */
+    @Test
+    void headersAlreadySetStayOnTheDownload() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Content-Security-Policy", "default-src 'none'");
+
+        Servlets.setAttachmentHeader(response, "downloads.zip");
+
+        assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
+        assertEquals("default-src 'none'", response.getHeader("Content-Security-Policy"));
     }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toFrontUrl } from '@/composables/usePreviewBridge';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue';
 import { Back, Clock, Collection, Document, Folder, Loading, Picture } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
@@ -18,6 +19,7 @@ import WebFileHistoryDrawer from '@/views/file/WebFileHistoryDrawer.vue';
 import MergeDiff from './MergeDiff.vue';
 import { freemarker } from './freemarker';
 import { editorTheme } from './editorTheme';
+import { codemirrorPhrases } from './codemirrorPhrases';
 import { rootBadge } from './dirRoles';
 
 // 设计›模板 编辑工作台（template-manager P3）：文件树 + 全高编辑器的编辑模式。
@@ -209,6 +211,7 @@ const editorExtensions = computed<Extension[]>(() => [
     { key: 'Ctrl-s', ...saveKey },
   ]),
   basicSetup,
+  codemirrorPhrases(t),
   ...editorTheme,
   ...languageOf(currentRow.value?.name),
 ]);
@@ -342,7 +345,7 @@ defineExpose({
               <div class="font-medium">{{ bean.name }}</div>
               <div class="text-sm text-gray-secondary">{{ bean.size }}</div>
               <el-image v-if="bean.image" :src="bean.url" class="max-h-64 max-w-lg" fit="contain" />
-              <el-link v-if="bean.url" type="primary" :href="bean.url" target="_blank">{{ $t('webFile.op.view') }}</el-link>
+              <el-link v-if="bean.url" type="primary" :href="toFrontUrl(bean.url)" target="_blank">{{ $t('webFile.op.view') }}</el-link>
               <div class="text-sm text-gray-secondary">{{ $t('webFile.template.notEditable') }}</div>
             </div>
             <!-- 编辑模式：按文件重建实例（:key），避免撤销历史跨文件串联 -->

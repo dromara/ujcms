@@ -86,8 +86,8 @@ const handleScopeChange = () => dialog.value?.form?.validateField('alias').catch
       </el-form-item>
       <el-form-item prop="scope" :label="$t('dictType.scope')" :rules="{ required: true, message: () => $t('v.required') }">
         <el-radio-group v-model="values.scope" :disabled="isEdit && locked(values)" @change="handleScopeChange">
-          <el-radio :value="0" :disabled="isEdit && privateLocked(bean)">{{ $t('dictType.scope.0') }}</el-radio>
-          <el-radio :value="2" :disabled="!currentUser.globalPermission">{{ $t('dictType.scope.2') }}</el-radio>
+          <el-radio :value="0" :disabled="(isEdit && privateLocked(bean)) || undefined">{{ $t('dictType.scope.0') }}</el-radio>
+          <el-radio :value="2" :disabled="!currentUser.globalPermission || undefined">{{ $t('dictType.scope.2') }}</el-radio>
         </el-radio-group>
         <div v-if="isEdit && privateLocked(bean) && !locked(values)" class="w-full text-xs text-gray-secondary leading-5">{{ $t('dictType.scope.lockedTip') }}</div>
       </el-form-item>

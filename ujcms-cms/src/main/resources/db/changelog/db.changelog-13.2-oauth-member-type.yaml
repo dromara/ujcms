@@ -1,0 +1,10 @@
+databaseChangeLog:
+  # 第三方登录注册的账号此前被记为“常规管理员”（type_=4），应为前台会员（type_=5）：管理员类型能看到模板错误详情、
+  # 绕过私信的好友限制、不能自助注销。改正绑定了第三方账号、又没有任何后台角色的这类账号；有角色的是管理员有意授权，不动。
+  # 只改一次，重复执行无副作用。
+  - changeSet:
+      id: 13.2-oauth-member-type
+      author: PONY
+      changes:
+        - sql:
+            sql: update ujcms_user set type_ = 5 where type_ = 4 and exists (select 1 from ujcms_user_openid o where o.user_id_ = ujcms_user.id_) and not exists (select 1 from ujcms_user_role r where r.user_id_ = ujcms_user.id_)

@@ -1,5 +1,6 @@
 package com.ujcms.cms.core;
 
+import com.ujcms.cms.core.component.BrowsePermission;
 import com.ujcms.cms.core.component.LangAlternateService;
 import com.ujcms.cms.core.composition.RegionTemplateSupport;
 import com.ujcms.cms.core.lucene.ArticleLucene;
@@ -52,6 +53,7 @@ public class ContextConfig implements InitializingBean {
     private final Props props;
     private final ResourceLoader resourceLoader;
     private final TemplateErrorHandler templateErrorHandler;
+    private final BrowsePermission browsePermission;
 
     public ContextConfig(SiteService siteService, ChannelService channelService,
                          ArticleLucene articleLucene, ArticleService articleService,
@@ -60,7 +62,8 @@ public class ContextConfig implements InitializingBean {
                          BlockService blockService, RegionTemplateSupport regionTemplateSupport,
                          LangAlternateService langAlternateService,
                          freemarker.template.Configuration configuration, Props props,
-                         ResourceLoader resourceLoader, TemplateErrorHandler templateErrorHandler) {
+                         ResourceLoader resourceLoader, TemplateErrorHandler templateErrorHandler,
+                         BrowsePermission browsePermission) {
         this.siteService = siteService;
         this.channelService = channelService;
         this.articleLucene = articleLucene;
@@ -77,10 +80,18 @@ public class ContextConfig implements InitializingBean {
         this.props = props;
         this.resourceLoader = resourceLoader;
         this.templateErrorHandler = templateErrorHandler;
+        this.browsePermission = browsePermission;
     }
 
     @Override
     public void afterPropertiesSet() {
+        // 系统内置的页面（前台登录的第二因子验证页、修改密码页，见 LoginStepController）从类路径读取，排在主题目录之后：
+        // 主题目录里有同名文件时用主题目录的。它们不在主题里：升级程序不改动已经安装的主题，这几个页面要随程序更新
+        freemarker.cache.TemplateLoader themes = configuration.getTemplateLoader();
+        freemarker.cache.TemplateLoader builtin = new freemarker.cache.ClassTemplateLoader(
+                ContextConfig.class.getClassLoader(), "builtin-templates");
+        configuration.setTemplateLoader(themes == null ? builtin : new freemarker.cache.MultiTemplateLoader(
+                new freemarker.cache.TemplateLoader[]{themes, builtin}));
         // 支持 java.time API
         Java8ObjectWrapper objectWrapper =
                 new Java8ObjectWrapper(freemarker.template.Configuration.VERSION_2_3_31);
@@ -101,6 +112,9 @@ public class ContextConfig implements InitializingBean {
         // 记录器已记一条带错误编号的日志，重新抛出的错误 Tomcat 还会记一次完整堆栈
         configuration.setTemplateExceptionHandler(templateErrorHandler);
         configuration.setLogTemplateExceptions(false);
+        // 标签里抛出的运行时异常（参数转换失败、QueryException、Http400Exception……）也包成 TemplateException，
+        // 才会经过上面的处理器：有错误编号、进“最近错误”、操作员看到内联错误；不包的话它们绕过处理器直接成了 500
+        configuration.setWrapUncheckedExceptions(true);
         // 标签
         configuration.setSharedVariable("SiteList", new SiteListDirective(siteService));
         configuration.setSharedVariable("Site", new SiteDirective(siteService));
@@ -110,17 +124,17 @@ public class ContextConfig implements InitializingBean {
         configuration.setSharedVariable("ChannelList", new ChannelListDirective(channelService));
         configuration.setSharedVariable("Channel", new ChannelDirective(channelService));
         // 专题标签（TopicList/TopicPage/Topic/ArticleTopicList）2026-09-15 起归属商业版 T2，由 ContextT2Config 注册
-        configuration.setSharedVariable("ArticleList", new ArticleListDirective(articleService, channelService));
-        configuration.setSharedVariable("ArticlePage", new ArticlePageDirective(articleService, channelService));
+        configuration.setSharedVariable("ArticleList", new ArticleListDirective(articleService, channelService, browsePermission));
+        configuration.setSharedVariable("ArticlePage", new ArticlePageDirective(articleService, channelService, browsePermission));
         configuration.setSharedVariable("Article", new ArticleDirective(articleService));
         configuration.setSharedVariable("ArticlePrev", new ArticlePrevDirective(articleService));
         configuration.setSharedVariable("ArticleNext", new ArticleNextDirective(articleService));
         // 相关文章：手选优先、自动补齐（docs/spec/article-related/plan.md §6）
-        configuration.setSharedVariable("ArticleRelatedList", new ArticleRelatedListDirective(articleService, articleRelatedService));
+        configuration.setSharedVariable("ArticleRelatedList", new ArticleRelatedListDirective(articleService, articleRelatedService, browsePermission));
         configuration.setSharedVariable("ModelList", new ModelListDirective(modelService));
         configuration.setSharedVariable("Model", new ModelDirective(modelService));
         configuration.setSharedVariable("DictList", new DictListDirective(dictService));
-        configuration.setSharedVariable("BlockItemList", new BlockItemListDirective(blockItemService));
+        configuration.setSharedVariable("BlockItemList", new BlockItemListDirective(blockItemService, browsePermission));
         configuration.setSharedVariable("BlockList", new BlockListDirective(blockService));
         // 插槽（页面构成）：与 BlockItemList 并存——同一页面可同时使用两层机制（§15.2）
         // 区域（页面区域，模板轨道渲染器，page-regions §7.4）：自身铺出行→列→面板栅格，面板分派给 snippets/panels/<Shape>
@@ -128,8 +142,8 @@ public class ContextConfig implements InitializingBean {
         configuration.setSharedVariable("TagList", new TagListDirective(tagService));
         configuration.setSharedVariable("TagPage", new TagPageDirective(tagService));
 
-        configuration.setSharedVariable("EsArticleList", new EsArticleListDirective(articleLucene));
-        configuration.setSharedVariable("EsArticlePage", new EsArticlePageDirective(articleLucene));
+        configuration.setSharedVariable("EsArticleList", new EsArticleListDirective(articleLucene, browsePermission));
+        configuration.setSharedVariable("EsArticlePage", new EsArticlePageDirective(articleLucene, browsePermission));
 
         configuration.setSharedVariable("A", new AnchorDirective());
         // 方法

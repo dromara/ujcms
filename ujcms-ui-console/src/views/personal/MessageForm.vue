@@ -48,7 +48,8 @@ const handleSubmit = () => {
     buttonLoading.value = true;
     try {
       const { userIds, text } = values.value;
-      if (userIds.length > 1) {
+      // 群发对话框始终走群发接口（可只选一人）：只有“群发私信”权限的角色没有“发私信”
+      if (props.bulk || userIds.length > 1) {
         await bulkSendMessage({ userIds, text });
       } else {
         await sendMessage({ userId: userIds[0], text });
@@ -72,7 +73,9 @@ const handleSubmit = () => {
   >
     <el-form ref="form" :model="values" label-width="120px">
       <el-form-item prop="userIds" :rules="{ required: true, message: () => $t('v.required') }">
-        <template #label><label-tip message="message.userIds" help /></template>
+        <template #label>
+          <label-tip message="message.userIds" :tooltip="bulk ? undefined : $t('message.userIds.tooltipSingle')" help />
+        </template>
         <el-select
           v-model="values.userIds"
           multiple

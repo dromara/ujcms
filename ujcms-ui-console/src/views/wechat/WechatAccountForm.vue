@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { copyWithMessage } from '@/utils/clipboard';
 import { ref, type PropType } from 'vue';
-import { useI18n } from 'vue-i18n';
 import { CopyDocument } from '@element-plus/icons-vue';
 import { queryWechatAccount, createWechatAccount, updateWechatAccount, deleteWechatAccount, previewWechatAccountStyle } from '@/api/wechat';
 import DialogForm from '@/components/DialogForm.vue';
@@ -12,7 +12,6 @@ defineOptions({
 });
 defineProps({ modelValue: { type: Boolean, required: true }, beanId: { type: String, default: null }, beanIds: { type: Array as PropType<string[]>, required: true } });
 defineEmits({ 'update:modelValue': null, finished: null });
-const { t } = useI18n();
 const focus = ref<any>();
 const values = ref<any>({});
 
@@ -36,10 +35,7 @@ const handleStylePreview = async () => {
 };
 
 const callbackUrl = (id: string): string => new URL(`${import.meta.env.VITE_BASE_API}/wechat/callback/${id}`, window.location.href).href;
-const handleCopy = async (text: string) => {
-  await navigator.clipboard.writeText(text);
-  ElMessage.success(t('success'));
-};
+const handleCopy = (text: string) => copyWithMessage(text);
 </script>
 
 <template>
@@ -70,9 +66,9 @@ const handleCopy = async (text: string) => {
         <template #label><label-tip message="wechatAccount.appId" /></template>
         <el-input v-model="values.appId" maxlength="21"></el-input>
       </el-form-item>
-      <el-form-item prop="appSecret" :rules="{ required: true, message: () => $t('v.required') }">
+      <el-form-item prop="appSecret" :rules="{ required: !values.appSecretSet, message: () => $t('v.required') }">
         <template #label><label-tip message="wechatAccount.appSecret" /></template>
-        <el-input v-model="values.appSecret" maxlength="42" show-password></el-input>
+        <el-input v-model="values.appSecret" maxlength="42" show-password :placeholder="values.appSecretSet ? $t('config.secretKeepBlank') : ''"></el-input>
       </el-form-item>
       <el-form-item prop="type">
         <template #label><label-tip message="wechatAccount.type" /></template>
@@ -82,11 +78,11 @@ const handleCopy = async (text: string) => {
       </el-form-item>
       <el-form-item prop="token">
         <template #label><label-tip message="wechatAccount.token" help /></template>
-        <el-input v-model="values.token" maxlength="32"></el-input>
+        <el-input v-model="values.token" maxlength="32" :placeholder="values.tokenSet ? $t('config.secretKeepBlank') : ''"></el-input>
       </el-form-item>
       <el-form-item prop="aesKey">
         <template #label><label-tip message="wechatAccount.aesKey" help /></template>
-        <el-input v-model="values.aesKey" maxlength="43"></el-input>
+        <el-input v-model="values.aesKey" maxlength="43" :placeholder="values.aesKeySet ? $t('config.secretKeepBlank') : ''"></el-input>
       </el-form-item>
       <el-form-item v-if="values.id">
         <template #label><label-tip message="wechatAccount.callbackUrl" help /></template>

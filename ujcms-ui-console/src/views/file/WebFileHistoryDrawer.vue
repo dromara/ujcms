@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { Codemirror } from 'vue-codemirror';
 import { html } from '@codemirror/lang-html';
 import { editorTheme } from '@/views/design/template/editorTheme';
+import { codemirrorPhrases } from '@/views/design/template/codemirrorPhrases';
 import { useI18n } from 'vue-i18n';
 import dayjs from 'dayjs';
 import { perm } from '@/stores/useCurrentUser';
@@ -115,7 +116,7 @@ const sourceTagType = (source: string) => {
       </el-table-column>
     </el-table>
     <div v-if="detailId != null" class="mt-3">
-      <codemirror :model-value="detailContent" disabled :extensions="[html(), ...editorTheme]" :style="{ maxHeight: '400px', width: '100%', border: '1px solid #dcdfe6' }" />
+      <codemirror :model-value="detailContent" disabled :extensions="[html(), codemirrorPhrases(t), ...editorTheme]" :style="{ maxHeight: '400px', width: '100%', border: '1px solid #dcdfe6' }" />
     </div>
   </el-drawer>
 </template>

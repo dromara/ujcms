@@ -1,6 +1,7 @@
 package com.ujcms.cms.core.service;
 
 import com.ujcms.cms.core.domain.Site;
+import com.ujcms.cms.core.composition.CompositionCacheSync;
 import com.ujcms.cms.core.mapper.OrgMapper;
 import com.ujcms.cms.core.mapper.SiteMapper;
 import com.ujcms.cms.core.security.HtmlSanitizeService;
@@ -16,10 +17,10 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,7 +39,7 @@ class SiteServiceValidateAddressTest {
     void setUp() {
         mapper = mock(SiteMapper.class);
         service = new SiteService(mock(HtmlSanitizeService.class), mock(AttachmentService.class),
-                mock(ModelService.class), mapper, mock(OrgMapper.class));
+                mock(ModelService.class), mapper, mock(OrgMapper.class), mock(CompositionCacheSync.class));
     }
 
     private Site site(long id, String domain, String subDir) {
@@ -187,7 +188,7 @@ class SiteServiceValidateAddressTest {
         Site bean = site(2L, "www.example.com", "en");
         bean.setLangParentId(3L);
         Http400Exception e = assertThrows(Http400Exception.class, () -> service.validateAddress(bean, false));
-        assertTrue(String.valueOf(e.getCode()).contains("lang master"));
+        assertEquals("error.siteLangParentInvalid", e.getCode());
     }
 
     @Test
@@ -197,7 +198,8 @@ class SiteServiceValidateAddressTest {
         Site bean = site(2L, "www.example.com", "en");
         bean.setLang("en");
         bean.setLangParentId(1L);
-        assertThrows(Http400Exception.class, () -> service.validateAddress(bean, false));
+        Http400Exception e = assertThrows(Http400Exception.class, () -> service.validateAddress(bean, false));
+        assertEquals("error.siteLangDuplicated", e.getCode());
     }
 
     @Test
@@ -211,10 +213,11 @@ class SiteServiceValidateAddressTest {
     }
 
     @Test
-    void masterWithoutGroupSkipsGroupQueries() {
+    void masterWithoutGroupChecksOnlyItsOwnGroupLanguages() {
+        // 主站点不查上级；只查自己组里有没有同语言的站点（改语言时与变体重复，D089）
         service.validateAddress(master(1L), false);
         verify(mapper, never()).selectRefer(anyLong());
-        verify(mapper, never()).countByLangGroupAndLang(anyLong(), anyString(), any());
+        verify(mapper).countByLangGroupAndLang(eq(1L), any(), eq(1L));
     }
 
     // endregion

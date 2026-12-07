@@ -352,7 +352,9 @@ public class ContributeService {
         article.setMarkdown(null);
         article.setCustoms(mergeCustoms(channel.getArticleModel(), article.getCustoms(), content.customs()));
         // 免费词库门禁（docs/spec/ai/screening.md）：投稿一律待审核，命中只记下交给审核流水线，不报错也不替换
-        String plain = article.getTitle() + "\n" + HtmlParserUtils.getText(text);
+        // 筛查会员能填的每个文字字段：标题、摘要、正文（摘要随文章发布，与编辑保存的筛查字段一致）
+        String plain = article.getTitle() + "\n" + StringUtils.trimToEmpty(article.getSeoDescription()) + "\n"
+                + HtmlParserUtils.getText(text);
         List<WordHit> dictHits = wordScreeningService.screen(plain).stream()
                 .filter(hit -> hit.type() == WordType.SENSITIVE).toList();
         return new Screening(plain, dictHits);

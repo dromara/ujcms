@@ -27,6 +27,12 @@
           and related_id_ = #{relatedId,jdbcType=BIGINT}
     </select>
 
+    <select id="countByArticleId" resultType="int">
+        select count(*)
+        from ujcms_article_related
+        where article_id_ = #{articleId,jdbcType=BIGINT}
+    </select>
+
     <select id="maxOrderByArticleId" resultType="java.lang.Integer">
         select max(order_)
         from ujcms_article_related

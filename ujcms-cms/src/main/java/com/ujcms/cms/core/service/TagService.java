@@ -88,7 +88,17 @@ public class TagService implements SiteDeleteListener, UserDeleteListener {
 
     @Nullable
     public Tag selectByName(Long siteId, String name) {
-        return mapper.selectByName(siteId, name);
+        List<Tag> list = mapper.selectByName(siteId, name);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /**
+     * 本站是否已有同名标签（按数据库的比较规则，MySQL 默认不分大小写）
+     *
+     * @param excludeId 排除的标签ID（修改时为自身）
+     */
+    public boolean nameExists(Long siteId, String name, @Nullable Long excludeId) {
+        return mapper.selectByName(siteId, name).stream().anyMatch(tag -> !tag.getId().equals(excludeId));
     }
 
     public int reduceReferByArticleId(Long articleId) {
