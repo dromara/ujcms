@@ -1,0 +1,39 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/channels/index",
+    "pages/messages/index",
+    "pages/member/index",
+    "pages/channel/index",
+    "pages/article/index",
+    "pages/search/index",
+    "pages/message/index",
+    "pages/message-create/index",
+    "pages/login/index",
+    "pages/register/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "UJCMS",
+    "navigationBarBackgroundColor": "#f4f7fb",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f4f7fb",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#65758b",
+    "selectedColor": "#214d92",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/home/index", "text": "首页" },
+      { "pagePath": "pages/channels/index", "text": "栏目" },
+      { "pagePath": "pages/messages/index", "text": "留言" },
+      { "pagePath": "pages/member/index", "text": "我的" }
+    ]
+  },
+  "usingComponents": { "article-list": "/components/article-list/index", "load-state": "/components/load-state/index" },
+  "networkTimeout": { "request": 15000, "downloadFile": 30000 },
+  "sitemapLocation": "sitemap.json",
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents"
+}

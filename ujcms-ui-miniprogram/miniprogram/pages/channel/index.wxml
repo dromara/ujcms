@@ -1,0 +1,20 @@
+<view class="page">
+  <view wx:if="{{channel}}">
+    <view class="eyebrow">栏目</view><view class="title">{{channel.name}}</view>
+    <view wx:if="{{channel.seoDescription}}" class="muted intro">{{channel.seoDescription}}</view>
+    <view class="chips" wx:if="{{children.length}}"><view class="chip" wx:for="{{children}}" wx:key="id" bindtap="child" data-id="{{item.id}}">{{item.name}}</view></view>
+    <view wx:if="{{single}}" class="surface body"><rich-text nodes="{{body}}" user-select /><view wx:if="{{!body}}" class="empty">暂无内容</view></view>
+    <view wx:elif="{{channel.type === 3}}" class="surface"><view class="muted intro">此栏目链接到外部网站。</view><button bindtap="external">复制网站链接</button></view>
+    <view wx:elif="{{channel.type === 4}}" class="empty">暂无子栏目</view>
+    <block wx:else>
+      <view wx:for="{{groups}}" wx:for-item="group" wx:key="code">
+        <view class="meta">{{group.field.name}}</view><view class="chips">
+          <view class="chip {{!selected[group.field.code] ? 'active' : ''}}" bindtap="filter" data-code="{{group.field.code}}" data-value="">全部</view>
+          <view wx:for="{{group.dicts}}" wx:key="id" class="chip {{selected[group.field.code] === item.value ? 'active' : ''}}" bindtap="filter" data-code="{{group.field.code}}" data-value="{{item.value}}">{{item.name}}</view>
+        </view>
+      </view>
+      <article-list items="{{items}}" />
+    </block>
+  </view>
+  <load-state wx:if="{{loading || error || (channel && !single && channel.type !== 3 && channel.type !== 4)}}" loading="{{loading}}" error="{{error}}" empty="{{!items.length}}" more="{{hasMore}}" bind:retry="retry" bind:more="loadMore" />
+</view>

@@ -78,8 +78,6 @@
   "systemInfo.support.phone": "Phone",
   "systemInfo.support.email": "Email",
   "systemInfo.support.docs": "User manuals",
-  "systemInfo.support.repository": "Source code",
-  "systemInfo.support.star": "Find it useful? Give it a Star",
 
   "systemMonitor.osUpDays": "Uptime (days)",
   "systemMonitor.osName": "Operating system",

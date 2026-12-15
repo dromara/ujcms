@@ -1,0 +1,10 @@
+<view class="page">
+  <view class="eyebrow">会员服务</view><view class="title">我的账号</view>
+  <load-state wx:if="{{loading}}" loading />
+  <view wx:if="{{error}}" class="error">{{error}}<button class="link" bindtap="retry">重试</button></view>
+  <view wx:if="{{!loading}}" class="surface stack">
+    <block wx:if="{{user}}"><view class="heading">{{user.nickname || user.username}}</view><view class="meta">{{user.username}}</view><button bindtap="logout" disabled="{{loggingOut}}">退出登录</button></block>
+    <block wx:else><view class="heading">欢迎来到 UJCMS</view><view class="muted">登录后，可提交问题与建议。</view><button class="primary" bindtap="login">登录账号</button><button wx:if="{{registerEnabled}}" bindtap="register">注册账号</button></block>
+  </view>
+  <view wx:if="{{messageEnabled}}" class="surface stack"><view class="heading">交流与反馈</view><button bindtap="messages">查看公开留言</button><button bindtap="create">我要留言</button></view>
+</view>

@@ -1,0 +1,15 @@
+<view class="page">
+  <view class="eyebrow">会员服务</view><view class="title">注册账号</view><view class="muted intro">创建账号，交流问题与建议。</view>
+  <view wx:if="{{error}}" class="error">{{error}}<button wx:if="{{!ready}}" bindtap="retry">重试</button></view><view wx:if="{{notice}}" class="notice">{{notice}}</view>
+  <view wx:if="{{ready && !enabled}}" class="empty">注册暂时关闭</view>
+  <view wx:elif="{{ready && !completed}}" class="surface">
+    <label class="label" for="username">用户名</label><input id="username" class="input" value="{{username}}" bindinput="field" data-field="username" maxlength="{{usernameMax}}" /><view class="meta">{{usernameMin}}–{{usernameMax}} 个字符，须符合站点的用户名规则。</view>
+    <label class="label" for="password">密码</label><input id="password" class="input" value="{{password}}" bindinput="field" data-field="password" password maxlength="128" />
+    <label class="label" for="confirm">确认密码</label><input id="confirm" class="input" value="{{confirm}}" bindinput="field" data-field="confirm" password maxlength="128" />
+    <block wx:if="{{verifyMode === 3 || verifyMode === 4}}"><label class="label" for="receiver">{{verifyMode === 3 ? '电子邮箱' : '手机号码'}}</label><input id="receiver" class="input" value="{{receiver}}" bindinput="field" data-field="receiver" disabled="{{sending}}" maxlength="100" /><label class="label" for="code">验证码</label><input id="code" class="input" value="{{code}}" bindinput="field" data-field="code" type="number" maxlength="8" /></block>
+    <captcha-field id="captcha" />
+    <button wx:if="{{verifyMode === 3 || verifyMode === 4}}" class="link" bindtap="sendCode" disabled="{{sending || submitting || cooldown > 0}}">{{cooldown ? cooldown + ' 秒后重新发送' : '获取验证码'}}</button>
+    <button class="primary full form-actions" bindtap="submit" disabled="{{submitting || sending}}" loading="{{submitting}}">注册</button>
+  </view>
+  <button class="link" bindtap="login">已有账号，前往登录</button>
+</view>

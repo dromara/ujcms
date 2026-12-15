@@ -1,0 +1,9 @@
+<view class="captcha">
+  <view class="label">图形验证码</view>
+  <view class="row">
+    <input class="answer" value="{{value}}" bindinput="input" placeholder="输入图中字符" maxlength="12" aria-label="图形验证码" />
+    <image wx:if="{{image}}" class="image" src="{{image}}" bindtap="refresh" mode="aspectFit" aria-label="点击更换验证码" />
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <button class="refresh" bindtap="refresh" disabled="{{loading}}">{{loading ? '正在加载…' : '看不清，换一张'}}</button>
+</view>

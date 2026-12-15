@@ -1,0 +1,16 @@
+<view class="page">
+  <view class="brand"><view class="brand-mark">U</view><view><view class="eyebrow">UJCMS · 内容与服务</view><view class="heading">{{site.name || 'UJCMS'}}</view></view></view>
+  <button class="search-entry" bindtap="search">搜索文章、资讯与服务 <text>⌕</text></button>
+  <swiper wx:if="{{focus.length}}" class="focus" indicator-dots circular autoplay interval="5000">
+    <swiper-item wx:for="{{focus}}" wx:key="id"><view class="focus-item" bindtap="focus" data-index="{{index}}">
+      <image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill" class="focus-image" />
+      <view class="focus-caption"><text class="focus-label">焦点关注</text><view>{{item.title}}</view></view>
+    </view></swiper-item>
+  </swiper>
+  <view class="chips"><view wx:for="{{channels}}" wx:key="id" class="chip" bindtap="channel" data-id="{{item.id}}">{{item.name}}</view></view>
+  <view class="section-title"><text class="heading">最新文章</text><text class="meta">持续更新</text></view>
+  <article-list items="{{items}}" />
+  <load-state loading="{{loading}}" error="{{error}}" empty="{{!items.length}}" more="{{hasMore}}" bind:retry="retry" bind:more="loadMore" />
+  <view wx:if="{{hot.length}}"><view class="section-title"><text class="heading">热门阅读</text></view><article-list items="{{hot}}" /></view>
+  <view wx:if="{{stats}}" class="site-stats meta">今日访问 {{stats.todayViews || 0}} · 累计访问 {{stats.views || 0}}</view>
+</view>

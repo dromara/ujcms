@@ -1,0 +1,4 @@
+.state { padding: 36rpx 0; text-align: center; color: #65758b; font-size: 26rpx; }
+.error { color: #a42b3d; }
+.state-button { display: block; margin: 18rpx auto 0; font-size: 26rpx; color: #214d92; background: #eaf1fb; border-radius: 14rpx; }
+.state-button::after { border: none; }

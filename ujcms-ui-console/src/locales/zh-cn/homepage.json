@@ -78,8 +78,6 @@
   "systemInfo.support.phone": "电话",
   "systemInfo.support.email": "电子邮箱",
   "systemInfo.support.docs": "用户手册",
-  "systemInfo.support.repository": "开源仓库",
-  "systemInfo.support.star": "觉得好用，欢迎点个 Star",
 
   "systemMonitor.osUpDays": "运行天数",
   "systemMonitor.osName": "操作系统",

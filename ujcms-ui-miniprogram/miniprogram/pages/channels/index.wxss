@@ -1,0 +1,3 @@
+.channel-card { display: flex; align-items: center; padding: 32rpx; margin-bottom: 20rpx; background: #fff; border-radius: 20rpx; border-left: 8rpx solid #287d8e; }
+.channel-card:nth-child(even) { border-left-color: #214d92; }
+.arrow { font-size: 40rpx; color: #214d92; margin-left: 20rpx; }

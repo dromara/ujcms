@@ -1,0 +1,7 @@
+<view class="state">
+  <view wx:if="{{error}}" class="error">{{error}}<button class="state-button" bindtap="retry" size="mini">重试</button></view>
+  <view wx:elif="{{loading}}">正在加载…</view>
+  <view wx:elif="{{empty}}">{{emptyText}}</view>
+  <button wx:elif="{{more}}" class="state-button" bindtap="more">加载更多</button>
+  <view wx:else>已经到底了</view>
+</view>

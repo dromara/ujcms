@@ -1,0 +1,11 @@
+<view class="articles">
+  <view wx:for="{{items}}" wx:key="id" class="article" bindtap="open" data-id="{{item.id}}" role="link" aria-label="{{item.title}}">
+    <view class="copy">
+      <text class="category" wx:if="{{item.channel.name}}">{{item.channel.name}}</text>
+      <view class="headline"><rich-text wx:if="{{item.titleNodes.length}}" nodes="{{item.titleNodes}}" /><text wx:else>{{item.title}}</text></view>
+      <view class="summary" wx:if="{{item.description}}"><rich-text wx:if="{{item.descriptionNodes.length}}" nodes="{{item.descriptionNodes}}" /><text wx:else>{{item.description}}</text></view>
+      <text class="date">{{item.date}}</text>
+    </view>
+    <image wx:if="{{item.image}}" class="cover" src="{{item.image}}" mode="aspectFill" lazy-load aria-label="{{item.title}}" />
+  </view>
+</view>

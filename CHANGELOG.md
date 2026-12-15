@@ -1,5 +1,10 @@
 # UJCMS 发版说明
 
+## ujcms-13.3.1
+
+* feat(geo): robots.txt 默认不再拒绝任何 AI 爬虫（原默认拒绝的 Bytespider 是头条搜索的爬虫，拒绝后站点不被头条搜索收录）；保存过 GEO 设置的站点按已保存的勾选项输出，不受影响
+* feat(miniprogram): 微信小程序示例改用 MIT 许可，集成方可基于它构建并发布自己的小程序
+
 ## ujcms-13.3.0
 
 * feat(security): 登录改为服务端会话，控制台使用 HttpOnly Cookie，应用登录使用可撤销令牌；可查看、结束在线登录，敏感操作须重新确认密码；`jwt.secret` 须不少于 32 位

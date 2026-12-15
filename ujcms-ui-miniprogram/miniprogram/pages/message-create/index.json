@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "我要留言",
+  "usingComponents": {
+    "captcha-field": "/components/captcha/index"
+  }
+}

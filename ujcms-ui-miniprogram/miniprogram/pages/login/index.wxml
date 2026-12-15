@@ -1,0 +1,18 @@
+<view class="page">
+  <view class="eyebrow">会员服务</view><view class="title">欢迎回来</view><view class="muted intro">使用 UJCMS 账号登录。</view>
+  <view wx:if="{{error}}" class="error">{{error}}<button wx:if="{{!ready}}" bindtap="retry">重试</button></view><view wx:if="{{notice}}" class="notice">{{notice}}</view>
+  <view class="surface">
+    <block wx:if="{{challenge && totp}}"><view>请打开手机上的验证器 App，输入当前显示的 6 位动态口令。</view><label class="label" for="code">动态口令</label><input id="code" class="input" value="{{code}}" bindinput="field" data-field="code" type="number" maxlength="6" /></block>
+    <block wx:elif="{{challenge}}"><view>验证码将发送至 {{maskedMobile}}</view><label class="label" for="code">短信验证码</label><input id="code" class="input" value="{{code}}" bindinput="field" data-field="code" type="number" maxlength="8" /><button class="link" bindtap="sendCode" disabled="{{sending || cooldown > 0}}">{{cooldown ? cooldown + ' 秒后重新发送' : '发送验证码'}}</button></block>
+    <block wx:else>
+      <label class="label" for="username">用户名</label><input id="username" class="input" value="{{username}}" bindinput="field" data-field="username" disabled="{{changePassword}}" maxlength="100" />
+      <block wx:if="{{!changePassword}}"><label class="label" for="password">密码</label><input id="password" class="input" value="{{password}}" bindinput="field" data-field="password" password="{{!showPassword}}" maxlength="128" />
+      <view class="row label"><switch checked="{{showPassword}}" bindchange="visibility" color="#214d92" /><text>显示密码</text></view></block>
+      <block wx:if="{{changePassword}}"><label class="label" for="newPassword">新密码</label><input id="newPassword" class="input" value="{{newPassword}}" bindinput="field" data-field="newPassword" password maxlength="128" /><label class="label" for="confirmPassword">确认新密码</label><input id="confirmPassword" class="input" value="{{confirmPassword}}" bindinput="field" data-field="confirmPassword" password maxlength="128" /></block>
+      <captcha-field wx:if="{{captchaRequired && !changePassword}}" id="captcha" />
+    </block>
+    <button class="primary full form-actions" bindtap="submit" loading="{{submitting}}" disabled="{{submitting || !ready}}">{{changePassword ? '修改密码' : challenge ? '验证并登录' : '登录'}}</button>
+    <button wx:if="{{challenge}}" class="link" bindtap="resetChallenge">返回账号登录</button>
+    <button wx:if="{{registerEnabled}}" class="link" bindtap="register">还没有账号？注册账号</button>
+  </view>
+</view>

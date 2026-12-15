@@ -1,0 +1,14 @@
+<view class="page">
+  <view class="eyebrow">沟通与反馈</view><view class="row spread"><view class="title">留言板</view><button wx:if="{{enabled}}" size="mini" bindtap="create">我要留言</button></view>
+  <view wx:if="{{notice}}" class="notice">{{notice}}</view>
+  <view wx:if="{{ready && !enabled}}" class="empty">留言板暂未开放</view>
+  <block wx:if="{{enabled}}">
+    <view class="chips"><view wx:for="{{filters}}" wx:key="value" class="chip {{replied === item.value ? 'active' : ''}}" bindtap="filter" data-value="{{item.value}}">{{item.label}}</view></view>
+    <picker range="{{types}}" range-key="name" value="{{typeIndex}}" bindchange="type"><view class="select">{{types[typeIndex].name}} ▾</view></picker>
+    <view class="message-list"><view class="surface message" wx:for="{{items}}" wx:key="id" bindtap="open" data-id="{{item.id}}" role="link">
+      <view class="row spread"><text class="tag">{{item.typeName}}</text><text class="tag {{item.replied ? 'success' : ''}}">{{item.replied ? '已回复' : '未回复'}}</text></view>
+      <view class="heading message-title">{{item.title}}</view><view class="muted excerpt">{{item.text}}</view><view class="meta">{{item.date}}</view>
+    </view></view>
+  </block>
+  <load-state wx:if="{{loading || error || enabled}}" loading="{{loading}}" error="{{error}}" empty="{{!items.length}}" more="{{hasMore}}" empty-text="暂无符合条件的留言" bind:retry="retry" bind:more="loadMore" />
+</view>

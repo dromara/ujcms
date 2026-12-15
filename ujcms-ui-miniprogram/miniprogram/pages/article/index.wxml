@@ -1,0 +1,23 @@
+<view class="page">
+  <load-state wx:if="{{loading || error}}" loading="{{loading}}" error="{{error}}" bind:retry="retry" />
+  <block wx:if="{{article}}">
+    <text wx:if="{{article.channel.name}}" class="tag" bindtap="channel">{{article.channel.name}} ›</text>
+    <view class="title article-title">{{article.title}}</view>
+    <view wx:if="{{article.subtitle}}" class="muted intro">{{article.subtitle}}</view>
+    <view class="meta">{{article.date}} <text wx:if="{{article.source}}"> · {{article.source}}</text><text wx:if="{{article.author}}"> · {{article.author}}</text> · 阅读 {{article.views || 0}}</view>
+    <view class="divider" />
+    <video wx:if="{{article.video}}" class="media" src="{{article.video}}" controls />
+    <button wx:if="{{article.audio}}" bindtap="audio">{{playing ? '暂停音频' : '播放音频'}}</button>
+    <view wx:for="{{images}}" wx:key="url" class="gallery"><image class="gallery-image" src="{{item.url}}" mode="widthFix" bindtap="preview" data-url="{{item.url}}" /><view class="meta">{{index + 1}} / {{images.length}} {{item.description}}</view></view>
+    <view class="body"><rich-text wx:if="{{body}}" nodes="{{body}}" user-select /><text wx:elif="{{article.plainText}}" class="prewrap">{{article.plainText}}</text></view>
+    <view wx:if="{{files.length}}" class="surface stack"><view class="heading">文档与附件</view><button wx:for="{{files}}" wx:key="url" bindtap="download" data-index="{{index}}" disabled="{{downloading}}">{{item.name || '打开附件'}}</button><view class="meta">支持的文档可直接预览，其他文件复制下载链接。</view></view>
+    <view class="chips" wx:if="{{article.tags.length}}"><text class="tag" wx:for="{{article.tags}}" wx:key="id">{{item.name}}</text></view>
+    <button open-type="share" class="share">分享文章</button>
+    <view class="surface stack">
+      <view wx:if="{{previous}}" class="link" bindtap="neighbour" data-id="{{previous.id}}">上一条 · {{previous.title}}</view>
+      <view wx:if="{{next}}" class="link" bindtap="neighbour" data-id="{{next.id}}">下一条 · {{next.title}}</view>
+      <view wx:if="{{!previous && !next}}" class="meta">没有更多相邻文章</view>
+    </view>
+    <block wx:if="{{related.length}}"><view class="section-title"><text class="heading">相关阅读</text></view><article-list items="{{related}}" /></block>
+  </block>
+</view>

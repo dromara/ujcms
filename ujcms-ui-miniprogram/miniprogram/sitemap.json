@@ -1,0 +1,9 @@
+{
+  "desc": "Only public content may be indexed",
+  "rules": [
+    { "action": "allow", "page": "pages/home/index" },
+    { "action": "allow", "page": "pages/channel/index" },
+    { "action": "allow", "page": "pages/article/index" },
+    { "action": "disallow", "page": "*" }
+  ]
+}

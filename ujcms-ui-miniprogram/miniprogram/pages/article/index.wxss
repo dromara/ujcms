@@ -1,0 +1,5 @@
+.article-title { font-family: "Songti SC", "STSong", serif; font-size: 46rpx; line-height: 1.5; margin-top: 24rpx; }
+.media { width: 100%; margin: 24rpx 0; }
+.gallery { margin: 26rpx 0; }
+.gallery-image { display: block; width: 100%; border-radius: 16rpx; }
+.share { margin: 36rpx 0; }

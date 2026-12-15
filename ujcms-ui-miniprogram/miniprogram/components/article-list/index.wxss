@@ -1,0 +1,9 @@
+.articles { background: #fff; border-radius: 24rpx; padding: 0 26rpx; }
+.article { padding: 28rpx 0; border-bottom: 2rpx solid #eef2f7; display: flex; align-items: center; gap: 24rpx; }
+.article:last-child { border-bottom: 0; }
+.copy { flex: 1; min-width: 0; }
+.category { color: #287d8e; font-size: 22rpx; }
+.headline { color: #172d49; font-size: 31rpx; line-height: 1.5; font-weight: 500; margin: 6rpx 0 12rpx; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.summary { color: #65758b; font-size: 24rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 10rpx; }
+.date { font-size: 22rpx; color: #65758b; }
+.cover { width: 176rpx; height: 138rpx; border-radius: 12rpx; background: #eaf1fb; flex-shrink: 0; }

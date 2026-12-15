@@ -1,0 +1,23 @@
+{
+  "name": "ujcms-ui-miniprogram",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native WeChat client for the UJCMS public APIs",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "check": "node scripts/check.cjs",
+    "test": "npm run build && npm run check && node --test tests/*.test.cjs",
+    "test:api": "npm run build && node --test tests/integration/*.test.cjs"
+  },
+  "dependencies": {
+    "sm-crypto": "0.5.8"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "miniprogram-compiler": "^0.2.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

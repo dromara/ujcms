@@ -1,0 +1,8 @@
+.captcha { margin-top: 28rpx; }
+.label { font-size: 26rpx; margin-bottom: 12rpx; color: #172d49; }
+.row { display: flex; gap: 16rpx; align-items: center; }
+.answer { flex: 1; min-width: 0; height: 88rpx; padding: 0 20rpx; border: 2rpx solid #dfe7f1; border-radius: 14rpx; font-size: 28rpx; }
+.image { width: 240rpx; height: 88rpx; }
+.refresh { font-size: 24rpx; color: #214d92; background: transparent; margin: 0; padding: 0; text-align: right; }
+.refresh::after { border: none; }
+.error { color: #a42b3d; font-size: 24rpx; }

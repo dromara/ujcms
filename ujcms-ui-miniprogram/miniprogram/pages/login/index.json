@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "登录",
+  "usingComponents": {
+    "captcha-field": "/components/captcha/index"
+  }
+}

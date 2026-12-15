@@ -2167,10 +2167,9 @@ public class Site extends GeneratedSite implements Anchor, TreeEntity {
          * 每项限定 robots.txt product token 字符集：一个换行就能把一项拆成两条指令，故在入口校验
          */
         @Schema(description = "禁止抓取的AI爬虫 User-agent 列表，最多 100 项，每项只能含字母、数字、下划线、点、连字符。"
-                + "未列出的AI爬虫默认允许抓取。默认为 `[\"Bytespider\"]`")
+                + "未列出的AI爬虫默认允许抓取。默认为空，即全部放行")
         @Size(max = 100)
-        private List<@Pattern(regexp = AI_AGENT_PATTERN) String> disallowedAiAgents =
-                new ArrayList<>(List.of("Bytespider"));
+        private List<@Pattern(regexp = AI_AGENT_PATTERN) String> disallowedAiAgents = new ArrayList<>();
         /**
          * 是否开启百度普通收录 API 推送（主动推送）：文章发布后自动提交文章地址（docs/spec/sitemap/plan.md D13）
          */

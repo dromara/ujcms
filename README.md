@@ -5,7 +5,7 @@ UJCMS 是一款基于 Java 的开源企业级网站内容管理系统（Java CMS
 ## 资源地址
 
 * 官方网站：[https://www.ujcms.com](https://www.ujcms.com)
-* 官方文档：[https://www.ujcms.com/docs/](https://www.ujcms.com/docs/)
+* 官方文档：[https://docs.ujcms.com](https://docs.ujcms.com)
 * 安装包下载：[https://www.ujcms.com/downloads/](https://www.ujcms.com/downloads/)
 
 ## 演示站地址
@@ -296,12 +296,13 @@ lower_case_table_names=2
 * ujcms-starter: Spring Boot 启动模块
 * ujcms-ui-console: 后台管理前端
 * ujcms-ui-ssr-vue: 前后端分离（Headless）示例站点，基于 Nuxt，仅调用公共 REST API
+* ujcms-ui-miniprogram: 微信原生小程序示例，功能与上面的示例站点对应，仅调用公共 REST API
 
 源码注释中引用的 `docs/...` 路径用作稳定的追溯标识：`docs/` 目录不随仓库发布，阅读与构建均不依赖它。其中 `docs/guide/<栏目>/<名称>.zh.md` 是手册中的一篇，在文档站上是 `https://docs.ujcms.com/<栏目>/<名称>.html`；`docs/spec/...`、`docs/decisions/...` 是维护者的内部设计记录。
 
 ## 第三方软件
 
-本项目包含并改编了部分第三方开源软件与素材。版权声明见源码根目录的 `NOTICE` 文件，各许可证全文及逐文件说明见源码根目录的 `licenses/` 目录；发行包另附 `META-INF/THIRD-PARTY.txt`（Java 依赖）、`cp/THIRD-PARTY-LICENSES.txt`（控制台前端依赖）与 `bom.json`（软件物料清单）。商业版仓库与发行包中的 `LICENSE-COMMERCIAL.md` 说明商业版按合同授权；社区版见下节「开源协议」。随附的演示主题（`default` 等）按 MIT 协议授权，许可证文件在主题目录内（`LICENSE`），其中的演示媒体仅作占位、不在授权范围内；主题市场销售的官方主题按「UJCMS 主题商业授权协议」授权，不随任何版本发行。
+本项目包含并改编了部分第三方开源软件与素材。版权声明见源码根目录的 `NOTICE` 文件，各许可证全文及逐文件说明见源码根目录的 `licenses/` 目录；发行包另附 `META-INF/THIRD-PARTY.txt`（Java 依赖）、`cp/THIRD-PARTY-LICENSES.txt`（控制台前端依赖）与 `bom.json`（软件物料清单）。商业版仓库与发行包中的 `LICENSE-COMMERCIAL.md` 说明商业版按合同授权；社区版见下节「开源协议」。随附的演示主题（`default` 等）按 MIT 协议授权，许可证文件在主题目录内（`LICENSE`），其中的演示媒体仅作占位、不在授权范围内；主题市场销售的官方主题按「UJCMS 主题商业授权协议」授权，不随任何版本发行。微信小程序示例（`ujcms-ui-miniprogram`）同样按 MIT 协议授权，许可证文件在该目录内（`LICENSE`）。
 
 ## 开源协议
 

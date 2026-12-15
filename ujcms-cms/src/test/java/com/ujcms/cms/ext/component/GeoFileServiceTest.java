@@ -68,7 +68,7 @@ class GeoFileServiceTest {
 
         String body = service.robotsTxt(root, new Site.Geo());
 
-        assertEquals("User-agent: *\nAllow: /\n\nUser-agent: Bytespider\nDisallow: /\n\n"
+        assertEquals("User-agent: *\nAllow: /\n\n"
                 + "Sitemap: https://www.example.com/sitemap.xml\n"
                 + "Sitemap: https://www.example.com/en/sitemap.xml\n", body,
                 "crawlers only read the host-root robots.txt, so sub-directory sitemaps must be announced there");
@@ -95,6 +95,17 @@ class GeoFileServiceTest {
 
         assertEquals("User-agent: *\nDisallow: /private/\n\nSitemap: https://www.example.com/sitemap.xml\n",
                 service.robotsTxt(root, geo));
+    }
+
+    @Test
+    void eachDisallowedAgentGetsItsOwnDisallowBlock() {
+        Site root = site("zh-CN", "https://www.example.com");
+        Site.Geo geo = new Site.Geo();
+        geo.setDisallowedAiAgents(List.of("GPTBot", " CCBot ", ""));
+
+        assertEquals("User-agent: *\nAllow: /\n\nUser-agent: GPTBot\nDisallow: /\n\nUser-agent: CCBot\nDisallow: /\n\n"
+                + "Sitemap: https://www.example.com/sitemap.xml\n", service.robotsTxt(root, geo),
+                "blank entries are skipped and names are trimmed");
     }
 
     @Test

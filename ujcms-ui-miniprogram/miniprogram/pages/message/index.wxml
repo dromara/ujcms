@@ -1,0 +1,8 @@
+<view class="page">
+  <load-state wx:if="{{loading || error}}" loading="{{loading}}" error="{{error}}" bind:retry="retry" />
+  <block wx:if="{{message}}"><text class="tag">{{message.typeName}}</text><view class="title">{{message.title}}</view><view class="meta intro">{{message.date}} · {{message.replied ? '已回复' : '未回复'}}</view>
+    <view class="surface prewrap">{{message.text}}</view>
+    <view wx:if="{{message.replied}}" class="surface"><view class="heading">管理员回复</view><view class="divider" /><view class="prewrap">{{message.replyText}}</view><view class="meta">{{message.replyDate}}</view></view>
+    <button bindtap="back">返回留言列表</button>
+  </block>
+</view>

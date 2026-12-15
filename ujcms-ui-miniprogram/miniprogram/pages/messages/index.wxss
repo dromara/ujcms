@@ -1,0 +1,3 @@
+.message-list { margin-top: 26rpx; }
+.message-title { margin: 18rpx 0 10rpx; }
+.excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-bottom: 18rpx; }

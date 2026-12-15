@@ -1,0 +1,20 @@
+<view class="page">
+  <view class="eyebrow">沟通与反馈</view><view class="title">我要留言</view>
+  <load-state wx:if="{{loading || (!ready && error)}}" loading="{{loading}}" error="{{error}}" bind:retry="retry" />
+  <view wx:elif="{{!enabled}}" class="empty">留言板暂未开放</view>
+  <view wx:elif="{{loginRequired}}" class="surface stack"><view>请先登录后再提交留言。</view><button class="primary" bindtap="login">登录后留言</button><button bindtap="register">注册账号</button></view>
+  <view wx:elif="{{!types.length}}" class="empty">暂无可用的留言类别</view>
+  <view wx:else class="surface">
+    <view wx:if="{{error}}" class="error">{{error}}</view>
+    <view class="label">留言类别 *</view><picker range="{{types}}" range-key="name" value="{{typeIndex}}" bindchange="type"><view class="select">{{types[typeIndex].name}} ▾</view></picker>
+    <label class="label" for="title">留言标题 *</label><input id="title" class="input" value="{{title}}" bindinput="field" data-field="title" maxlength="150" />
+    <label class="label" for="text">留言内容 *</label><textarea id="text" value="{{text}}" bindinput="field" data-field="text" maxlength="2000" />
+    <label class="label" for="contact">联系人</label><input id="contact" class="input" value="{{contact}}" bindinput="field" data-field="contact" maxlength="30" />
+    <label class="label" for="phone">联系电话</label><input id="phone" class="input" value="{{phone}}" bindinput="field" data-field="phone" type="text" maxlength="50" />
+    <label class="label" for="email">电子邮箱</label><input id="email" class="input" value="{{email}}" bindinput="field" data-field="email" maxlength="50" />
+    <view class="row label"><switch checked="{{open}}" bindchange="visibility" color="#214d92" /><text>公开留言内容</text></view>
+    <view class="meta">公开留言审核后展示；联系方式不会公开。</view>
+    <captcha-field id="captcha" />
+    <button class="primary full form-actions" bindtap="submit" loading="{{submitting}}" disabled="{{submitting || completed}}">确认提交</button>
+  </view>
+</view>
